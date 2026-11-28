@@ -27,7 +27,7 @@
     background: repeating-linear-gradient(100deg, transparent 0 46px, rgba(255,255,255,.25) 46px 48px); }
   #touch { position: fixed; inset: auto 0 0 0; height: 30vh; display: none; pointer-events: none; }
   #touch div { position: absolute; bottom: 18px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,255,255,.16); border: 2px solid rgba(255,255,255,.35); color: #fff; font-size: 28px; display: flex; align-items: center; justify-content: center; pointer-events: auto; user-select: none; touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  #tL { left: 14px; } #tR { left: 98px; } #tB { right: 98px; } #tF { right: 14px; } #tJ { right: 182px; bottom: 100px !important; width: 60px; height: 60px; font-size: 22px; }
+  #tL { left: 14px; } #tR { left: 98px; } #tB { right: 98px; } #tF { right: 14px; } #tJ { right: 14px; bottom: 104px !important; width: 60px; height: 60px; font-size: 22px; }
 </style>
 </head>
 <body>
@@ -299,52 +299,16 @@ function updateEngine(){
   engine.osc2.frequency.setTargetAtTime(f/2, engine.ac.currentTime, 0.05);
   engine.gain.gain.setTargetAtTime(S.mode === 'play' ? (0.012 + sp*0.0016) : 0, engine.ac.currentTime, 0.1);
 }
-// ---------- background music: procedural synthwave loop ----------
+// ---------- background music: ElevenLabs theme tracks ----------
 var music = null;
+var musicEl = document.createElement('audio'); musicEl.loop = true; musicEl.preload = 'auto'; musicEl.volume = 0.35; document.body.appendChild(musicEl);
 function startMusic(intense){
-  if (!engine) return;
-  var ac = engine.ac;
-  if (music) { music.stop(); }
-  var step = 0, next = ac.currentTime + 0.1, bpm = intense ? 132 : 108, spb = 60/bpm/2;
-  var bassLine = [0, 0, 7, 0, 5, 5, 3, 3];
-  var mg = ac.createGain(); mg.gain.value = 0.055; mg.connect(ac.destination);
-  var padOsc = ac.createOscillator(); padOsc.type = 'triangle';
-  var padG = ac.createGain(); padG.gain.value = 0.018;
-  padOsc.frequency.value = intense ? 220 : 165; padOsc.connect(padG); padG.connect(ac.destination); padOsc.start();
-  var timer = setInterval(function(){
-    if (S.mode !== 'play') { if (ac.currentTime - next > 1) next = ac.currentTime + 0.1; return; }
-    while (next < ac.currentTime + 0.3) {
-      var t = next;
-      // kick every beat 0,4 / intense every 2
-      if (step % (intense ? 4 : 4) === 0 || (intense && step % 4 === 2)) {
-        var k = ac.createOscillator(); k.type = 'sine';
-        var kg = ac.createGain();
-        k.frequency.setValueAtTime(150, t); k.frequency.exponentialRampToValueAtTime(40, t+0.12);
-        kg.gain.setValueAtTime(0.5, t); kg.gain.exponentialRampToValueAtTime(0.001, t+0.14);
-        k.connect(kg); kg.connect(mg); k.start(t); k.stop(t+0.15);
-      }
-      // hi-hat on offbeats (noise burst)
-      if (step % 2 === 1) {
-        var nb = ac.createBuffer(1, 2000, ac.sampleRate); var nd = nb.getChannelData(0);
-        for (var i = 0; i < 2000; i++) nd[i] = (Math.random()*2-1) * (1 - i/2000);
-        var ns = ac.createBufferSource(); ns.buffer = nb;
-        var ng = ac.createGain(); ng.gain.value = 0.25;
-        var hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6000;
-        ns.connect(hp); hp.connect(ng); ng.connect(mg); ns.start(t);
-      }
-      // bass note
-      var semi = bassLine[step % bassLine.length];
-      var b = ac.createOscillator(); b.type = 'sawtooth';
-      var bg = ac.createGain();
-      b.frequency.value = 55 * Math.pow(2, semi/12);
-      bg.gain.setValueAtTime(0.0001, t); bg.gain.linearRampToValueAtTime(0.3, t+0.02); bg.gain.exponentialRampToValueAtTime(0.001, t+spb*0.9);
-      var bf = ac.createBiquadFilter(); bf.type = 'lowpass'; bf.frequency.value = intense ? 900 : 500;
-      b.connect(bf); bf.connect(bg); bg.connect(mg); b.start(t); b.stop(t+spb);
-      step++; next += spb;
-    }
-  }, 120);
-  music = { stop: function(){ clearInterval(timer); try { padOsc.stop(); } catch(e){} mg.disconnect(); } };
+  var src = intense ? 'song-boss.mp3' : 'song-drive.mp3';
+  if (musicEl.dataset.src === src) { if (musicEl.paused) musicEl.play().catch(function(){}); return; }
+  musicEl.dataset.src = src; musicEl.src = src;
+  musicEl.play().catch(function(){});
 }
+function stopMusic(){ musicEl.pause(); }
 function input(){ return { f: keys['w']||keys['arrowup']||touchState.f, b: keys['s']||keys['arrowdown']||touchState.b, l: keys['a']||keys['arrowleft']||touchState.l, r: keys['d']||keys['arrowright']||touchState.r, j: keys[' ']||touchState.j }; }
 
 var center = document.getElementById('center');
@@ -369,6 +333,7 @@ function start(){
 }
 function endGame(){
   S.mode = 'over';
+  stopMusic();
   if (S.pies > S.best) { S.best = S.pies; try { localStorage.setItem('pierush_best', String(S.best)); } catch(e){} }
   center.innerHTML = '<h1>⏱ Time!</h1><p>Pies delivered: ' + S.delivered + ' · Rank: ' + RANKS[S.rank] + '</p><p>Best run: ' + S.best + ' pies</p><button id="startBtn2">DRIVE AGAIN</button>';
   center.style.display = 'flex';
@@ -455,11 +420,11 @@ function tick(now){
       S.air = true; S.vy = 4 + Math.abs(P.speed)*0.28; S.onRamp = false;
     } else if (rampLift === 0) S.onRamp = false;
     // manual jump / jetpack flight
-    if (!S.air && inp.j && Math.abs(P.speed) > 8) { S.air = true; S.vy = 7; }
-    if (S.jet > 0 && inp.j) { S.air = true; S.vy = Math.max(S.vy, 2.5); S.jet -= dt; S.vy += 6*dt; }
-    if (S.jet > 0 && !inp.j && S.y <= 0) S.jet = 0;
-    if (S.air && !(S.jet > 0 && inp.j)) { S.vy -= 26*dt; S.y += S.vy*dt; if (S.y <= 0) { S.y = 0; S.air = false; S.vy = 0; if (P.speed > 0) { P.speed *= 1.05; addShake(0.22 + Math.abs(S.vy)*0.01); puffDust(P.x, P.z, 10); } } }
-    else if (S.air && S.jet > 0 && inp.j) { S.vy -= 26*dt*0.15; S.y += S.vy*dt; if (S.y > 24) { S.y = 24; S.vy = 0; } }
+    var jetOn = S.jet > 0 && inp.j;
+    if (jetOn) { S.air = true; S.vy = Math.min(9, S.vy + 60*dt); S.jet -= dt; }
+    else if (!S.air && inp.j && Math.abs(P.speed) > 8) { S.air = true; S.vy = 7; }
+    if (S.air && !jetOn) S.vy -= 26*dt;
+    if (S.air) { S.y += S.vy*dt; if (S.y > 26) { S.y = 26; S.vy = Math.min(S.vy, 0); } if (S.y <= 0) { S.y = 0; S.air = false; S.vy = 0; if (P.speed > 0) { P.speed *= 1.05; addShake(0.22 + Math.abs(S.vy)*0.01); puffDust(P.x, P.z, 10); } } }
 
     var nx = P.x + Math.sin(P.heading)*P.speed*dt;
     var nz = P.z + Math.cos(P.heading)*P.speed*dt;
@@ -503,7 +468,7 @@ function tick(now){
         else if (k === 'time') { S.time += 5; flash('💛 +5s'); }
         if (k === 'shield') { S.shield = 6; flash('🛡️ SHIELD! 6s'); }
         if (k === 'magnet') { S.magnet = 8; flash('🧲 MAGNET! 8s'); }
-        if (k === 'jet') { S.jet = 5; flash('🚀 JETPACK! Hold ⤒/SPACE'); }
+        if (k === 'jet') { S.jet = 10; flash('🚀 JETPACK! Hold ⤒/SPACE to FLY 10s'); }
         scene.remove(m); pickups.splice(p,1);
         spawnPickup(k);
         // rank up at thresholds
@@ -623,6 +588,7 @@ function startBoss(){
 
 function bossVictory(byKO){
   BS.active = false; boss.visible = false; document.getElementById('bossbar').style.display = 'none';
+  stopMusic();
   S.pies += 15; S.time = Math.max(S.time, 20);
   flash(byKO ? '🏆 BOSS DEFEATED!' : '🏆 YOU SURVIVED THE BOSS!');
   playCutscene('boss.mp4', function(){
