@@ -299,11 +299,58 @@ function updateEngine(){
   engine.osc2.frequency.setTargetAtTime(f/2, engine.ac.currentTime, 0.05);
   engine.gain.gain.setTargetAtTime(S.mode === 'play' ? (0.012 + sp*0.0016) : 0, engine.ac.currentTime, 0.1);
 }
+// ---------- background music: procedural synthwave loop ----------
+var music = null;
+function startMusic(intense){
+  if (!engine) return;
+  var ac = engine.ac;
+  if (music) { music.stop(); }
+  var step = 0, next = ac.currentTime + 0.1, bpm = intense ? 132 : 108, spb = 60/bpm/2;
+  var bassLine = [0, 0, 7, 0, 5, 5, 3, 3];
+  var mg = ac.createGain(); mg.gain.value = 0.055; mg.connect(ac.destination);
+  var padOsc = ac.createOscillator(); padOsc.type = 'triangle';
+  var padG = ac.createGain(); padG.gain.value = 0.018;
+  padOsc.frequency.value = intense ? 220 : 165; padOsc.connect(padG); padG.connect(ac.destination); padOsc.start();
+  var timer = setInterval(function(){
+    if (S.mode !== 'play') { if (ac.currentTime - next > 1) next = ac.currentTime + 0.1; return; }
+    while (next < ac.currentTime + 0.3) {
+      var t = next;
+      // kick every beat 0,4 / intense every 2
+      if (step % (intense ? 4 : 4) === 0 || (intense && step % 4 === 2)) {
+        var k = ac.createOscillator(); k.type = 'sine';
+        var kg = ac.createGain();
+        k.frequency.setValueAtTime(150, t); k.frequency.exponentialRampToValueAtTime(40, t+0.12);
+        kg.gain.setValueAtTime(0.5, t); kg.gain.exponentialRampToValueAtTime(0.001, t+0.14);
+        k.connect(kg); kg.connect(mg); k.start(t); k.stop(t+0.15);
+      }
+      // hi-hat on offbeats (noise burst)
+      if (step % 2 === 1) {
+        var nb = ac.createBuffer(1, 2000, ac.sampleRate); var nd = nb.getChannelData(0);
+        for (var i = 0; i < 2000; i++) nd[i] = (Math.random()*2-1) * (1 - i/2000);
+        var ns = ac.createBufferSource(); ns.buffer = nb;
+        var ng = ac.createGain(); ng.gain.value = 0.25;
+        var hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6000;
+        ns.connect(hp); hp.connect(ng); ng.connect(mg); ns.start(t);
+      }
+      // bass note
+      var semi = bassLine[step % bassLine.length];
+      var b = ac.createOscillator(); b.type = 'sawtooth';
+      var bg = ac.createGain();
+      b.frequency.value = 55 * Math.pow(2, semi/12);
+      bg.gain.setValueAtTime(0.0001, t); bg.gain.linearRampToValueAtTime(0.3, t+0.02); bg.gain.exponentialRampToValueAtTime(0.001, t+spb*0.9);
+      var bf = ac.createBiquadFilter(); bf.type = 'lowpass'; bf.frequency.value = intense ? 900 : 500;
+      b.connect(bf); bf.connect(bg); bg.connect(mg); b.start(t); b.stop(t+spb);
+      step++; next += spb;
+    }
+  }, 120);
+  music = { stop: function(){ clearInterval(timer); try { padOsc.stop(); } catch(e){} mg.disconnect(); } };
+}
 function input(){ return { f: keys['w']||keys['arrowup']||touchState.f, b: keys['s']||keys['arrowdown']||touchState.b, l: keys['a']||keys['arrowleft']||touchState.l, r: keys['d']||keys['arrowright']||touchState.r, j: keys[' ']||touchState.j }; }
 
 var center = document.getElementById('center');
 document.getElementById('startBtn').addEventListener('click', start);
 document.getElementById('startBtn').addEventListener('click', startEngine);
+document.getElementById('startBtn').addEventListener('click', function(){ startMusic(false); });
 function start(){
   S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0; S.rank = 0; S.y = 0; S.vy = 0; S.air = false; S.shield = 0; S.magnet = 0; S.jet = 0;
   P.x = 0; P.z = 17; P.heading = 0; P.speed = 0;
@@ -375,7 +422,10 @@ function tick(now){
 
   if (S.mode === 'play') {
     S.time -= dt;
-    if (S.time <= 0) { S.time = 0; endGame(); }
+    if (S.time <= 0) {
+      S.time = 0;
+      if (BS.active) { bossVictory(false); } else endGame();
+    }
 
     var inp = input();
     var boosting = S.boost > 0;
@@ -486,9 +536,7 @@ function tick(now){
           BS.iCd = true; BS.hp--; BS.speed = -8; flash('💥 BOSS HIT! ' + BS.hp + ' left');
           setTimeout(function(){ BS.iCd = false; }, 1200);
           if (BS.hp <= 0) {
-            BS.active = false; boss.visible = false; document.getElementById('bossbar').style.display = 'none';
-            S.time += 30; S.pies += 15;
-            playCutscene('boss.mp4');
+            bossVictory(true);
           }
         } else if (S.hitCd !== true && S.shield <= 0) {
           S.hitCd = true; S.time = Math.max(0, S.time - 4); flash('🚚 BONKED! -4s'); P.speed *= -0.5;
@@ -554,11 +602,36 @@ function tick(now){
 requestAnimationFrame(tick);
 
 function startBoss(){
-  BS.active = true; BS.hp = 3; BS.x = P.x + 60; BS.z = P.z + 60; BS.speed = 10;
+  BS.active = true; BS.hp = 3; BS.speed = 10;
+  var placed = false;
+  for (var tryI = 0; tryI < 16 && !placed; tryI++) {
+    var ang = tryI * Math.PI/4, d = 45;
+    var sx = P.x + Math.sin(ang)*d, sz = P.z + Math.cos(ang)*d;
+    var lim2 = HALF - 6;
+    sx = Math.max(-lim2, Math.min(lim2, sx)); sz = Math.max(-lim2, Math.min(lim2, sz));
+    var rx2 = Math.round(sx/BLOCK)*BLOCK, rz2 = Math.round(sz/BLOCK)*BLOCK;
+    if (Math.abs(sx - rx2) < Math.abs(sz - rz2)) sx = rx2; else sz = rz2;
+    if (!blocked(sx, sz)) { BS.x = sx; BS.z = sz; placed = true; }
+  }
+  if (!placed) { BS.x = 0; BS.z = 0; }
   boss.visible = true;
   document.getElementById('bossbar').style.display = 'block';
   flash('🚚 BOSS: EVADE & RAM WITH ⚡!');
   S.time = 45; BS.bannerT = 4;   // fresh boss timer: survive it or defeat the van early
+  startMusic(true);
+}
+
+function bossVictory(byKO){
+  BS.active = false; boss.visible = false; document.getElementById('bossbar').style.display = 'none';
+  S.pies += 15; S.time = Math.max(S.time, 20);
+  flash(byKO ? '🏆 BOSS DEFEATED!' : '🏆 YOU SURVIVED THE BOSS!');
+  playCutscene('boss.mp4', function(){
+    S.mode = 'over';
+    if (S.pies > S.best) { S.best = S.pies; try { localStorage.setItem('pierush_best', String(S.best)); } catch(e){} }
+    center.innerHTML = '<h1>🏆 VICTORY!</h1><p>The Great White Van is done for!</p><p>Pies: ' + S.pies + ' · Rank: ' + RANKS[S.rank] + '</p><button id="startBtn3">DRIVE AGAIN</button>';
+    center.style.display = 'flex';
+    document.getElementById('startBtn3').addEventListener('click', start);
+  });
 }
 
 var flashEl = null, flashT = 0;
