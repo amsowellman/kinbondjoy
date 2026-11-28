@@ -256,11 +256,54 @@ function bindTouch(id, k){
 }
 bindTouch('tL','l'); bindTouch('tR','r'); bindTouch('tF','f'); bindTouch('tB','b'); bindTouch('tJ','j');
 
-var P = { x: 17, z: 43, heading: 0, speed: 0 };
+var P = { x: 0, z: 17, heading: 0, speed: 0 };
+
+// ---------- game feel: shake, dust, engine ----------
+var shakeAmt = 0;
+function addShake(a){ shakeAmt = Math.min(0.6, shakeAmt + a); }
+var dust = [];
+var dustTex = (function(){
+  var c = document.createElement('canvas'); c.width = 32; c.height = 32;
+  var x = c.getContext('2d'); var g = x.createRadialGradient(16,16,2,16,16,15);
+  g.addColorStop(0, 'rgba(210,190,160,0.85)'); g.addColorStop(1, 'rgba(210,190,160,0)');
+  x.fillStyle = g; x.fillRect(0,0,32,32);
+  return new THREE.CanvasTexture(c);
+})();
+function puffDust(x, z, n){
+  for (var i = 0; i < n; i++) {
+    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, transparent: true, opacity: 0.7, depthWrite: false }));
+    s.position.set(x + (Math.random()-0.5)*1.2, 0.35, z + (Math.random()-0.5)*1.2);
+    s.scale.set(1, 1, 1); s.userData = { life: 0.6 + Math.random()*0.4, vx: (Math.random()-0.5)*2, vz: (Math.random()-0.5)*2, g: 1.5 + Math.random() };
+    scene.add(s); dust.push(s);
+  }
+}
+var engine = null;
+function startEngine(){
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    var ac = new AC();
+    var osc = ac.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 60;
+    var osc2 = ac.createOscillator(); osc2.type = 'square'; osc2.frequency.value = 30;
+    var lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+    var gain = ac.createGain(); gain.gain.value = 0.0;
+    osc.connect(lp); osc2.connect(lp); lp.connect(gain); gain.connect(ac.destination);
+    osc.start(); osc2.start();
+    engine = { ac: ac, osc: osc, osc2: osc2, gain: gain };
+  } catch(e) { engine = null; }
+}
+function updateEngine(){
+  if (!engine) return;
+  var sp = Math.abs(P.speed);
+  var f = 55 + sp*7;
+  engine.osc.frequency.setTargetAtTime(f, engine.ac.currentTime, 0.05);
+  engine.osc2.frequency.setTargetAtTime(f/2, engine.ac.currentTime, 0.05);
+  engine.gain.gain.setTargetAtTime(S.mode === 'play' ? (0.012 + sp*0.0016) : 0, engine.ac.currentTime, 0.1);
+}
 function input(){ return { f: keys['w']||keys['arrowup']||touchState.f, b: keys['s']||keys['arrowdown']||touchState.b, l: keys['a']||keys['arrowleft']||touchState.l, r: keys['d']||keys['arrowright']||touchState.r, j: keys[' ']||touchState.j }; }
 
 var center = document.getElementById('center');
 document.getElementById('startBtn').addEventListener('click', start);
+document.getElementById('startBtn').addEventListener('click', startEngine);
 function start(){
   S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0; S.rank = 0; S.y = 0; S.vy = 0; S.air = false; S.shield = 0; S.magnet = 0; S.jet = 0;
   P.x = 0; P.z = 17; P.heading = 0; P.speed = 0;
@@ -365,21 +408,28 @@ function tick(now){
     if (!S.air && inp.j && Math.abs(P.speed) > 8) { S.air = true; S.vy = 7; }
     if (S.jet > 0 && inp.j) { S.air = true; S.vy = Math.max(S.vy, 2.5); S.jet -= dt; S.vy += 6*dt; }
     if (S.jet > 0 && !inp.j && S.y <= 0) S.jet = 0;
-    if (S.air && !(S.jet > 0 && inp.j)) { S.vy -= 26*dt; S.y += S.vy*dt; if (S.y <= 0) { S.y = 0; S.air = false; S.vy = 0; if (P.speed > 0) P.speed *= 1.05; } }
+    if (S.air && !(S.jet > 0 && inp.j)) { S.vy -= 26*dt; S.y += S.vy*dt; if (S.y <= 0) { S.y = 0; S.air = false; S.vy = 0; if (P.speed > 0) { P.speed *= 1.05; addShake(0.22 + Math.abs(S.vy)*0.01); puffDust(P.x, P.z, 10); } } }
     else if (S.air && S.jet > 0 && inp.j) { S.vy -= 26*dt*0.15; S.y += S.vy*dt; if (S.y > 24) { S.y = 24; S.vy = 0; } }
 
     var nx = P.x + Math.sin(P.heading)*P.speed*dt;
     var nz = P.z + Math.cos(P.heading)*P.speed*dt;
     if (S.y < 1.2) {
-      if (!blocked(nx, P.z)) P.x = nx; else P.speed *= -0.3;
-      if (!blocked(P.x, nz)) P.z = nz; else P.speed *= -0.3;
+      if (!blocked(nx, P.z)) P.x = nx; else { P.speed *= -0.3; addShake(0.3); puffDust(P.x, P.z, 8); }
+      if (!blocked(P.x, nz)) P.z = nz; else { P.speed *= -0.3; addShake(0.3); puffDust(P.x, P.z, 8); }
     } else { P.x = nx; P.z = nz; }
     var lim = HALF + 26;
     P.x = Math.max(-lim, Math.min(lim, P.x)); P.z = Math.max(-lim, Math.min(lim, P.z));
 
     car.position.set(P.x, S.y, P.z);
     car.rotation.y = P.heading;
+    // suspension squash & stretch: dip on brake, stretch on throttle, roll into turns
+    var targetSquash = inp.b && P.speed > 2 ? 0.82 : (inp.f ? 1.08 : 1.0);
+    body.scale.y += (targetSquash - body.scale.y) * 0.15;
+    body.position.y = 0.7 - (1 - body.scale.y) * 0.45;
+    cabin.position.y = 1.5 - (1 - body.scale.y) * 0.4;
     body.rotation.z = steer * Math.min(1, Math.abs(P.speed)/20) * -0.08;
+    // drift dust on hard turns at speed
+    if (Math.abs(steer) > 0 && Math.abs(P.speed) > 14 && !S.air && Math.random() < dt*22) puffDust(P.x - Math.sin(P.heading)*2, P.z - Math.cos(P.heading)*2, 1);
     if (S.air) { body.rotation.x = Math.max(-0.3, Math.min(0.3, -S.vy*0.03)); } else body.rotation.x = 0;
     wheels.forEach(function(w){ w.rotation.x += P.speed*dt*2.4; });
 
@@ -463,7 +513,8 @@ function tick(now){
     // traffic collision
     if (!S.air && S.shield <= 0) traffic.forEach(function(v){
       var d2 = (v.g.position.x-P.x)*(v.g.position.x-P.x) + (v.g.position.z-P.z)*(v.g.position.z-P.z);
-      if (d2 < 14 && S.hitCd !== true) { S.hitCd = true; S.time = Math.max(0, S.time - 3); flash('💥 -3s'); P.speed *= -0.4; setTimeout(function(){ S.hitCd = false; }, 900); }
+      if (d2 < 14 && S.hitCd !== true) { S.hitCd = true; S.time = Math.max(0, S.time - 3); flash('💥 -3s'); P.speed *= -0.4; addShake(0.4); puffDust(P.x, P.z, 12); setTimeout(function(){ S.hitCd = false; }, 900); }
+      else if (d2 < 60 && S.hitCd !== true && Math.abs(P.speed) > 16 && !(S.nearCd[v] !== undefined && S.nearCd[v] > 0)) { addShake(0.1); S.nearCd = S.nearCd || {}; S.nearCd[v] = 1.5; }
     });
 
     document.getElementById('timer').textContent = '⏱ ' + Math.ceil(S.time);
@@ -474,14 +525,28 @@ function tick(now){
   document.querySelector('#hud .sub').textContent = 'Best: ' + S.best + ' · Delivered: ' + S.delivered + (S.boost > 0 ? ' · ⚡' : '');
   document.querySelector('#hud .sub').textContent += (S.shield > 0 ? ' · 🛡️' : '') + (S.magnet > 0 ? ' · 🧲' : '') + (S.jet > 0 ? ' · 🚀' : '');
 
+  // dust particle update
+  for (var di = dust.length-1; di >= 0; di--) {
+    var dd = dust[di];
+    dd.userData.life -= dt;
+    dd.position.x += dd.userData.vx*dt; dd.position.z += dd.userData.vz*dt;
+    dd.scale.multiplyScalar(1 + dt*1.8);
+    dd.material.opacity = Math.max(0, dd.userData.life) * 1.1;
+    if (dd.userData.life <= 0) { scene.remove(dd); dust.splice(di, 1); }
+  }
+  if (S.nearCd) for (var nk in S.nearCd) S.nearCd[nk] -= dt;
+
   // camera chase + boost FOV kick
   var targetFov = 62 + (S.boost > 0 ? 12 : 0) + Math.max(0, P.speed-20)*0.4;
   camera.fov += (targetFov - camera.fov) * 0.1; camera.updateProjectionMatrix();
-  var shake = S.boost > 0 ? 0.15 : 0;
+  if (shakeAmt > 0) shakeAmt = Math.max(0, shakeAmt - dt*1.6);
+  var shake = (S.boost > 0 ? 0.1 : 0) + shakeAmt;
   var back2 = 11 + P.speed*0.06, up2 = 6.4 + S.y*0.6;
   var cx2 = P.x - Math.sin(P.heading)*back2, cz2 = P.z - Math.cos(P.heading)*back2;
   camera.position.lerp(new THREE.Vector3(cx2 + (Math.random()-0.5)*shake, up2, cz2 + (Math.random()-0.5)*shake), 0.12);
   camera.lookAt(P.x + Math.sin(P.heading)*6, 1.6 + S.y*0.6, P.z + Math.cos(P.heading)*6);
+  camera.rotation.z += steer * 0.045;   // lean into turns
+  updateEngine();
   document.getElementById('lines').style.opacity = S.boost > 0 ? 0.5 : 0;
 
   renderer.render(scene, camera);
