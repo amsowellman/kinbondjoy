@@ -112,8 +112,8 @@ for (var bx = 0; bx < CITY; bx++) for (var bz = 0; bz < CITY; bz++) {
 }
 // plaza fountain
 var fountain = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 1.6, 20), new THREE.MeshLambertMaterial({ color: 0x7fb2c8 }));
-fountain.position.set(0, 0.8, 0); scene.add(fountain);
-map.push({ x: 0, z: 0, hx: 5, hz: 5 });
+fountain.position.set(17, 0.8, 17); scene.add(fountain);
+map.push({ x: 17, z: 17, hx: 6, hz: 6 });
 
 // ---------- player car ----------
 var car = new THREE.Group();
@@ -189,7 +189,7 @@ var center = document.getElementById('center');
 document.getElementById('startBtn').addEventListener('click', start);
 function start(){
   S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0;
-  P.x = 0; P.z = 12; P.heading = Math.PI; P.speed = 0;
+  P.x = 17; P.z = 17 + 26; P.heading = 0; P.speed = 0;
   center.style.display = 'none';
   document.getElementById('touch').style.display = 'block';
   pickups.forEach(function(m){ scene.remove(m); }); pickups = [];
