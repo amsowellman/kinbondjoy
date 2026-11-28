@@ -40,7 +40,8 @@
   <h1>🥧 PIE RUSH</h1>
   <p>Deliver pies across the city before the timer runs out!</p>
   <p>WASD / arrows · SPACE to jump ramps · touch buttons on phones</p>
-  <p>⚡ boost · 💛 +5s · Watch for 👦 pedestrians &amp; ramps!</p>
+  <p>⚡ boost · 💛 +5s · 🛡️ shield · 🧲 magnet · 🚀 jetpack (hold ⤒ to fly)</p>
+  <p>Drive over ramps for big air! Watch for 👦 pedestrians!</p>
   <p style="color:#ffd76e">10 deliveries → 🚚 BOSS BATTLE: The Great White Van</p>
   <button id="startBtn">START ENGINE</button>
 </div>
@@ -69,6 +70,9 @@ var moonLight = new THREE.DirectionalLight(0x8899ff, 0.25); moonLight.position.s
 
 // ---------- sky: stars + moon ----------
 (function(){
+  var skyT = new THREE.TextureLoader().load('sky-sunset.jpg');
+  var skyDome = new THREE.Mesh(new THREE.SphereGeometry(340, 24, 16), new THREE.MeshBasicMaterial({ map: skyT, side: THREE.BackSide, fog: false }));
+  scene.add(skyDome);
   var starGeo = new THREE.BufferGeometry(); var pos = [];
   for (var i = 0; i < 900; i++) {
     var th = Math.random()*Math.PI*2, ph = Math.random()*Math.PI*0.42, r = 320;
@@ -99,7 +103,7 @@ for (var i = 0; i <= CITY; i++) {
     var d2 = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.6), lineMat); d2.rotation.x = -Math.PI/2; d2.position.set(s, 0.02, p); scene.add(d2);
   }
 }
-var facades = [loadTex('facade-a.jpg', 2, 3), loadTex('facade-b.jpg', 2, 3)];
+var facades = [loadTex('facade-a.jpg', 2, 3), loadTex('facade-b.jpg', 2, 3), loadTex('facade-glass.jpg', 2, 3), loadTex('facade-neon.jpg', 2, 3)];
 for (var bx = 0; bx < CITY; bx++) for (var bz = 0; bz < CITY; bz++) {
   if (bx === 4 && bz === 4) continue;
   var cx = -HALF + bx*BLOCK + BLOCK/2, cz = -HALF + bz*BLOCK + BLOCK/2;
@@ -136,9 +140,21 @@ function addRamp(x, z, rotY){
   r.position.set(x, 1.4, z); r.rotation.x = 0.32; r.rotation.y = rotY; scene.add(r);
   ramps.push({ x: x, z: z, rotY: rotY });
 }
+// stripes so ramps read as ramps
+function addRampMarkers(){
+  ramps.forEach(function(rp){
+    for (var i = 1; i <= 3; i++) {
+      var bar = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.05, 0.4), new THREE.MeshBasicMaterial({ color: 0xffd76e }));
+      var dx = Math.sin(rp.rotY), dz = Math.cos(rp.rotY);
+      bar.position.set(rp.x - dx*3.5 + dx*i*1.6, 0.4 + i*0.55, rp.z - dz*3.5 + dz*i*1.6);
+      bar.rotation.y = rp.rotY; scene.add(bar);
+    }
+  });
+}
 addRamp(-HALF+2*BLOCK, 0, 0); addRamp(HALF-2*BLOCK, 0, Math.PI);
 addRamp(0, -HALF+2*BLOCK, Math.PI/2); addRamp(0, HALF-2*BLOCK, -Math.PI/2);
 addRamp(-HALF+5*BLOCK, 0, Math.PI); addRamp(0, HALF-5*BLOCK, -Math.PI/2);
+addRampMarkers();
 
 // ---------- player car ----------
 var car = new THREE.Group();
@@ -185,10 +201,17 @@ for (var pd = 0; pd < 22; pd++) {
   legs.position.y = 0.5; pg.add(legs);
   var torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.3, 0.9, 6), new THREE.MeshLambertMaterial({ color: shirtColors[pd % shirtColors.length] }));
   torso.position.y = 1.4; pg.add(torso);
+  var armGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.7, 5);
+  var armL = new THREE.Mesh(armGeo, new THREE.MeshLambertMaterial({ color: shirtColors[pd % shirtColors.length] }));
+  armL.position.set(-0.42, 1.45, 0); armL.rotation.z = 0.4; pg.add(armL);
+  var armR = new THREE.Mesh(armGeo, new THREE.MeshLambertMaterial({ color: shirtColors[pd % shirtColors.length] }));
+  armR.position.set(0.42, 1.45, 0); armR.rotation.z = -0.4; pg.add(armR);
   var head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), new THREE.MeshLambertMaterial({ color: 0xe0b48a }));
   head.position.y = 2.05; pg.add(head);
+  if (pd % 3 === 0) { var hat = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.16, 8), new THREE.MeshLambertMaterial({ color: 0x222 })); hat.position.y = 2.34; pg.add(hat); }
+  else if (pd % 3 === 1) { var hair = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8, 0, Math.PI*2, 0, Math.PI/2), new THREE.MeshLambertMaterial({ color: [0x2b1a10, 0xd8c060, 0x803010][pd % 3] })); hair.position.y = 2.08; pg.add(hair); }
   scene.add(pg);
-  peds.push({ g: pg, axis: Math.random()<0.5?'x':'z', lane: (Math.floor(Math.random()*(CITY+1))-CITY/2)*BLOCK + (Math.random()<0.5?-3:3), pos: -HALF+Math.random()*CITY*BLOCK, dir: Math.random()<0.5?1:-1, ph: Math.random()*6, cooldown: 0 });
+  peds.push({ g: pg, legs: legs, armL: armL, armR: armR, axis: Math.random()<0.5?'x':'z', lane: (Math.floor(Math.random()*(CITY+1))-CITY/2)*BLOCK + (Math.random()<0.5?-3:3), pos: -HALF+Math.random()*CITY*BLOCK, dir: Math.random()<0.5?1:-1, ph: Math.random()*6, cooldown: 0 });
 }
 
 // ---------- boss van ----------
@@ -206,6 +229,9 @@ function spawnPickup(kind){
   var m;
   if (kind === 'pie') m = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.75, 0.5, 14), new THREE.MeshLambertMaterial({ color: 0xe8b04a }));
   else if (kind === 'boost') m = new THREE.Mesh(new THREE.OctahedronGeometry(0.8), new THREE.MeshBasicMaterial({ color: 0xffe14d }));
+  else if (kind === 'shield') m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8), new THREE.MeshBasicMaterial({ color: 0x5ad0ff }));
+  else if (kind === 'magnet') m = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.25, 8, 16), new THREE.MeshBasicMaterial({ color: 0xff5a8a }));
+  else if (kind === 'jet') m = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.4, 8), new THREE.MeshBasicMaterial({ color: 0x9d5aff }));
   else m = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.25, 8, 16), new THREE.MeshBasicMaterial({ color: 0xffd76e }));
   var road = (Math.floor(Math.random()*(CITY+1)) - CITY/2) * BLOCK;
   var along = -HALF + Math.random()*CITY*BLOCK;
@@ -214,7 +240,7 @@ function spawnPickup(kind){
 }
 
 // ---------- state ----------
-var S = { mode: 'title', pies: 0, delivered: 0, time: 90, best: 0, boost: 0, rank: 0, y: 0, vy: 0, air: false };
+var S = { mode: 'title', pies: 0, delivered: 0, time: 90, best: 0, boost: 0, rank: 0, y: 0, vy: 0, air: false, shield: 0, magnet: 0, jet: 0, onRamp: false };
 var RANKS = ['Rookie Courier', 'Street Slider', 'Pie Bandit', 'City Legend'];
 try { S.best = parseInt(localStorage.getItem('pierush_best') || '0', 10) || 0; } catch(e){}
 var keys = {};
@@ -234,15 +260,18 @@ function input(){ return { f: keys['w']||keys['arrowup']||touchState.f, b: keys[
 var center = document.getElementById('center');
 document.getElementById('startBtn').addEventListener('click', start);
 function start(){
-  S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0; S.rank = 0; S.y = 0; S.vy = 0; S.air = false;
+  S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0; S.rank = 0; S.y = 0; S.vy = 0; S.air = false; S.shield = 0; S.magnet = 0; S.jet = 0;
   P.x = 17; P.z = 43; P.heading = 0; P.speed = 0;
   BS.active = false; boss.visible = false; document.getElementById('bossbar').style.display = 'none';
   center.style.display = 'none';
   document.getElementById('touch').style.display = 'block';
   pickups.forEach(function(m){ scene.remove(m); }); pickups = [];
   for (var i = 0; i < 10; i++) spawnPickup('pie');
-  for (var j = 0; j < 3; j++) spawnPickup('boost');
-  for (var q = 0; q < 5; q++) spawnPickup('time');
+  for (var j = 0; j < 4; j++) spawnPickup('boost');
+  for (var q = 0; q < 6; q++) spawnPickup('time');
+  for (var a = 0; a < 2; a++) spawnPickup('shield');
+  for (var b2 = 0; b2 < 2; b2++) spawnPickup('magnet');
+  for (var c2 = 0; c2 < 2; c2++) spawnPickup('jet');
 }
 function endGame(){
   S.mode = 'over';
@@ -293,6 +322,7 @@ function tick(now){
     if (near && Math.abs((pd.axis==='x'?dx:dz)) < 3) pd.dir = (pd.axis==='x'?dx:dz) > 0 ? -1 : 1; // flee
     pd.g.rotation.y = pd.axis === 'x' ? (pd.dir>0?Math.PI/2:-Math.PI/2) : (pd.dir>0?0:Math.PI);
     pd.g.position.y = Math.abs(Math.sin(pd.ph)) * 0.12;
+    legs.rotation.x = Math.sin(pd.ph)*0.6; armL.rotation.x = -Math.sin(pd.ph)*0.5; armR.rotation.x = Math.sin(pd.ph)*0.5;
     if (Math.abs(pd.g.position.x) > HALF+6 || Math.abs(pd.g.position.z) > HALF+6) { pd.pos = -pd.dir*(HALF+4); if (pd.axis==='x') pd.g.position.x = pd.pos; else pd.g.position.z = pd.pos; }
   });
 
@@ -312,14 +342,27 @@ function tick(now){
     P.heading += steer * 2.0 * dt * Math.min(1, Math.abs(P.speed)/12) * (P.speed < 0 ? -1 : 1);
 
     // jump: near ramp with speed -> launch
-    if (!S.air && inp.j) {
-      for (var ri = 0; ri < ramps.length; ri++) {
-        var rp = ramps[ri];
-        var rx = P.x - rp.x, rz = P.z - rp.z;
-        if (rx*rx + rz*rz < 30 && Math.abs(P.speed) > 8) { S.air = true; S.vy = 9 + Math.abs(P.speed)*0.25; flash('🚀 AIRBORNE!'); break; }
-      }
+    // ramp physics: driving over a ramp lifts the car and launches it off the top
+    var rampLift = 0;
+    for (var ri = 0; ri < ramps.length; ri++) {
+      var rp = ramps[ri];
+      var rx = P.x - rp.x, rz = P.z - rp.z;
+      var dist2 = rx*rx + rz*rz;
+      if (dist2 < 30) { rampLift = Math.max(rampLift, 2.6 * (1 - Math.sqrt(dist2)/5.5)); }
     }
-    if (S.air) { S.vy -= 26*dt; S.y += S.vy*dt; if (S.y <= 0) { S.y = 0; S.air = false; if (P.speed > 0) P.speed *= 1.05; } }
+    if (!S.air && rampLift > 0 && Math.abs(P.speed) > 6) {
+      var prevOn = S.onRamp; S.onRamp = true;
+      S.y = Math.max(S.y, rampLift);
+      if (!prevOn && Math.abs(P.speed) > 12) { S.air = true; S.vy = 5 + Math.abs(P.speed)*0.3; flash('🚀 AIRBORNE!'); }
+    } else if (!S.air && rampLift === 0 && S.onRamp && Math.abs(P.speed) > 8) {
+      S.air = true; S.vy = 4 + Math.abs(P.speed)*0.28; S.onRamp = false;
+    } else if (rampLift === 0) S.onRamp = false;
+    // manual jump / jetpack flight
+    if (!S.air && inp.j && Math.abs(P.speed) > 8) { S.air = true; S.vy = 7; }
+    if (S.jet > 0 && inp.j) { S.air = true; S.vy = Math.max(S.vy, 2.5); S.jet -= dt; S.vy += 6*dt; }
+    if (S.jet > 0 && !inp.j && S.y <= 0) S.jet = 0;
+    if (S.air && !(S.jet > 0 && inp.j)) { S.vy -= 26*dt; S.y += S.vy*dt; if (S.y <= 0) { S.y = 0; S.air = false; S.vy = 0; if (P.speed > 0) P.speed *= 1.05; } }
+    else if (S.air && S.jet > 0 && inp.j) { S.vy -= 26*dt*0.15; S.y += S.vy*dt; if (S.y > 24) { S.y = 24; S.vy = 0; } }
 
     var nx = P.x + Math.sin(P.heading)*P.speed*dt;
     var nz = P.z + Math.cos(P.heading)*P.speed*dt;
@@ -337,6 +380,14 @@ function tick(now){
     wheels.forEach(function(w){ w.rotation.x += P.speed*dt*2.4; });
 
     // pickups
+    // magnet: vacuum nearby pickups
+    if (S.magnet > 0) { S.magnet -= dt;
+      pickups.forEach(function(m){
+        var mx = m.position.x - P.x, mz = m.position.z - P.z;
+        if (mx*mx + mz*mz < 200) { m.position.x -= mx*dt*4; m.position.z -= mz*dt*4; }
+      });
+    }
+    if (S.shield > 0) S.shield -= dt;
     for (var p = pickups.length-1; p >= 0; p--) {
       var m = pickups[p];
       m.rotation.y += dt*2; m.position.y = 1.2 + Math.sin(t*3 + p)*0.25;
@@ -345,7 +396,10 @@ function tick(now){
         var k = m.userData.kind;
         if (k === 'pie') { S.pies++; S.delivered++; flash('🥧 +1'); }
         else if (k === 'boost') { S.boost = 5; flash('⚡ BOOST!'); }
-        else { S.time += 5; flash('💛 +5s'); }
+        else if (k === 'time') { S.time += 5; flash('💛 +5s'); }
+        if (k === 'shield') { S.shield = 6; flash('🛡️ SHIELD! 6s'); }
+        if (k === 'magnet') { S.magnet = 8; flash('🧲 MAGNET! 8s'); }
+        if (k === 'jet') { S.jet = 5; flash('🚀 JETPACK! Hold ⤒/SPACE'); }
         scene.remove(m); pickups.splice(p,1);
         spawnPickup(k);
         // rank up at thresholds
@@ -361,6 +415,7 @@ function tick(now){
     }
 
     // boss battle
+    if (BS.active && BS.bannerT > 0) { BS.bannerT -= dt; banner(BS.bannerT > 0.1 ? '🚚 BOSS BATTLE — Survive 45s OR RAM the van 3× while ⚡!' : ''); }
     if (BS.active) {
       var bdx = P.x - BS.x, bdz = P.z - BS.z;
       var dist = Math.sqrt(bdx*bdx + bdz*bdz);
@@ -372,7 +427,8 @@ function tick(now){
       boss.rotation.y = BS.heading;
       document.getElementById('bossfill').style.width = (BS.hp/3*100) + '%';
       if (dist < 7) {
-        if (boosting && BS.iCd !== true) {
+        if (S.shield > 0) { /* shielded: nothing happens */ }
+        else if (boosting && BS.iCd !== true) {
           BS.iCd = true; BS.hp--; BS.speed = -8; flash('💥 BOSS HIT! ' + BS.hp + ' left');
           setTimeout(function(){ BS.iCd = false; }, 1200);
           if (BS.hp <= 0) {
@@ -380,15 +436,18 @@ function tick(now){
             S.time += 30; S.pies += 15;
             playCutscene('boss.mp4');
           }
-        } else if (S.hitCd !== true) {
+        } else if (S.hitCd !== true && S.shield <= 0) {
           S.hitCd = true; S.time = Math.max(0, S.time - 4); flash('🚚 BONKED! -4s'); P.speed *= -0.5;
           setTimeout(function(){ S.hitCd = false; }, 900);
         }
       }
+      if (boosting && dist < 30 && dist >= 7 && !(BS.ramHintT > 0)) { flash('💥 RAM IT NOW — hold ⚡!'); BS.ramHintT = 3; }
+      if (BS.ramHintT > 0) BS.ramHintT -= dt;
+      if (pickups.filter(function(m){ return m.userData.kind === 'boost'; }).length < 2 && Math.random() < dt*0.5) spawnPickup('boost');
     }
 
     // pedestrian collisions (grounded only)
-    if (!S.air) peds.forEach(function(pd){
+    if (!S.air && S.shield <= 0) peds.forEach(function(pd){
       var ddx = pd.g.position.x - P.x, ddz = pd.g.position.z - P.z;
       if (ddx*ddx + ddz*ddz < 4 && S.pedCd !== true) {
         S.pedCd = true; S.time = Math.max(0, S.time - 2); flash('😇 Careful! -2s');
@@ -398,7 +457,7 @@ function tick(now){
     });
 
     // traffic collision
-    if (!S.air) traffic.forEach(function(v){
+    if (!S.air && S.shield <= 0) traffic.forEach(function(v){
       var d2 = (v.g.position.x-P.x)*(v.g.position.x-P.x) + (v.g.position.z-P.z)*(v.g.position.z-P.z);
       if (d2 < 14 && S.hitCd !== true) { S.hitCd = true; S.time = Math.max(0, S.time - 3); flash('💥 -3s'); P.speed *= -0.4; setTimeout(function(){ S.hitCd = false; }, 900); }
     });
@@ -409,6 +468,7 @@ function tick(now){
 
   document.querySelector('#hud .big').textContent = '🥧 ' + S.pies;
   document.querySelector('#hud .sub').textContent = 'Best: ' + S.best + ' · Delivered: ' + S.delivered + (S.boost > 0 ? ' · ⚡' : '');
+  document.querySelector('#hud .sub').textContent += (S.shield > 0 ? ' · 🛡️' : '') + (S.magnet > 0 ? ' · 🧲' : '') + (S.jet > 0 ? ' · 🚀' : '');
 
   // camera chase + boost FOV kick
   var targetFov = 62 + (S.boost > 0 ? 12 : 0) + Math.max(0, P.speed-20)*0.4;
@@ -429,6 +489,7 @@ function startBoss(){
   boss.visible = true;
   document.getElementById('bossbar').style.display = 'block';
   flash('🚚 BOSS: EVADE & RAM WITH ⚡!');
+  S.time = 45; BS.bannerT = 4;   // fresh boss timer: survive it or defeat the van early
 }
 
 var flashEl = null, flashT = 0;
@@ -437,6 +498,12 @@ function flash(txt){
   flashEl.textContent = txt; flashEl.style.opacity = 1; flashT = 1;
 }
 setInterval(function(){ if (flashT > 0) { flashT = 0; flashEl.style.opacity = 0; } }, 600);
+
+var bannerEl = null;
+function banner(txt){
+  if (!bannerEl) { bannerEl = document.createElement('div'); bannerEl.style.cssText = 'position:fixed;top:24%;left:50%;transform:translate(-50%,-50%);font-size:24px;font-weight:bold;color:#ffd76e;text-shadow:0 2px 10px #000,0 0 24px #ff8a3a;pointer-events:none;text-align:center;max-width:90%;z-index:40'; document.body.appendChild(bannerEl); }
+  bannerEl.textContent = txt; bannerEl.style.display = txt ? 'block' : 'none';
+}
 })();
 </script>
 </body>
