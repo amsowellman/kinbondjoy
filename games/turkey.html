@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Turkey Dash 🦃</title>
+<style>
+  html, body { position: fixed; inset: 0; overflow: hidden; margin: 0; background: #1b1030; font-family: 'Comic Sans MS', 'Chalkboard SE', sans-serif; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { touch-action: none; display: block; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas></div>
+<img id="turkeyImg" src="turkey.png" style="display:none">
+<img id="skyImg" src="sky.jpg" style="display:none">
+<script>
+(function(){
+"use strict";
+var canvas = document.getElementById('c');
+var ctx = canvas.getContext('2d');
+var W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function layout(){
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+layout();
+window.addEventListener('resize', layout);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
+
+var S = { mode: 'title', score: 0, best: 0, t: 0, speed: 2.4 };
+try { S.best = parseInt(localStorage.getItem('turkeydash_best') || '0', 10) || 0; } catch(e){}
+
+var turkey = { x: 0, y: 0, tx: 0, ty: 0, w: 54, bob: 0 };
+var turkeyImg = document.getElementById('turkeyImg');
+var skyImg = document.getElementById('skyImg');
+var items = [];   // {x,y,kind,vy,rot}
+var parts = [];   // confetti
+var feathers = []; // puff particles
+var clouds = [];
+
+function reset(){
+  S.score = 0; S.speed = 2.4; items = []; parts = []; feathers = []; strikes = 0;
+  turkey.x = turkey.tx = W/2; turkey.y = turkey.ty = H*0.72;
+  clouds = [];
+  for (var i=0;i<5;i++) clouds.push({ x: Math.random()*W, y: 40+Math.random()*(H*0.35), s: 0.6+Math.random()*1.2, v: 0.2+Math.random()*0.4 });
+  spawnTimer = 40;
+}
+var spawnTimer = 40;
+
+var KINDS = [
+  { e:'🌽', pts: 1 },   // corn: catch
+  { e:'🥧', pts: 5 },   // pie: bonus
+  { e:'🪨', pts: -1 },  // rock: dodge
+  { e:'🦅', pts: -2 }   // eagle: dodge fast
+];
+
+function spawn(){
+  var roll = Math.random();
+  var kind = roll < 0.55 ? 0 : (roll < 0.7 ? 1 : (roll < 0.9 ? 2 : 3));
+  items.push({ x: 30 + Math.random()*(W-60), y: -40, k: kind, vy: S.speed*(KINDS[kind].e==='🦅'?1.5:1)*(0.8+Math.random()*0.4), rot: Math.random()*6.28, vr: (Math.random()-0.5)*0.15 });
+}
+
+function puff(x, y, n, color){
+  for (var i=0;i<n;i++) feathers.push({ x:x, y:y, vx:(Math.random()-0.5)*4, vy:-Math.random()*3-1, life: 30+Math.random()*20, c: color || '#f5e6c8', r: 2+Math.random()*3 });
+}
+
+function pointerDown(e){
+  var r = canvas.getBoundingClientRect();
+  var x = e.clientX - r.left, y = e.clientY - r.top;
+  if (S.mode === 'title') { S.mode = 'play'; reset(); return; }
+  if (S.mode === 'over') {
+    if (Math.abs(x - W/2) < W*0.3 && Math.abs(y - H*0.62) < 60) { S.mode = 'play'; reset(); }
+    return;
+  }
+  // play: drag turkey toward finger
+  turkey.tx = Math.max(turkey.w/2, Math.min(W - turkey.w/2, x));
+  turkey.ty = Math.max(H*0.35, Math.min(H - 40, y));
+}
+canvas.addEventListener('pointerdown', function(e){ e.preventDefault(); pointerDown(e); }, { passive: false });
+canvas.addEventListener('pointermove', function(e){
+  if (S.mode !== 'play') return;
+  var r = canvas.getBoundingClientRect();
+  turkey.tx = Math.max(turkey.w/2, Math.min(W - turkey.w/2, e.clientX - r.left));
+  turkey.ty = Math.max(H*0.35, Math.min(H - 40, e.clientY - r.top));
+});
+var activePointer = null;
+canvas.addEventListener('pointerdown', function(e){ activePointer = e.pointerId; });
+canvas.addEventListener('pointerup', function(){ activePointer = null; });
+
+document.addEventListener('keydown', function(e){
+  var step = 40;
+  if (S.mode !== 'play') { if (e.key === ' ' || e.key === 'Enter') { S.mode = 'play'; reset(); } return; }
+  if (e.key === 'ArrowLeft') turkey.tx = Math.max(turkey.w/2, turkey.tx - step);
+  if (e.key === 'ArrowRight') turkey.tx = Math.min(W - turkey.w/2, turkey.tx + step);
+  if (e.key === 'ArrowUp') turkey.ty = Math.max(H*0.35, turkey.ty - step);
+  if (e.key === 'ArrowDown') turkey.ty = Math.min(H - 40, turkey.ty + step);
+});
+
+function hit(a, b, pad){ pad = pad || 14; return Math.abs(a.x-b.x) < a.w*0.6+pad && Math.abs(a.y-b.y) < a.w*0.6+pad; }
+
+function update(){
+  S.t++;
+  turkey.bob = Math.sin(S.t*0.12)*4;
+  // ease turkey toward target
+  turkey.x += (turkey.tx - turkey.x)*0.25;
+  turkey.y += (turkey.ty - turkey.y)*0.25;
+  clouds.forEach(function(c){ c.x -= c.v; if (c.x < -60) { c.x = W+60; c.y = 40+Math.random()*(H*0.35); } });
+
+  if (S.mode !== 'play') return;
+
+  spawnTimer--;
+  if (spawnTimer <= 0) { spawn(); spawnTimer = Math.max(18, 42 - Math.floor(S.score/8)); }
+  S.speed = 2.4 + S.score*0.04;
+
+  for (var i = items.length-1; i >= 0; i--) {
+    var it = items[i];
+    it.y += it.vy; it.rot += it.vr;
+    var tw = { x: turkey.x, y: turkey.y, w: turkey.w };
+    if (hit(tw, it, 10)) {
+      var k = KINDS[it.k];
+      if (it.k <= 1) {
+        S.score += k.pts;
+        puff(it.x, it.y, 10, it.k === 1 ? '#e8a33d' : '#f7dc6f');
+      } else {
+        S.score = Math.max(0, S.score + k.pts);
+        puff(it.x, it.y, 14, '#888');
+        turkey.flash = 12;
+        strikes++;
+        if (strikes >= 3) gameOver();
+      }
+      items.splice(i,1);
+      continue;
+    }
+    if (it.y > H + 60) items.splice(i,1);
+  }
+  if (turkey.flash > 0) turkey.flash--;
+
+  for (var j = feathers.length-1; j >= 0; j--) {
+    var p = feathers[j];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.08; p.life--;
+    if (p.life <= 0) feathers.splice(j,1);
+  }
+}
+
+function draw(){
+  // sky art (cover)
+  if (skyImg.complete && skyImg.naturalWidth) {
+    var sc = Math.max(W/skyImg.naturalWidth, H/skyImg.naturalHeight);
+    var sw = skyImg.naturalWidth*sc, sh = skyImg.naturalHeight*sc;
+    ctx.drawImage(skyImg, (W-sw)/2, (H-sh)/2 + Math.sin(S.t*0.008)*6, sw, sh);
+  } else {
+    var g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, '#2c1a4d'); g.addColorStop(0.55, '#7a3b5e'); g.addColorStop(0.8, '#d96b3f'); g.addColorStop(1, '#f2a65a');
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  }
+  // sun
+  ctx.fillStyle = 'rgba(255,214,140,0.9)'; ctx.beginPath(); ctx.arc(W*0.8, H*0.16, Math.min(W,H)*0.07, 0, 6.28); ctx.fill();
+  // clouds
+  clouds.forEach(function(c){
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, 34*c.s, 13*c.s, 0, 0, 6.28); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.x+20*c.s, c.y+6*c.s, 24*c.s, 10*c.s, 0, 0, 6.28); ctx.fill();
+  });
+  // ground strip
+  ctx.fillStyle = 'rgba(35,20,12,0.85)'; ctx.fillRect(0, H-26, W, 26);
+  ctx.fillStyle = 'rgba(55,32,18,0.9)'; ctx.fillRect(0, H-30, W, 8);
+
+  // items
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  items.forEach(function(it){
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.rot);
+    ctx.font = '36px serif'; ctx.fillText(KINDS[it.k].e, 0, 0);
+    ctx.restore();
+  });
+
+  // turkey sprite with squash-stretch waddle animation
+  var tw2 = Math.max(56, Math.min(96, Math.min(W,H)*0.11));
+  var th2 = tw2 * (turkeyImg.naturalHeight && turkeyImg.naturalWidth ? turkeyImg.naturalHeight/turkeyImg.naturalWidth : 1);
+  var wob = Math.sin(S.t*0.2)*0.06;
+  var ty = turkey.y + turkey.bob;
+  ctx.save();
+  ctx.translate(turkey.x, ty);
+  ctx.rotate(Math.sin(S.t*0.2)*0.07);
+  if (turkey.flash > 0 && (turkey.flash % 4 < 2)) ctx.globalAlpha = 0.4;
+  if (turkeyImg.complete && turkeyImg.naturalWidth) {
+    ctx.drawImage(turkeyImg, -tw2/2, -th2/2, tw2, th2*(1+wob));
+  } else {
+    ctx.font = '48px serif'; ctx.fillText('🦃', 0, 0);
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+
+  // feathers particles
+  feathers.forEach(function(p){ ctx.globalAlpha = Math.min(1, p.life/25); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.28); ctx.fill(); });
+  ctx.globalAlpha = 1;
+
+  // HUD
+  ctx.font = 'bold 26px sans-serif'; ctx.fillStyle = '#fff';
+  ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 4;
+  var scoreText = '🦃 ' + S.score;
+  ctx.strokeText(scoreText, 18, 40); ctx.fillText(scoreText, 18, 40);
+  ctx.font = '16px sans-serif'; ctx.textAlign = 'right';
+  var bestText = 'Best ' + S.best;
+  ctx.strokeText(bestText, W-16, 36); ctx.fillText(bestText, W-16, 36);
+  ctx.textAlign = 'center';
+
+  if (S.mode === 'title') {
+    overlay();
+    ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 44px sans-serif';
+    ctx.fillText('🦃 Turkey Dash', W/2, H*0.34);
+    ctx.fillStyle = '#fff'; ctx.font = '20px sans-serif';
+    ctx.fillText('Catch 🌽 corn (+1) and 🥧 pie (+5)', W/2, H*0.46);
+    ctx.fillText('Dodge 🪨 rocks and 🦅 eagles!', W/2, H*0.52);
+    blink('Tap to start', H*0.66);
+  }
+  if (S.mode === 'over') {
+    overlay();
+    ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 38px sans-serif';
+    ctx.fillText('Gobble! Score: ' + S.score, W/2, H*0.4);
+    if (S.score >= S.best && S.score > 0) { ctx.font = '22px sans-serif'; ctx.fillStyle = '#ffd76e'; ctx.fillText('★ New best! ★', W/2, H*0.48); }
+    blink('Tap to play again', H*0.62);
+  }
+}
+
+function overlay(){ ctx.fillStyle = 'rgba(20,10,35,0.62)'; ctx.fillRect(0,0,W,H); }
+function blink(text, y){
+  if (S.t % 60 < 40) { ctx.fillStyle = '#fff'; ctx.font = 'bold 24px sans-serif'; ctx.fillText(text, W/2, y); }
+}
+
+function gameOver(){
+  S.mode = 'over';
+  if (S.score > S.best) { S.best = S.score; try { localStorage.setItem('turkeydash_best', String(S.best)); } catch(e){} }
+}
+
+// 3-strike game over on rocks/eagles
+var strikes = 0;
+
+function frame(){
+  update();
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
