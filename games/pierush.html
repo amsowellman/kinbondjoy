@@ -553,7 +553,7 @@ function tick(now){
   var targetFov = 62 + (S.boost > 0 ? 12 : 0) + Math.max(0, P.speed-20)*0.4;
   camera.fov += (targetFov - camera.fov) * 0.1; camera.updateProjectionMatrix();
   if (shakeAmt > 0) shakeAmt = Math.max(0, shakeAmt - dt*1.6);
-  var shake = (S.boost > 0 ? 0.1 : 0) + shakeAmt;
+  var shake = shakeAmt;   // boost no longer jitters continuously (operator request — jerky); only real impacts shake
   var back2 = 11 + P.speed*0.06, up2 = 6.4 + S.y*0.6;
   var cx2 = P.x - Math.sin(P.heading)*back2, cz2 = P.z - Math.cos(P.heading)*back2;
   camera.position.lerp(new THREE.Vector3(cx2 + (Math.random()-0.5)*shake, up2, cz2 + (Math.random()-0.5)*shake), 0.12);
