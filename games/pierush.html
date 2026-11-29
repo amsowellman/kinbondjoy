@@ -485,7 +485,7 @@ function tick(now){
     }
 
     // boss battle — the Great White VAN FLEES; we hunt it
-    if (BS.active && BS.bannerT > 0) { BS.bannerT -= dt; banner(BS.bannerT > 0.1 ? '🚚 BOSS CHASE — RAM the fleeing van 3× while ⚡ before time runs out!' : ''); }
+    if (BS.active && BS.bannerT > 0) { BS.bannerT -= dt; banner(BS.bannerT > 0.1 ? '🚚 BOSS CHASE — catch the van and RAM it 3 times to win!' : ''); }
     if (BS.active) {
       var bdx = P.x - BS.x, bdz = P.z - BS.z;
       var dist = Math.sqrt(bdx*bdx + bdz*bdz);
@@ -501,17 +501,17 @@ function tick(now){
       boss.position.set(BS.x, Math.abs(Math.sin(t*9))*0.05, BS.z);
       boss.rotation.y = BS.heading;
       document.getElementById('bossfill').style.width = (BS.hp/3*100) + '%';
-      document.getElementById('bossbar').querySelector('.label').textContent = '🚚 THE GREAT WHITE VAN — ram it 3× while ⚡! ' + (BS.boostT > 0 ? 'IT\'S SPEEDING AWAY! (' + Math.ceil(BS.boostT) + 's)' : 'Catch it!');
+      document.getElementById('bossbar').querySelector('.label').textContent = '🚚 THE GREAT WHITE VAN — ram it 3 times! ' + (BS.boostT > 0 ? 'IT\'S SPEEDING AWAY! (' + Math.ceil(BS.boostT) + 's)' : 'Catch it! ⚡ boosts help');
       if (dist < 7) {
-        if (boosting && BS.iCd !== true) {
-          BS.iCd = true; BS.hp--; BS.boostT = 7; BS.speed = 26; flash('💥 GOT IT! It\'s speeding away! ' + BS.hp + ' hits left'); addShake(0.35);
+        if (BS.iCd !== true) {
+          BS.iCd = true; BS.hp--;
+          if (boosting) { BS.boostT = 7; BS.speed = 26; flash('💥 GOT IT! It\'s speeding away! ' + BS.hp + ' hits left'); }
+          else { flash('💥 HIT! ' + BS.hp + ' to go!'); }
+          addShake(0.35);
           setTimeout(function(){ BS.iCd = false; }, 1200);
           if (BS.hp <= 0) {
             bossVictory(true);
           }
-        } else if (!boosting && S.hitCd !== true) {
-          S.hitCd = true; flash('⚡ needed to ram! Grab a ⚡!'); P.speed *= -0.4;
-          setTimeout(function(){ S.hitCd = false; }, 900);
         }
       }
       if (boosting && dist < 40 && dist >= 7 && !(BS.ramHintT > 0)) { flash('💥 CHASE IT DOWN — hold ⚡!'); BS.ramHintT = 3; }
