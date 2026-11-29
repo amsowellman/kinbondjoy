@@ -37,7 +37,7 @@
     <div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
   </div>
   <div class="grp">
-    <div class="btn" id="bP">⏸</div><div class="btn" id="bJ">⤒</div>
+    <div class="btn" id="bP">⏸</div><div class="btn" id="bS">🎯</div><div class="btn" id="bJ">⤒</div>
   </div>
 </div>
 <script>
@@ -156,6 +156,7 @@ function bindBtn(id, code){
 }
 bindBtn("bL", "ArrowLeft"); bindBtn("bR", "ArrowRight");
 bindBtn("bJ", "Space");
+bindBtn("bS", "KeyX"); // shoot: lasers / feather bombs / frog tongue
 document.getElementById("bP").addEventListener("pointerdown", e => { e.preventDefault(); paused = !paused; });
 // tap anywhere to restart after death/win
 addEventListener("pointerdown", e => {
