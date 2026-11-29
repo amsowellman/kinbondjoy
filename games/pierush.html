@@ -27,6 +27,7 @@
     background: repeating-linear-gradient(100deg, transparent 0 46px, rgba(255,255,255,.25) 46px 48px); }
   #touch { position: fixed; inset: auto 0 0 0; height: 30vh; display: none; pointer-events: none; }
   #touch div { position: absolute; bottom: 18px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,255,255,.16); border: 2px solid rgba(255,255,255,.35); color: #fff; font-size: 28px; display: flex; align-items: center; justify-content: center; pointer-events: auto; user-select: none; touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #restartBtn { font-size: 15px; }
   #tL { left: 14px; } #tR { left: 98px; } #tB { right: 98px; } #tF { right: 14px; } #tJ { right: 14px; bottom: 104px !important; width: 60px; height: 60px; font-size: 22px; }
 </style>
 </head>
@@ -43,10 +44,15 @@
   <p>⚡ boost · 💛 +5s · 🛡️ shield · 🧲 magnet · 🚀 jetpack (hold ⤒ to fly)</p>
   <p>Drive over ramps for big air! Watch for 👦 pedestrians!</p>
   <p style="color:#ffd76e">10 deliveries → 🚚 BOSS CHASE: hunt down The Great White Van!</p>
-  <button id="startBtn">START ENGINE</button>
+  <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+    <button id="startBtn" style="margin-top:18px;font-size:20px;padding:12px 26px;border:none;border-radius:999px;background:#ffb62e;color:#3a2000;font-weight:bold;cursor:pointer">🎮 CONTROLLER</button>
+    <button id="startBtnTouch" style="margin-top:18px;font-size:20px;padding:12px 26px;border:none;border-radius:999px;background:#7ec8ff;color:#00283a;font-weight:bold;cursor:pointer">📱 TOUCH / KEYS</button>
+  </div>
+  <p id="padHint" style="font-size:14px;color:#9fd4ff;min-height:18px"></p>
 </div>
 <div id="videoOverlay"><video id="cutscene" playsinline></video></div>
 <button id="skipBtn">Skip ▶</button>
+<button id="restartBtn" style="position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:30;font-size:15px;padding:6px 16px;border-radius:999px;border:1px solid #fff5;background:rgba(0,0,0,.4);color:#fff;cursor:pointer;display:none">🔄 Restart</button>
 <div id="touch"><div id="tL">◀</div><div id="tR">▶</div><div id="tB">▼</div><div id="tF">▲</div><div id="tJ">⤒</div></div>
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script>
@@ -244,6 +250,25 @@ var S = { mode: 'title', pies: 0, delivered: 0, time: 90, best: 0, boost: 0, ran
 var RANKS = ['Rookie Courier', 'Street Slider', 'Pie Bandit', 'City Legend'];
 try { S.best = parseInt(localStorage.getItem('pierush_best') || '0', 10) || 0; } catch(e){}
 var keys = {};
+var padMode = false, padSeen = false;
+window.addEventListener('gamepadconnected', function(){ padSeen = true; var el = document.getElementById('padHint'); if (el) el.textContent = '🎮 Controller detected: left stick = steer · A = jump · right trigger = gas · left trigger = brake · start/restart = 🔄'; });
+function padRead(){
+  var gps = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (var i = 0; i < gps.length; i++) {
+    var g = gps[i]; if (!g || !g.connected) continue;
+    var b = g.buttons, ax = g.axes;
+    var dead = function(v){ return Math.abs(v) < 0.18 ? 0 : v; };
+    return {
+      steer: dead(ax[0] || 0),
+      f: (b[7] && b[7].value > 0.12) || (b[0] && b[0].pressed && false),
+      b: (b[6] && b[6].value > 0.12),
+      j: !!(b[0] && b[0].pressed),
+      start: !!(b[9] && b[9].pressed) || !!(b[8] && b[8].pressed),
+      a: !!(b[0] && b[0].pressed)
+    };
+  }
+  return null;
+}
 document.addEventListener('keydown', function(e){ keys[e.key.toLowerCase()] = true; if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase())) e.preventDefault(); });
 document.addEventListener('keyup', function(e){ keys[e.key.toLowerCase()] = false; });
 document.addEventListener('contextmenu', function(e){ e.preventDefault(); });
@@ -266,6 +291,19 @@ function gamepadPoll(){
       gpState.connected = true;
       // press A to click START / restart overlays
       var center = document.getElementById('center');
+var padStartCd = 0;
+setInterval(function(){
+  if (padStartCd > 0) { padStartCd--; return; }
+  var p = padRead();
+  if (!p) return;
+  padSeen = true;
+  if ((p.start || p.a) && (S.mode === 'title' || S.mode === 'over')) {
+    padStartCd = 30; padMode = true;
+    if (S.mode === 'title') start(); else { var b2 = document.getElementById('startBtn2'); if (b2) b2.click(); }
+  }
+}, 100);
+document.getElementById('startBtn').addEventListener('click', function(){ padMode = true; });
+document.getElementById('startBtnTouch').addEventListener('click', function(){ padMode = false; });
       var startBtn = document.getElementById('startBtn');
       if (gpState.any && !gpState.startPrev && center && startBtn && center.style.display !== 'none') startBtn.click();
       gpState.startPrev = gpState.any;
@@ -339,15 +377,34 @@ function stopMusic(){ musicEl.pause(); }
 function input(){ var g = gpState.connected ? gpState : {l:0,r:0,f:0,b:0,j:0}; return { f: keys['w']||keys['arrowup']||touchState.f||g.f, b: keys['s']||keys['arrowdown']||touchState.b||g.b, l: keys['a']||keys['arrowleft']||touchState.l||g.l, r: keys['d']||keys['arrowright']||touchState.r||g.r, j: keys[' ']||touchState.j||g.j }; }
 
 var center = document.getElementById('center');
+var padStartCd = 0;
+setInterval(function(){
+  if (padStartCd > 0) { padStartCd--; return; }
+  var p = padRead();
+  if (!p) return;
+  padSeen = true;
+  if ((p.start || p.a) && (S.mode === 'title' || S.mode === 'over')) {
+    padStartCd = 30; padMode = true;
+    if (S.mode === 'title') start(); else { var b2 = document.getElementById('startBtn2'); if (b2) b2.click(); }
+  }
+}, 100);
+document.getElementById('startBtn').addEventListener('click', function(){ padMode = true; });
+document.getElementById('startBtnTouch').addEventListener('click', function(){ padMode = false; });
 document.getElementById('startBtn').addEventListener('click', start);
+document.getElementById('startBtnTouch').addEventListener('click', start);
+document.getElementById('startBtnTouch').addEventListener('click', startEngine);
 document.getElementById('startBtn').addEventListener('click', startEngine);
+var restartBtn = document.getElementById('restartBtn');
+restartBtn.addEventListener('click', function(){ start(); });
+document.addEventListener('keydown', function(e){ if (e.key.toLowerCase() === 'r' && S.mode === 'play') start(); });
 document.getElementById('startBtn').addEventListener('click', function(){ startMusic(false); });
 function start(){
   S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0; S.rank = 0; S.y = 0; S.vy = 0; S.air = false; S.shield = 0; S.magnet = 0; S.jet = 0; S.vanEscaped = false;
   P.x = 0; P.z = 17; P.heading = 0; P.speed = 0;
   BS.active = false; boss.visible = false; document.getElementById('bossbar').style.display = 'none';
   center.style.display = 'none';
-  document.getElementById('touch').style.display = 'block';
+  document.getElementById('touch').style.display = padMode ? 'none' : 'block';
+  restartBtn.style.display = 'block';
   pickups.forEach(function(m){ scene.remove(m); }); pickups = [];
   for (var i = 0; i < 10; i++) spawnPickup('pie');
   for (var j = 0; j < 4; j++) spawnPickup('boost');
@@ -361,6 +418,7 @@ function start(){
 function endGame(){
   S.mode = 'over';
   stopMusic();
+  restartBtn.style.display = 'none';
   if (S.pies > S.best) { S.best = S.pies; try { localStorage.setItem('pierush_best', String(S.best)); } catch(e){} }
   center.innerHTML = '<h1>' + (S.vanEscaped ? '🚚 The van got away!' : '⏱ Time!') + '</h1><p>Pies delivered: ' + S.delivered + ' · Rank: ' + RANKS[S.rank] + '</p><p>Best run: ' + S.best + ' pies</p><button id="startBtn2">DRIVE AGAIN</button>';
   center.style.display = 'flex';
@@ -452,13 +510,13 @@ function tick(now){
     if (jetOn) { S.air = true; S.vy = Math.min(9, S.vy + 60*dt); S.jet -= dt; }
     else if (!S.air && inp.j && Math.abs(P.speed) > 8) { S.air = true; S.vy = 7; }
     if (S.air && !jetOn) S.vy -= 26*dt;
-    if (S.air) { S.y += S.vy*dt; if (S.y > 26) { S.y = 26; S.vy = Math.min(S.vy, 0); } if (S.y <= 0) { S.y = 0; S.air = false; S.vy = 0; if (P.speed > 0) { P.speed *= 1.05; addShake(0.22 + Math.abs(S.vy)*0.01); puffDust(P.x, P.z, 10); } } }
+    if (S.air) { S.y += S.vy*dt; if (S.y > 26) { S.y = 26; S.vy = Math.min(S.vy, 0); } if (S.y <= 0) { S.y = 0; S.air = false; S.vy = 0; if (P.speed > 0) { P.speed *= 1.05; addShake(0.1 + Math.abs(S.vy)*0.005); puffDust(P.x, P.z, 10); } } }
 
     var nx = P.x + Math.sin(P.heading)*P.speed*dt;
     var nz = P.z + Math.cos(P.heading)*P.speed*dt;
     if (S.y < 1.2) {
-      if (!blocked(nx, P.z)) P.x = nx; else { P.speed *= -0.3; addShake(0.3); puffDust(P.x, P.z, 8); }
-      if (!blocked(P.x, nz)) P.z = nz; else { P.speed *= -0.3; addShake(0.3); puffDust(P.x, P.z, 8); }
+      if (!blocked(nx, P.z)) P.x = nx; else { P.speed *= -0.3; addShake(0.14); puffDust(P.x, P.z, 8); }
+      if (!blocked(P.x, nz)) P.z = nz; else { P.speed *= -0.3; addShake(0.14); puffDust(P.x, P.z, 8); }
     } else { P.x = nx; P.z = nz; }
     var lim = HALF + 26;
     P.x = Math.max(-lim, Math.min(lim, P.x)); P.z = Math.max(-lim, Math.min(lim, P.z));
@@ -534,7 +592,7 @@ function tick(now){
           BS.iCd = true; BS.hp--;
           if (boosting) { BS.boostT = 7; BS.speed = 26; flash('💥 GOT IT! It\'s speeding away! ' + BS.hp + ' hits left'); }
           else { flash('💥 HIT! ' + BS.hp + ' to go!'); }
-          addShake(0.35);
+          addShake(0.16);
           setTimeout(function(){ BS.iCd = false; }, 1200);
           if (BS.hp <= 0) {
             bossVictory(true);
@@ -559,8 +617,8 @@ function tick(now){
     // traffic collision
     if (!S.air && S.shield <= 0) traffic.forEach(function(v){
       var d2 = (v.g.position.x-P.x)*(v.g.position.x-P.x) + (v.g.position.z-P.z)*(v.g.position.z-P.z);
-      if (d2 < 14 && S.hitCd !== true) { S.hitCd = true; S.time = Math.max(0, S.time - 3); flash('💥 -3s'); P.speed *= -0.4; addShake(0.4); puffDust(P.x, P.z, 12); setTimeout(function(){ S.hitCd = false; }, 900); }
-      else if (d2 < 60 && S.hitCd !== true && Math.abs(P.speed) > 16 && !(S.nearCd[v] !== undefined && S.nearCd[v] > 0)) { addShake(0.1); S.nearCd = S.nearCd || {}; S.nearCd[v] = 1.5; }
+      if (d2 < 14 && S.hitCd !== true) { S.hitCd = true; S.time = Math.max(0, S.time - 3); flash('💥 -3s'); P.speed *= -0.4; addShake(0.18); puffDust(P.x, P.z, 12); setTimeout(function(){ S.hitCd = false; }, 900); }
+      
     });
 
     document.getElementById('timer').textContent = '⏱ ' + Math.ceil(S.time);
