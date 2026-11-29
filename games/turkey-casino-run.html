@@ -274,6 +274,7 @@ let camX = 0, state = "play", score = 0, deaths = 0, best = 0;
 const boss = {active:false, x:0, y:122, hp:8, maxhp:8, s:110, dir:1, flash:0, winT:0};
 let tongueT = 0, frogSpots = [], featherSpots = [], bombs = [];
 let bossDrops = [], bossDropT = 2;
+let winT0 = 0, confetti = [];
 let msg = "", msgT = 0;
 
 function loadLevel(n, keepHP){
@@ -313,6 +314,7 @@ function hit(dmg){
 
 function reset(){
   thrustOff();
+  winT0 = 0; confetti = [];
   P.hp = 10;
   loadLevel(1, false);
   score = 0; state = "play";
@@ -578,7 +580,7 @@ function update(dt){
     if (boss.winT > 0){
       boss.winT -= dt;
       if (boss.winT <= 0){
-        if (boss.kind === "chef"){ score += 1000; state = "win"; best = Math.max(best, score); beep(660,0.12,"sine"); beep(880,0.12,"sine"); beep(1100,0.12,"sine"); beep(1320,0.3,"sine"); return; }
+        if (boss.kind === "chef"){ score += 1000; best = Math.max(best, score); startCutscene("cutscene-feast.mp4", 0); return; }
         score += 500; startCutscene("cutscene-train-mountain.mp4", 3); return;
       }
     }
@@ -948,7 +950,28 @@ function draw(){
     ctx.fillStyle="#f4a261"; ctx.font="16px monospace"; ctx.fillText("press A (any button) to continue",W/2-150,H/2+58);
   }
   if (state==="win"){
-    ctx.fillStyle="rgba(0,40,0,0.6)"; ctx.fillRect(0,0,W,H);
+    if (!winT0) winT0 = Date.now();
+    const wt = (Date.now()-winT0)/1000;
+    // confetti
+    if (!confetti.length) for (let i=0;i<60;i++) confetti.push({x:Math.random()*W, y:Math.random()*-H, v:120+Math.random()*180, c:["#ffd166","#e63946","#00f5d4","#f72585","#4cc9f0"][i%5], r:Math.random()*6});
+    for (const c of confetti){
+      c.y += c.v*0.016; if (c.y > H) c.y = -10;
+      ctx.fillStyle=c.c; ctx.save(); ctx.translate(c.x,c.y); ctx.rotate(c.r+c.y*0.05); ctx.fillRect(-4,-2,8,4); ctx.restore();
+    }
+    // tricky dance: spin + side-shuffle + hops
+    const cx2 = W/2-20 + Math.sin(wt*6)*46;
+    const hop = Math.abs(Math.sin(wt*7))*26;
+    const spin = wt < 1.5 ? wt*8 : (wt < 3 ? Math.sin(wt*10)*0.4 : (wt%1 < 0.5 ? Math.sin(wt*12)*0.9 : 0));
+    ctx.save(); ctx.translate(cx2+20, H/2-90-hop); ctx.rotate(spin);
+    drawTurkey(-20, -20, Math.sin(wt*4)>0?1:-1, true, wt);
+    ctx.restore();
+    ctx.fillStyle="#ffd166"; ctx.font="bold 15px monospace"; ctx.fillText("GOBBLE DANCE! 🕺", W/2-72, H/2-140-hop);
+    ctx.fillStyle="rgba(0,40,0,0.55)"; ctx.fillRect(0,0,W,H);
+    // redraw dance above overlay tint
+    ctx.save(); ctx.translate(cx2+20, H/2-90-hop); ctx.rotate(spin);
+    drawTurkey(-20, -20, Math.sin(wt*4)>0?1:-1, true, wt);
+    ctx.restore();
+    ctx.fillStyle="#ffd166"; ctx.font="bold 15px monospace"; ctx.fillText("GOBBLE DANCE! 🕺", W/2-72, H/2-140-hop);
     ctx.fillStyle="#00f5d4"; ctx.font="bold 36px monospace"; ctx.fillText("HAPPY THANKSGIVING!",W/2-220,H/2-30);
     ctx.fillStyle="#fff"; ctx.font="20px monospace"; ctx.fillText("Gobbles survived the THANKSGIVING GAUNTLET 🕹️ Score: "+(score+500),W/2-230,H/2+10);
     ctx.fillText("press A (any button) to play again",W/2-160,H/2+45);
@@ -985,6 +1008,11 @@ function endCutscene(){
   cutPlaying = false;
   document.getElementById("cut").style.display = "none";
   document.getElementById("cutSkip").style.display = "none";
+  if (cutNext === 0){
+    state = "win"; msgT = 0;
+    for (let i=0;i<8;i++) playTone([660,880,1100,1320,1100,880,1100,1320][i], 0.14, "square", 0.1);
+    return;
+  }
   loadLevel(cutNext, true);
   state = "play";
   msg = LEVEL_MSG[cutNext] || ""; msgT = 3;
