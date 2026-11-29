@@ -248,6 +248,33 @@ document.addEventListener('keydown', function(e){ keys[e.key.toLowerCase()] = tr
 document.addEventListener('keyup', function(e){ keys[e.key.toLowerCase()] = false; });
 document.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 var touchState = { l: false, r: false, f: false, b: false, j: false };
+var gpState = { l: false, r: false, f: false, b: false, j: false, any: false, startPrev: false };
+function gamepadPoll(){
+  gpState.any = false;
+  try {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++){
+      var gp = pads[i]; if (!gp) continue;
+      var ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+      var btn = function(n){ return !!(gp.buttons[n] && gp.buttons[n].pressed); };
+      gpState.l = ax < -0.3 || btn(14);
+      gpState.r = ax > 0.3 || btn(15);
+      gpState.f = ay < -0.3 || btn(12);
+      gpState.b = ay > 0.3 || btn(13);
+      gpState.j = btn(0) || btn(1) || btn(12);
+      gpState.any = btn(0) || btn(1) || btn(2) || btn(3) || btn(9);
+      gpState.connected = true;
+      // press A to click START / restart overlays
+      var center = document.getElementById('center');
+      var startBtn = document.getElementById('startBtn');
+      if (gpState.any && !gpState.startPrev && center && startBtn && center.style.display !== 'none') startBtn.click();
+      gpState.startPrev = gpState.any;
+      return;
+    }
+    gpState.connected = false;
+  } catch(e){}
+}
+setInterval(gamepadPoll, 50);
 function bindTouch(id, k){
   var el = document.getElementById(id);
   el.addEventListener('pointerdown', function(e){ e.preventDefault(); touchState[k] = true; el.style.background = 'rgba(255,255,255,.35)'; });
@@ -309,7 +336,7 @@ function startMusic(intense){
   musicEl.play().catch(function(){});
 }
 function stopMusic(){ musicEl.pause(); }
-function input(){ return { f: keys['w']||keys['arrowup']||touchState.f, b: keys['s']||keys['arrowdown']||touchState.b, l: keys['a']||keys['arrowleft']||touchState.l, r: keys['d']||keys['arrowright']||touchState.r, j: keys[' ']||touchState.j }; }
+function input(){ var g = gpState.connected ? gpState : {l:0,r:0,f:0,b:0,j:0}; return { f: keys['w']||keys['arrowup']||touchState.f||g.f, b: keys['s']||keys['arrowdown']||touchState.b||g.b, l: keys['a']||keys['arrowleft']||touchState.l||g.l, r: keys['d']||keys['arrowright']||touchState.r||g.r, j: keys[' ']||touchState.j||g.j }; }
 
 var center = document.getElementById('center');
 document.getElementById('startBtn').addEventListener('click', start);
