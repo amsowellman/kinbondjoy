@@ -251,7 +251,7 @@ var RANKS = ['Rookie Courier', 'Street Slider', 'Pie Bandit', 'City Legend'];
 try { S.best = parseInt(localStorage.getItem('pierush_best') || '0', 10) || 0; } catch(e){}
 var keys = {};
 var padMode = false, padSeen = false;
-window.addEventListener('gamepadconnected', function(){ padSeen = true; var el = document.getElementById('padHint'); if (el) el.textContent = '🎮 Controller detected: left stick = steer · A = jump · right trigger = gas · left trigger = brake · start/restart = 🔄'; });
+window.addEventListener('gamepadconnected', function(){ padSeen = true; var el = document.getElementById('padHint'); if (el) el.textContent = '🎮 Controller: A = go · B = back · R button = jump/jetpack · left stick = steer · start = restart'; });
 function padRead(){
   var gps = navigator.getGamepads ? navigator.getGamepads() : [];
   for (var i = 0; i < gps.length; i++) {
@@ -260,9 +260,9 @@ function padRead(){
     var dead = function(v){ return Math.abs(v) < 0.18 ? 0 : v; };
     return {
       steer: dead(ax[0] || 0),
-      f: (b[7] && b[7].value > 0.12) || (b[0] && b[0].pressed && false),
-      b: (b[6] && b[6].value > 0.12),
-      j: !!(b[0] && b[0].pressed),
+      f: !!(b[0] && b[0].pressed),
+      b: !!(b[1] && b[1].pressed),
+      j: !!(b[5] && b[5].pressed),
       start: !!(b[9] && b[9].pressed) || !!(b[8] && b[8].pressed),
       a: !!(b[0] && b[0].pressed)
     };
@@ -325,7 +325,7 @@ var P = { x: 0, z: 17, heading: 0, speed: 0 };
 
 // ---------- game feel: shake, dust, engine ----------
 var shakeAmt = 0;
-function addShake(a){ shakeAmt = Math.min(0.6, shakeAmt + a); }
+function addShake(a){ /* screenshake removed per operator request */ }
 var dust = [];
 var dustTex = (function(){
   var c = document.createElement('canvas'); c.width = 32; c.height = 32;
