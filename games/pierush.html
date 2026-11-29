@@ -42,7 +42,7 @@
   <p>WASD / arrows · SPACE to jump ramps · touch buttons on phones</p>
   <p>⚡ boost · 💛 +5s · 🛡️ shield · 🧲 magnet · 🚀 jetpack (hold ⤒ to fly)</p>
   <p>Drive over ramps for big air! Watch for 👦 pedestrians!</p>
-  <p style="color:#ffd76e">10 deliveries → 🚚 BOSS BATTLE: The Great White Van</p>
+  <p style="color:#ffd76e">10 deliveries → 🚚 BOSS CHASE: hunt down The Great White Van!</p>
   <button id="startBtn">START ENGINE</button>
 </div>
 <div id="videoOverlay"><video id="cutscene" playsinline></video></div>
@@ -316,7 +316,7 @@ document.getElementById('startBtn').addEventListener('click', start);
 document.getElementById('startBtn').addEventListener('click', startEngine);
 document.getElementById('startBtn').addEventListener('click', function(){ startMusic(false); });
 function start(){
-  S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0; S.rank = 0; S.y = 0; S.vy = 0; S.air = false; S.shield = 0; S.magnet = 0; S.jet = 0;
+  S.mode = 'play'; S.pies = 0; S.delivered = 0; S.time = 90; S.boost = 0; S.rank = 0; S.y = 0; S.vy = 0; S.air = false; S.shield = 0; S.magnet = 0; S.jet = 0; S.vanEscaped = false;
   P.x = 0; P.z = 17; P.heading = 0; P.speed = 0;
   BS.active = false; boss.visible = false; document.getElementById('bossbar').style.display = 'none';
   center.style.display = 'none';
@@ -335,7 +335,7 @@ function endGame(){
   S.mode = 'over';
   stopMusic();
   if (S.pies > S.best) { S.best = S.pies; try { localStorage.setItem('pierush_best', String(S.best)); } catch(e){} }
-  center.innerHTML = '<h1>⏱ Time!</h1><p>Pies delivered: ' + S.delivered + ' · Rank: ' + RANKS[S.rank] + '</p><p>Best run: ' + S.best + ' pies</p><button id="startBtn2">DRIVE AGAIN</button>';
+  center.innerHTML = '<h1>' + (S.vanEscaped ? '🚚 The van got away!' : '⏱ Time!') + '</h1><p>Pies delivered: ' + S.delivered + ' · Rank: ' + RANKS[S.rank] + '</p><p>Best run: ' + S.best + ' pies</p><button id="startBtn2">DRIVE AGAIN</button>';
   center.style.display = 'flex';
   document.getElementById('startBtn2').addEventListener('click', start);
 }
@@ -389,7 +389,8 @@ function tick(now){
     S.time -= dt;
     if (S.time <= 0) {
       S.time = 0;
-      if (BS.active) { bossVictory(false); } else endGame();
+      if (BS.active) { S.vanEscaped = true; banner(''); }
+      endGame();
     }
 
     var inp = input();
@@ -483,34 +484,39 @@ function tick(now){
       }
     }
 
-    // boss battle
-    if (BS.active && BS.bannerT > 0) { BS.bannerT -= dt; banner(BS.bannerT > 0.1 ? '🚚 BOSS BATTLE — Survive 45s OR RAM the van 3× while ⚡!' : ''); }
+    // boss battle — the Great White VAN FLEES; we hunt it
+    if (BS.active && BS.bannerT > 0) { BS.bannerT -= dt; banner(BS.bannerT > 0.1 ? '🚚 BOSS CHASE — RAM the fleeing van 3× while ⚡ before time runs out!' : ''); }
     if (BS.active) {
       var bdx = P.x - BS.x, bdz = P.z - BS.z;
       var dist = Math.sqrt(bdx*bdx + bdz*bdz);
-      BS.heading = Math.atan2(bdx, bdz);
-      BS.speed += 14*dt; BS.speed = Math.min(19 + S.rank*2, BS.speed);
+      // flee AI: run away from player, with a weaving wobble
+      var fleeAng = Math.atan2(BS.x - P.x, BS.z - P.z) + Math.sin(t*0.9)*0.5;
+      BS.heading = fleeAng;
+      if (BS.boostT > 0) { BS.boostT -= dt; } else BS.speed *= (1 - 0.8*dt);
+      BS.speed += 16*dt; BS.speed = Math.min(15 + S.rank*2 + (BS.boostT > 0 ? 12 : 0), BS.speed);
       var bnx = BS.x + Math.sin(BS.heading)*BS.speed*dt, bnz = BS.z + Math.cos(BS.heading)*BS.speed*dt;
-      if (!blocked(bnx, bnz)) { BS.x = bnx; BS.z = bnz; } else BS.speed = 4;
+      var blim = HALF + 10;
+      bnx = Math.max(-blim, Math.min(blim, bnx)); bnz = Math.max(-blim, Math.min(blim, bnz));
+      if (!blocked(bnx, bnz)) { BS.x = bnx; BS.z = bnz; } else { BS.heading += Math.PI/3; BS.speed = 8; } // turn when cornered
       boss.position.set(BS.x, Math.abs(Math.sin(t*9))*0.05, BS.z);
       boss.rotation.y = BS.heading;
       document.getElementById('bossfill').style.width = (BS.hp/3*100) + '%';
+      document.getElementById('bossbar').querySelector('.label').textContent = '🚚 THE GREAT WHITE VAN — ram it 3× while ⚡! ' + (BS.boostT > 0 ? 'IT\'S SPEEDING AWAY! (' + Math.ceil(BS.boostT) + 's)' : 'Catch it!');
       if (dist < 7) {
-        if (S.shield > 0) { /* shielded: nothing happens */ }
-        else if (boosting && BS.iCd !== true) {
-          BS.iCd = true; BS.hp--; BS.speed = -8; flash('💥 BOSS HIT! ' + BS.hp + ' left');
+        if (boosting && BS.iCd !== true) {
+          BS.iCd = true; BS.hp--; BS.boostT = 7; BS.speed = 26; flash('💥 GOT IT! It\'s speeding away! ' + BS.hp + ' hits left'); addShake(0.35);
           setTimeout(function(){ BS.iCd = false; }, 1200);
           if (BS.hp <= 0) {
             bossVictory(true);
           }
-        } else if (S.hitCd !== true && S.shield <= 0) {
-          S.hitCd = true; S.time = Math.max(0, S.time - 4); flash('🚚 BONKED! -4s'); P.speed *= -0.5;
+        } else if (!boosting && S.hitCd !== true) {
+          S.hitCd = true; flash('⚡ needed to ram! Grab a ⚡!'); P.speed *= -0.4;
           setTimeout(function(){ S.hitCd = false; }, 900);
         }
       }
-      if (boosting && dist < 30 && dist >= 7 && !(BS.ramHintT > 0)) { flash('💥 RAM IT NOW — hold ⚡!'); BS.ramHintT = 3; }
+      if (boosting && dist < 40 && dist >= 7 && !(BS.ramHintT > 0)) { flash('💥 CHASE IT DOWN — hold ⚡!'); BS.ramHintT = 3; }
       if (BS.ramHintT > 0) BS.ramHintT -= dt;
-      if (pickups.filter(function(m){ return m.userData.kind === 'boost'; }).length < 2 && Math.random() < dt*0.5) spawnPickup('boost');
+      if (pickups.filter(function(m){ return m.userData.kind === 'boost'; }).length < 3 && Math.random() < dt*0.9) spawnPickup('boost');
     }
 
     // pedestrian collisions (grounded only)
@@ -589,12 +595,12 @@ function startBoss(){
 function bossVictory(byKO){
   BS.active = false; boss.visible = false; document.getElementById('bossbar').style.display = 'none';
   stopMusic();
-  S.pies += 15; S.time = Math.max(S.time, 20);
-  flash(byKO ? '🏆 BOSS DEFEATED!' : '🏆 YOU SURVIVED THE BOSS!');
-  playCutscene('boss.mp4', function(){
+  S.pies += 15;
+  flash('🏆 VAN DEFEATED!');
+  playCutscene('cut5-turkeywin.mp4', function(){
     S.mode = 'over';
     if (S.pies > S.best) { S.best = S.pies; try { localStorage.setItem('pierush_best', String(S.best)); } catch(e){} }
-    center.innerHTML = '<h1>🏆 VICTORY!</h1><p>The Great White Van is done for!</p><p>Pies: ' + S.pies + ' · Rank: ' + RANKS[S.rank] + '</p><button id="startBtn3">DRIVE AGAIN</button>';
+    center.innerHTML = '<h1>🏆 VICTORY!</h1><p>The Great White Van is done for — the turkeys are throwing a party!</p><p>Pies: ' + S.pies + ' · Rank: ' + RANKS[S.rank] + '</p><button id="startBtn3">DRIVE AGAIN</button>';
     center.style.display = 'flex';
     document.getElementById('startBtn3').addEventListener('click', start);
   });
