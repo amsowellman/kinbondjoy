@@ -273,6 +273,7 @@ const P = {x:60,y:440,vx:0,vy:0,w:38,h:40,onGround:false,jumps:0,face:1,anim:0,l
 let camX = 0, state = "play", score = 0, deaths = 0, best = 0;
 const boss = {active:false, x:0, y:122, hp:8, maxhp:8, s:110, dir:1, flash:0, winT:0};
 let tongueT = 0, frogSpots = [], featherSpots = [], bombs = [];
+let bossDrops = [], bossDropT = 2;
 let msg = "", msgT = 0;
 
 function loadLevel(n, keepHP){
@@ -288,6 +289,7 @@ function loadLevel(n, keepHP){
   frogSpots = (L.frog||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   featherSpots = (L.feathers||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bombs = [];
+  bossDrops = []; bossDropT = 2;
   bolts = []; particles = [];
   boss.active = false; boss.winT = 0; boss.kind = "";
   Object.assign(P,{x:60,y:440,vx:0,vy:0,onGround:false,jumps:0,face:1,fuel:0,ammo:0,invuln:0,frog:false,tongueT:0,feathers:0});
@@ -476,6 +478,18 @@ function update(dt){
       c.taken = true; score += 100; beep(880,0.07,"sine"); beep(1320,0.09,"sine");
     }
   }
+  // boss supply drops
+  for (const d of bossDrops){
+    if (d.gone) continue;
+    if (Math.abs(d.x-(P.x+P.w/2))<34 && Math.abs(d.y-(P.y+P.h/2))<36){
+      d.gone = true;
+      if (d.kind === "feather"){ P.feathers = 10; msg = "FEATHERS +10 🪶"; }
+      else if (d.kind === "laser"){ P.ammo = 20; msg = "LASERS +20 🔫"; }
+      else { P.fuel = 10; msg = "ROCKET FUEL +10s 🚀"; }
+      msgT = 1.4;
+      beep(1000,0.1,"sine",0.15); beep(1400,0.14,"sine",0.12);
+    }
+  }
   // feather pickups
   for (const f of featherSpots){
     if (!f.taken && Math.abs(f.x-(P.x+P.w/2))<34 && Math.abs(f.y-(P.y+P.h/2))<36){
@@ -549,6 +563,18 @@ function update(dt){
     boss.dir = P.x > boss.x ? 1 : -1;
     boss.x += boss.dir * boss.s * dt;
     boss.flash = Math.max(0, boss.flash - dt);
+    // regular supply drops so you never run dry mid-fight
+    bossDropT -= dt;
+    if (bossDropT <= 0 && bossDrops.length < 2){
+      const x0 = boss.kind === "chef" ? 4870 : 5140, x1 = boss.kind === "chef" ? 5440 : 5490;
+      const kind = boss.kind === "chef" ? (Math.random() < 0.65 ? "feather" : "rocket") : (Math.random() < 0.5 ? "laser" : "rocket");
+      const fy = boss.kind === "chef" ? 430 : 190;
+      bossDrops.push({x: x0 + Math.random()*(x1-x0), y: fy, kind, t: 8});
+      bossDropT = 3.5;
+      beep(980,0.1,"sine",0.1); beep(640,0.12,"sine",0.08);
+    }
+    for (const d of bossDrops) d.t -= dt;
+    bossDrops = bossDrops.filter(d => d.t > 0);
     if (boss.winT > 0){
       boss.winT -= dt;
       if (boss.winT <= 0){
@@ -863,6 +889,18 @@ function draw(){
   }
   drawTurkey(P.x,P.y,P.face,P.onGround&&Math.abs(P.vx)>10,Date.now()/1000);
   if (boss.active) (boss.kind==="chef"?drawChefBoss:drawPilgrim)(boss);
+  // boss supply drops
+  for (const d of bossDrops){
+    if (d.gone || d.x < camX-60 || d.x > camX+W+60) continue;
+    if (d.t < 2 && Math.floor(d.t*6)%2===0) continue; // blink when about to vanish
+    if (d.kind === "feather") drawFeatherPickup(d.x, d.y);
+    else if (d.kind === "laser"){ const b2 = Math.sin(Date.now()/300+d.x)*4;
+      ctx.fillStyle="#00f5d4"; rr(d.x-16,d.y-10+b2,32,14,4); ctx.fill(); ctx.fillStyle="#fff"; ctx.fillRect(d.x-10,d.y-6+b2,20,6); }
+    else { const b3 = Math.sin(Date.now()/250+d.x)*6, ry = d.y+b3;
+      ctx.fillStyle="#e63946"; rr(d.x-8,ry-16,16,26,6); ctx.fill();
+      ctx.fillStyle="#ffd166"; ctx.beginPath(); ctx.arc(d.x,ry-16,6,0,7); ctx.fill();
+      ctx.fillStyle="#ff6b00"; ctx.beginPath(); ctx.moveTo(d.x-6,ry+10); ctx.lineTo(d.x,ry+18); ctx.lineTo(d.x+6,ry+10); ctx.fill(); }
+  }
   // feather bombs
   for (const b of bombs){
     ctx.fillStyle="#fff"; ctx.beginPath(); ctx.ellipse(b.x,b.y,9,5,-0.5,0,7); ctx.fill();
