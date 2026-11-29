@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Turkey Run: Muckleshoot Escape</title>
+<style>
+  html,body{margin:0;padding:0;background:#1a0a26;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:'Courier New',monospace;color:#ffd166;overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;}
+  #wrap{position:relative;}
+  canvas{border:4px solid #b23a48;border-radius:8px;image-rendering:pixelated;max-width:96vw;max-height:calc(100vh - 90px);width:auto;height:auto;aspect-ratio:16/9;background:#000;display:block;}
+  #hud{position:absolute;top:8px;left:12px;font-size:16px;text-shadow:2px 2px 0 #000;}
+  #hint{margin-top:8px;font-size:13px;color:#f4a261;text-align:center;padding:0 8px;}
+  #pad{display:none;position:fixed;left:0;right:0;bottom:0;height:26vh;min-height:110px;max-height:170px;padding:0 3vw calc(8px + env(safe-area-inset-bottom)) 3vw;justify-content:space-between;align-items:flex-end;pointer-events:none;}
+  #pad .grp{display:flex;gap:3vw;pointer-events:auto;}
+  .btn{width:16vw;max-width:88px;height:16vw;max-height:88px;border-radius:50%;background:rgba(178,58,72,.55);border:2px solid rgba(255,209,102,.8);color:#ffd166;font-size:min(9vw,44px);display:flex;align-items:center;justify-content:center;touch-action:none;-webkit-tap-highlight-color:transparent;}
+  .btn:active{background:rgba(255,209,102,.55);}
+  #cut{display:none;position:fixed;inset:0;background:#000;z-index:20;}
+  #cut video{width:100%;height:100%;object-fit:contain;}
+  #cutSkip{position:fixed;bottom:26px;right:26px;z-index:21;display:none;font-size:16px;padding:8px 20px;border-radius:999px;border:1px solid #fff6;background:rgba(0,0,0,.45);color:#fff;cursor:pointer;}
+  #rotate{display:none;position:fixed;inset:0;background:rgba(13,2,33,.92);z-index:10;color:#ffd166;font-size:18px;text-align:center;padding-top:40vh;letter-spacing:1px;}
+  @media (orientation:portrait) and (pointer:coarse){ #rotate{display:block;} }
+  @media (pointer:coarse){ #pad{display:flex;} #keysHint{display:none;} #touchHint{display:inline;} }
+  #touchHint{display:none;}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="hud"></div>
+</div>
+<div id="hint"><span id="keysHint">Arrows / A-D / gamepad move &nbsp;•&nbsp; Space / W / Up / A = jump (double-jump!) &nbsp;•&nbsp; P / Start = pause &nbsp;•&nbsp; M = mute</span><span id="touchHint">Use the buttons to move &amp; jump (double-jump!) • tap screen to retry</span></div>
+<div id="rotate">🔄 Rotate to landscape for the full casino 🦃</div>
+<div id="cut"><video id="cutv" playsinline></video></div>
+<button id="cutSkip">Skip ▶</button>
+<div id="pad">
+  <div class="grp">
+    <div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
+  </div>
+  <div class="grp">
+    <div class="btn" id="bP">⏸</div><div class="btn" id="bJ">⤒</div>
+  </div>
+</div>
+<script>
+"use strict";
+// ============ TURKEY RUN: MUCKSHOOT ESCAPE ============
+// A Thanksgiving platformer. You are Gobbles, a turkey who wandered into
+// the Muckleshoot Casino Resort the night before Thanksgiving. Reach the
+// 2nd-floor arcade, grab coins, dodge chefs and pit bosses, escape!
+const cvs = document.getElementById("game"), ctx = cvs.getContext("2d");
+const W = cvs.width, H = cvs.height;
+const GRAV = 1900, MOVE = 340, JUMP = 720, DJUMP = 640;
+let muted = false, paused = false, t0 = Date.now();
+
+// --- audio (WebAudio beeps, no assets needed) ---
+let actx = null;
+function beep(freq, dur=0.08, type="square", vol=0.15){
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + dur);
+  } catch(e){}
+}
+
+// --- rocket boost + thrust sound + background music ---
+let thrustOsc = null;
+function thrustOn(){
+  if (muted || thrustOsc) return;
+  try {
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    thrustOsc = actx.createOscillator();
+    thrustOsc.type = "sawtooth"; thrustOsc.frequency.value = 85;
+    const g = actx.createGain(); g.gain.value = 0.09;
+    const lfo = actx.createOscillator(); lfo.frequency.value = 22;
+    const lg = actx.createGain(); lg.gain.value = 30;
+    lfo.connect(lg); lg.connect(thrustOsc.frequency);
+    thrustOsc.connect(g); g.connect(actx.destination);
+    thrustOsc.start(); lfo.start();
+    thrustOsc._lfo = lfo;
+  } catch(e){}
+}
+function thrustOff(){
+  if (thrustOsc){ try{ thrustOsc._lfo.stop(); thrustOsc.stop(); }catch(e){} thrustOsc = null; }
+}
+function playTone(freq, dur, type, vol){
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + dur);
+  } catch(e){}
+}
+const MUSIC = {
+  1: { b:[98,98,131,117], l:[392,523,659,784], s:270 },     // jazzy casino swing
+  2: { b:[131,165,175,131], l:[523,659,784,880], s:230 },   // bright beach calypso
+  3: { b:[147,196,165,220], l:[587,740,880,988], s:250 },   // alpine yodel bounce
+  4: { b:[110,131,98,123], l:[330,392,440,523], s:300 },    // mysterious forest
+  5: { b:[147,147,196,220], l:[659,587,784,880], s:190 }    // frantic chase
+};
+let mStep = 0;
+setInterval(() => {
+  if (muted || state === "dead" || state === "cut") return;
+  const M = MUSIC[lvl] || MUSIC[1];
+  if (mStep % 4 === 0) playTone(M.b[(mStep/4) % 4], 0.24, "triangle", 0.05);
+  if (mStep % 8 === 2) playTone(M.l[(mStep/2|0) % 4], 0.12, "square", 0.025);
+  if (mStep % 8 === 6) playTone(M.l[(mStep/2+2|0) % 4], 0.1, "triangle", 0.03);
+  // beach ambience: waves + gulls
+  if (lvl===2){
+    if (mStep === 0) waveNoise();
+    if (mStep === 10) { playTone(1200,0.18,"sine",0.05); playTone(900,0.22,"sine",0.04); }
+  }
+  mStep = (mStep + 1) % 16;
+}, 270);
+function waveNoise(){
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    const len = actx.sampleRate*0.9, buf = actx.createBuffer(1,len,actx.sampleRate), d = buf.getChannelData(0);
+    for (let i=0;i<len;i++) d[i] = (Math.random()*2-1)*0.12*Math.sin(Math.PI*i/len);
+    const src = actx.createBufferSource(); src.buffer = buf;
+    const f = actx.createBiquadFilter(); f.type="lowpass"; f.frequency.value=600;
+    const g = actx.createGain(); g.gain.value=0.06;
+    src.connect(f); f.connect(g); g.connect(actx.destination); src.start();
+  } catch(e){}
+}
+
+// --- input ---
+const keys = {};
+addEventListener("keydown", e => {
+  keys[e.code] = true;
+  if (["Space","ArrowUp","KeyW"].includes(e.code)) e.preventDefault();
+  if (e.code === "KeyP") paused = !paused;
+  if (e.code === "KeyM") muted = !muted;
+  if (e.code === "KeyR" && (state === "dead" || state === "win")) reset();
+});
+addEventListener("keyup", e => keys[e.code] = false);
+
+// --- touch controls ---
+function bindBtn(id, code){
+  const el = document.getElementById(id);
+  const on = ev => { ev.preventDefault(); keys[code] = true; };
+  const off = ev => { ev.preventDefault(); keys[code] = false; };
+  el.addEventListener("pointerdown", on);
+  el.addEventListener("pointerup", off);
+  el.addEventListener("pointercancel", off);
+  el.addEventListener("pointerleave", off);
+}
+bindBtn("bL", "ArrowLeft"); bindBtn("bR", "ArrowRight");
+bindBtn("bJ", "Space");
+document.getElementById("bP").addEventListener("pointerdown", e => { e.preventDefault(); paused = !paused; });
+// tap anywhere to restart after death/win
+addEventListener("pointerdown", e => {
+  if ((state === "dead" || state === "win") && !e.target.closest(".btn")) reset();
+});
+
+// --- levels --- L1 casino, L2 beach. plats [x,y,w,h,type]: 0 ground,1 bouncy,2 block,3 spikes
+const LEVELS = {
+ 1: { name:"CASINO", end:5600,
+  plats:[
+   [0,500,520,40,0],[600,500,360,40,0],[1040,430,180,30,0],[1300,500,420,40,0],
+   [560,380,140,24,1],[840,330,130,24,1],[1180,300,140,24,0],
+   [520,436,80,64,2],[960,436,80,64,2],[1420,436,80,64,2],
+   [1800,500,500,40,0],[2400,500,340,40,0],[2820,440,160,30,0],[3060,500,380,40,0],
+   [2050,370,150,24,1],[2350,320,150,24,1],[2650,360,130,24,1],
+   [2320,436,80,64,2],[2980,436,80,64,2],
+   [3440,500,300,40,0],[3440,462,40,38,3],[3740,462,40,38,3],
+   [3800,430,160,30,0],[4020,500,320,40,0],
+   [4400,500,400,40,0],[4700,420,140,24,1],[4860,340,140,24,1],[5020,260,160,24,1],
+   [5240,260,420,40,0],
+   [5700,200,120,24,0],
+  ],
+  coins:[[600,340],[900,270],[1230,240],[1500,440],[1720,440],[2120,310],[2420,260],[2720,300],[3120,440],[3300,440],[3560,420],[3860,370],[4100,440],[4760,360],[4920,280],[5080,200],[5400,200],[5600,200],[5760,140]],
+  lasers:[[2350,200],[2950,300],[700,250],[4700,120]],
+  rockets:[[1050,300],[2400,240],[3560,300],[4900,180],[5450,160]],
+  traps:[],
+  enemies:[{x:1250,y:452,r:260,s:110,type:0},{x:1900,y:452,r:300,s:130,type:0},{x:2900,y:392,r:120,s:100,type:1},{x:3550,y:452,r:220,s:140,type:1},{x:4100,y:452,r:240,s:120,type:0},{x:5300,y:212,r:280,s:150,type:1}],
+ },
+ 2: { name:"BEACH", end:5560,
+  plats:[
+   [0,500,420,40,0],[560,500,380,40,0],[1080,500,300,40,0],
+   [640,380,140,24,1],[900,320,140,24,1],[1240,300,140,24,0],
+   [1520,500,300,40,0],[1960,500,340,40,0],
+   [2040,370,130,24,1],[2340,320,130,24,0],
+   [2440,500,340,40,0],[2920,500,300,40,0],
+   [3040,440,140,24,1],[3300,500,360,40,0],
+   [3800,500,420,40,0],[4360,430,140,24,1],[4620,340,140,24,1],[4780,260,160,24,1],
+   [5080,260,480,40,0],
+  ],
+  coins:[[700,330],[950,260],[1280,240],[1600,440],[1850,440],[2100,310],[2400,260],[2550,440],[3000,440],[3100,380],[3400,440],[3900,440],[4100,440],[4420,370],[4680,280],[4850,200],[5250,200],[5450,200]],
+  lasers:[[1300,240],[3900,300],[4550,200],[5150,200]],
+  rockets:[[1900,240],[4600,200]],
+  traps:[[200,484],[330,484],[700,484],[980,484],[1200,286],[1450,484],[1650,484],[2100,484],[2280,484],[2700,484],[2980,484],[3120,426],[3450,484],[3900,484],[4150,484],[5200,246]],
+  enemies:[{x:800,y:452,r:200,s:120,type:0},{x:1650,y:452,r:240,s:140,type:1},{x:2600,y:452,r:220,s:120,type:0},{x:3400,y:452,r:260,s:150,type:1},{x:3950,y:452,r:240,s:130,type:0},{x:5200,y:212,r:300,s:160,type:1}],
+ },
+ 3: { name:"MOUNTAINS", end:5500,
+  plats:[
+   [0,500,420,40,0],[560,500,360,40,0],[1060,470,140,24,1],[1320,500,340,40,0],
+   [1780,430,140,24,1],[2040,500,300,40,0],[2460,460,130,24,0],[2700,500,320,40,0],
+   [3140,430,130,24,1],[3380,500,300,40,0],[3800,460,140,24,1],[4060,500,340,40,0],
+   [4520,430,140,24,1],[4780,340,140,24,1],[5040,260,520,40,0],
+  ],
+  coins:[[700,340],[950,440],[1120,410],[1420,440],[1850,370],[2150,440],[2500,400],[2800,440],[3220,370],[3480,440],[3880,400],[4180,440],[4580,370],[4860,280],[5200,200],[5400,200]],
+  lasers:[],
+  rockets:[[1600,300],[4300,300]],
+  traps:[],
+  enemies:[
+   {x:900,y:452,r:200,s:90,type:2,hp:2},{x:1500,y:452,r:220,s:110,type:2,hp:2},
+   {x:2200,y:452,r:200,s:100,type:2,hp:2},{x:2900,y:452,r:240,s:120,type:2,hp:2},
+   {x:3600,y:452,r:220,s:110,type:2,hp:2},{x:4200,y:452,r:240,s:130,type:2,hp:2},
+   {x:5300,y:212,r:280,s:140,type:2,hp:2},
+  ],
+  frog:[[3000,300],[4640,240]],
+ },
+ 4: { name:"FOREST", end:5560,
+  plats:[
+   [0,500,460,40,0],[600,500,380,40,0],[1120,470,140,24,1],[1380,500,320,40,0],
+   [1840,440,150,24,0],[2100,500,340,40,0],[2580,470,150,24,1],[2860,500,320,40,0],
+   [3320,460,150,24,0],[3600,500,340,40,0],[4060,470,150,24,1],[4340,500,400,40,0],
+   [4880,460,150,24,0],[5160,500,460,40,0],
+  ],
+  coins:[[700,340],[950,440],[1180,410],[1480,440],[1900,380],[2200,440],[2640,410],[2960,440],[3380,400],[3700,440],[4120,410],[4450,440],[4940,400],[5300,440],[5480,440],[5200,200]],
+  lasers:[[900,250],[2700,250],[4200,250]],
+  rockets:[[1900,300],[3800,300]],
+  traps:[],
+  enemies:[
+   {x:750,y:452,r:200,s:170,type:3,hp:1},{x:1450,y:452,r:240,s:80,type:4,hp:3},
+   {x:2150,y:452,r:220,s:140,type:5,hp:2},{x:2900,y:452,r:220,s:170,type:3,hp:1},
+   {x:3450,y:452,r:260,s:75,type:4,hp:3},{x:4400,y:452,r:240,s:140,type:5,hp:2},
+   {x:4700,y:452,r:180,s:170,type:3,hp:1},{x:5300,y:452,r:280,s:80,type:4,hp:3},
+  ],
+ },
+ 5: { name:"LITTLE ROCK", end:5500,
+  plats:[
+   [0,500,460,40,0],[600,500,360,40,0],[1080,470,140,24,1],[1340,500,340,40,0],
+   [1820,460,150,24,0],[2080,500,320,40,0],[2540,470,150,24,1],[2820,500,340,40,0],
+   [3300,460,150,24,0],[3560,500,360,40,0],[4040,470,150,24,1],[4320,500,360,40,0],
+   [4800,500,720,40,0],
+  ],
+  coins:[[700,340],[950,440],[1150,410],[1450,440],[1880,400],[2180,440],[2600,410],[2920,440],[3360,400],[3660,440],[4100,410],[4430,440],[4900,440],[5100,440],[5350,440],[5500,440]],
+  lasers:[],
+  rockets:[[1500,300],[3700,300]],
+  traps:[],
+  enemies:[
+   {x:800,y:452,r:220,s:130,type:6,hp:1},{x:1300,y:452,r:200,s:140,type:6,hp:1},
+   {x:2000,y:452,r:200,s:130,type:6,hp:1},{x:2400,y:452,r:180,s:140,type:6,hp:1},
+   {x:3000,y:452,r:220,s:130,type:6,hp:1},{x:3400,y:452,r:200,s:140,type:6,hp:1},
+   {x:4000,y:452,r:200,s:130,type:6,hp:1},{x:4450,y:452,r:200,s:140,type:6,hp:1},
+  ],
+  feathers:[[700,300],[2900,250],[4600,250]],
+ }
+};
+let plats=[], coins=[], enemies=[], rockets=[], lasers=[], traps=[];
+let bolts = [], fireCd = 0, particles = [];
+let lvl=1, LEVEL_END=6060;
+const bgImgs = [null, null]; let bgLoaded = [false,false];
+[["bg-casino.jpg",0],["bg-beach.jpg",1],["bg-mountain.jpg",2],["bg-forest.jpg",3],["bg-littlerock.jpg",4]].forEach(([src,i]) => {
+  const im = new Image();
+  im.onload = () => { bgImgs[i] = im; bgLoaded[i] = true; };
+  im.src = src;
+});
+
+// turkey
+const P = {x:60,y:440,vx:0,vy:0,w:38,h:40,onGround:false,jumps:0,face:1,anim:0,lastSafe:{x:60,y:440}};
+let camX = 0, state = "play", score = 0, deaths = 0, best = 0;
+const boss = {active:false, x:0, y:122, hp:8, maxhp:8, s:110, dir:1, flash:0, winT:0};
+let tongueT = 0, frogSpots = [], featherSpots = [], bombs = [];
+let msg = "", msgT = 0;
+
+function loadLevel(n, keepHP){
+  const L = LEVELS[n];
+  if (!L){ console.error("missing level", n); return; }
+  lvl = n;
+  plats = L.plats; LEVEL_END = L.end;
+  coins = L.coins.map(c => ({x:c[0],y:c[1],taken:false}));
+  lasers = L.lasers.map(l => ({x:l[0],y:l[1],taken:false}));
+  rockets = L.rockets.map(r => ({x:r[0],y:r[1],taken:false}));
+  traps = L.traps.map(t => ({x:t[0],y:t[1],alive:true}));
+  enemies = L.enemies.map(e => ({...e, x0:e.x, dir:1, dead:false, hp:e.hp||1}));
+  frogSpots = (L.frog||[]).map(f => ({x:f[0],y:f[1],taken:false}));
+  featherSpots = (L.feathers||[]).map(f => ({x:f[0],y:f[1],taken:false}));
+  bombs = [];
+  bolts = []; particles = [];
+  boss.active = false; boss.winT = 0; boss.kind = "";
+  Object.assign(P,{x:60,y:440,vx:0,vy:0,onGround:false,jumps:0,face:1,fuel:0,ammo:0,invuln:0,frog:false,tongueT:0,feathers:0});
+  P.hp = keepHP ? P.hp : 10;
+  camX = 0;
+}
+function explosion(x,y,n){
+  for (let i=0;i<(n||14);i++){
+    const a = Math.random()*Math.PI*2, sp = 60+Math.random()*220;
+    particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-80,t:0.5+Math.random()*0.4,c:Math.random()<0.5?"#ff6b00":"#ffd166"});
+  }
+  beep(160,0.3,"sawtooth",0.22); beep(80,0.4,"sawtooth",0.18);
+}
+function hit(dmg){
+  if (P.invuln > 0 || state !== "play") return;
+  P.hp -= dmg; P.invuln = 1.6;
+  P.vy = -320; P.vx = 0;
+  beep(220,0.2,"sawtooth",0.2);
+  if (P.hp <= 0) die();
+}
+
+function reset(){
+  thrustOff();
+  P.hp = 10;
+  loadLevel(1, false);
+  score = 0; state = "play";
+}
+
+function aabb(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+
+function update(dt){
+  if (state !== "play" || paused) return;
+  // input
+  let mx = 0;
+  if (keys.ArrowLeft||keys.KeyA) mx -= 1;
+  if (keys.ArrowRight||keys.KeyD) mx += 1;
+  // gamepad input
+  let gpJump = false;
+  try {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const gp of pads){
+      if (!gp) continue;
+      const ax = gp.axes[0] || 0;
+      if (ax < -0.3) mx = -1; else if (ax > 0.3) mx = 1;
+      if (gp.buttons[14] && gp.buttons[14].pressed) mx = -1; // d-pad left
+      if (gp.buttons[15] && gp.buttons[15].pressed) mx = 1;  // d-pad right
+      gpJump = !!(gp.buttons[0] && gp.buttons[0].pressed) || !!(gp.buttons[1] && gp.buttons[1].pressed) || !!(gp.buttons[12] && gp.buttons[12].pressed);
+      const start = gp.buttons[9] && gp.buttons[9].pressed;
+      if (start && !P.gpStart) paused = !paused;
+      P.gpStart = start;
+      break;
+    }
+  } catch(e){}
+  P.vx = mx*MOVE;
+  if (mx) { P.face = mx; P.anim += dt*10; }
+  const jumping = (keys.Space||keys.ArrowUp||keys.KeyW) || gpJump;
+  if (jumping && !P.jumpHeld && P.jumps < 2){
+    P.vy = -(P.jumps===0 ? JUMP : DJUMP) * (P.frog ? 1.32 : 1);
+    P.jumps++;
+    beep(P.jumps===1?520:640,0.09,"square");
+  }
+  P.jumpHeld = jumping;
+
+  fireCd -= dt;
+  if (P.invuln > 0) P.invuln -= dt;
+  // laser fire: keyboard X/F/R, or R1 shoulder (also X/Y/L1/triggers) on gamepad
+  let fire = keys.KeyX || keys.KeyF || keys.KeyR;
+  try {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const gp of pads){
+      if (!gp) continue;
+      if (gp.buttons[2]&&gp.buttons[2].pressed || gp.buttons[3]&&gp.buttons[3].pressed ||
+          gp.buttons[4]&&gp.buttons[4].pressed || gp.buttons[5]&&gp.buttons[5].pressed ||
+          gp.buttons[6]&&gp.buttons[6].pressed || gp.buttons[7]&&gp.buttons[7].pressed) fire = true;
+      break;
+    }
+  } catch(e){}
+  if (fire && P.ammo > 0 && fireCd <= 0 && !P.frog){
+    fireCd = 0.16; P.ammo--;
+    bolts.push({x:P.x+P.w/2+P.face*30, y:P.y+10, vx:P.face*950, t:1.6});
+    beep(1400,0.06,"square",0.1); beep(700,0.04,"sawtooth",0.06);
+  }
+  if (fire && P.feathers > 0 && P.ammo <= 0 && fireCd <= 0 && !P.frog){
+    fireCd = 0.45; P.feathers--;
+    bombs.push({x:P.x+P.w/2, y:P.y+6, vx:P.face*300, vy:-560});
+    beep(500,0.1,"sine",0.12); beep(750,0.08,"sine",0.08);
+  }
+  for (const b of bolts){
+    b.x += b.vx*dt; b.t -= dt;
+    for (const e of enemies){
+      if (e.dead) continue;
+      if (b.x > e.x-6 && b.x < e.x+50 && b.y > e.y-14 && b.y < e.y+50){
+        e.dead = true; b.t = 0; score += 50;
+        explosion(e.x+22, e.y+24);
+        msg = "BULLSEYE! +50"; msgT = 1.2;
+      }
+    }
+    for (const t of traps){
+      if (t.alive && b.x > t.x-18 && b.x < t.x+18 && b.y > t.y-18 && b.y < t.y+18){
+        t.alive = false; b.t = 0; score += 25;
+        explosion(t.x, t.y);
+        msg = "TRAP DEFUSED! +25"; msgT = 1.2;
+      }
+    }
+    for (const e2 of enemies){
+      if (e2.dead) continue;
+      if (b.x > e2.x-6 && b.x < e2.x+50 && b.y > e2.y-14 && b.y < e2.y+56){
+        b.t = 0; e2.hp--; explosion(b.x, b.y, 8);
+        if (e2.hp <= 0){ e2.dead = true; score += 75; msg = "DOWN! +75"; msgT = 1.2; }
+      }
+    }
+    if (boss.active && boss.winT <= 0 && b.x > boss.x-32 && b.x < boss.x+32 && b.y > boss.y-10 && b.y < boss.y+92){
+      b.t = 0; boss.hp--; boss.flash = 0.25; explosion(b.x, b.y, 10);
+      beep(300,0.2,"square",0.2);
+      if (boss.hp <= 0){
+        boss.winT = 2.2; explosion(boss.x, boss.y+40, 26);
+        msg = "PILGRIM DEFEATED! +500 🦃"; msgT = 2.5;
+      }
+    }
+  }
+  // frog tongue: eat bad guys
+  if (tongueT > 0) tongueT -= dt;
+  {
+    const gpf = navigator.getGamepads ? navigator.getGamepads() : [];
+    let tongueFire = false;
+    for (const gp of gpf){ if (gp && gp.buttons[0] && gp.buttons[0].pressed) tongueFire = true; break; }
+    if (P.frog && (keys.KeyX || keys.KeyF || keys.KeyR || tongueFire) && tongueT <= 0){
+      tongueT = 0.3;
+      let ate = false;
+      for (const e2 of enemies){
+        if (e2.dead) continue;
+        if (Math.abs((e2.x+22) - (P.x+P.w/2)) < 140 && Math.abs((e2.y+24) - (P.y+20)) < 70){
+          e2.dead = true; ate = true; score += 75;
+          explosion(e2.x+22, e2.y+24, 8);
+        }
+      }
+      if (boss.active && boss.winT <= 0 && Math.abs(boss.x - (P.x+P.w/2)) < 150){ boss.hp -= 2; boss.flash = 0.25; ate = true;
+        if (boss.hp <= 0){ boss.winT = 2.2; explosion(boss.x, boss.y+40, 26); msg = "PILGRIM DEFEATED! +500 🦃"; msgT = 2.5; } }
+      if (ate){ beep(500,0.12,"sine",0.2); beep(250,0.15,"sine",0.15); msg = "GULP! +75"; msgT = 1.2; }
+      else beep(700,0.08,"sine",0.08);
+    }
+  }
+  bolts = bolts.filter(b => b.t > 0);
+
+  // rocket boost: hold jump while fuel lasts to fly
+  if (jumping && P.fuel > 0){
+    P.vy = Math.max(P.vy - 3000*dt, -620);
+    P.fuel -= dt;
+    thrustOn();
+  } else if (thrustOsc) thrustOff();
+
+  P.vy += GRAV*dt;
+  P.x += P.vx*dt; P.y += P.vy*dt;
+  // ceiling: no escaping the top of the screen
+  if (P.y < 6){ P.y = 6; if (P.vy < 0) P.vy = 0; }
+
+  // collisions
+  P.onGround = false;
+  const box = {x:P.x,y:P.y,w:P.w,h:P.h};
+  for (const p of plats){
+    const r = {x:p[0],y:p[1],w:p[2],h:p[3],t:p[4]};
+    if (!aabb(box,r)) continue;
+    // resolve from top when falling
+    if (P.vy >= 0 && (P.y+P.h) - P.vy*dt <= r.y + 4){
+      P.y = r.y - P.h; P.vy = 0; P.onGround = true; P.jumps = 0;
+      if (r.t === 1 && Math.random() < 0.9) beep(120,0.05,"sawtooth",0.05); // bouncy carpet thump
+    } else if (P.vy < 0 && r.t === 2){ P.y = r.y + r.h; P.vy = 0; }
+    else if (r.t === 2){ // side bump
+      if (P.x + P.w/2 < r.x + r.w/2) P.x = r.x - P.w; else P.x = r.x + r.w;
+      P.vx = 0;
+    }
+    box.x=P.x; box.y=P.y;
+  }
+  // spikes + booby traps hurt (10 HP system)
+  for (const p of plats){
+    if (p[4]===3 && aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:p[0],y:p[1],w:p[2],h:p[3]})) hit(1);
+  }
+  for (const t of traps){
+    if (t.alive && aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:t.x-16,y:t.y-16,w:32,h:32})){
+      t.alive = false; explosion(t.x, t.y); hit(1);
+    }
+  }
+  // coins
+  for (const c of coins){
+    if (!c.taken && Math.abs(c.x-(P.x+P.w/2))<26 && Math.abs(c.y-(P.y+P.h/2))<30){
+      c.taken = true; score += 100; beep(880,0.07,"sine"); beep(1320,0.09,"sine");
+    }
+  }
+  // feather pickups
+  for (const f of featherSpots){
+    if (!f.taken && Math.abs(f.x-(P.x+P.w/2))<34 && Math.abs(f.y-(P.y+P.h/2))<36){
+      f.taken = true; P.feathers = 10;
+      beep(800,0.1,"sine",0.15); beep(1200,0.15,"sine",0.15);
+      msg = "FEATHER BOMBS! Fire button lobs them 🪶"; msgT = 3;
+    }
+  }
+  // frog power-up pickups
+  for (const f of frogSpots){
+    if (!f.taken && Math.abs(f.x-(P.x+P.w/2))<34 && Math.abs(f.y-(P.y+P.h/2))<36){
+      f.taken = true; P.frog = true;
+      beep(400,0.12,"triangle",0.2); beep(600,0.14,"triangle",0.2); beep(900,0.2,"triangle",0.2);
+      msg = "TURKEY-FROG! Higher jumps, tongue eats bad guys (fire button) 🐸"; msgT = 4;
+    }
+  }
+  // laser pickups
+  for (const l of lasers){
+    if (!l.taken && Math.abs(l.x-(P.x+P.w/2))<32 && Math.abs(l.y-(P.y+P.h/2))<34){
+      l.taken = true; P.ammo = 20;
+      beep(600,0.1,"square"); beep(900,0.1,"square"); beep(1400,0.18,"sine");
+      msg = "TURKEY LASERS! X / shoulder buttons to fire 🔫"; msgT = 3;
+    }
+  }
+  // rocket pickups
+  for (const r of rockets){
+    if (!r.taken && Math.abs(r.x-(P.x+P.w/2))<32 && Math.abs(r.y-(P.y+P.h/2))<34){
+      r.taken = true; P.fuel = 10;
+      beep(300,0.12,"square"); beep(500,0.14,"square"); beep(800,0.2,"sawtooth");
+      msg = "ROCKET BOOSTER! Hold jump to fly 🚀"; msgT = 3;
+    }
+  }
+  // enemies
+  for (const e of enemies){
+    if (e.dead) continue;
+    e.x += e.dir*e.s*dt;
+    if (e.x > e.x0+e.r) e.dir = -1;
+    if (e.x < e.x0-e.r) e.dir = 1;
+    if (aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:e.x,y:e.y,w:44,h:48})) hit(1);
+  }
+  if (boss.active && boss.winT <= 0 && aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:boss.x-30,y:boss.y,w:60,h:90})) hit(2);
+  // fell in a gap / water: -3 HP (once), then pushed back onto solid ground
+  if (P.y > H + 80){
+    beep(150,0.4,"sine",0.2); beep(90,0.5,"sine",0.15);
+    if (P.invuln <= 0){ P.hp -= 3; P.invuln = 2.2; }
+    if (P.hp <= 0){ die(); }
+    else {
+      P.x = P.lastSafe.x; P.y = P.lastSafe.y - 46; P.vx = 0; P.vy = 0;
+      msg = "SPLASH! -3 HP"; msgT = 1.5;
+    }
+  }
+  // remember last safe ground only when well inside a platform span (not near an edge)
+  if (P.onGround){
+    const cx = P.x + P.w/2;
+    const under = plats.find(pp => pp[4] !== 2 && cx > pp[0]+14 && cx < pp[0]+pp[2]-14);
+    if (under) P.lastSafe = {x:P.x, y:P.y};
+  }
+  // beach boss trigger
+  if (lvl === 2 && !boss.active && P.x > 5300){ boss.active = true; boss.x = Math.min(P.x + 320, 5460); boss.y = 170; boss.hp = boss.maxhp = 8; boss.winT = 0;
+    msg = "PILGRIM ATTACK! Zap him with lasers! 🔫"; msgT = 3; beep(110,0.5,"sawtooth",0.25); }
+  // boss fight
+  if (boss.active){
+    if (boss.kind === "chef"){
+      if (P.x < 4830) P.x = 4830;
+      if (P.x > 5480) P.x = 5480;
+    } else {
+    // arena locked to the beach-bar platform
+    if (P.x < 5100) P.x = 5100;
+    if (P.x > 5530) P.x = 5530;
+    }
+    boss.dir = P.x > boss.x ? 1 : -1;
+    boss.x += boss.dir * boss.s * dt;
+    boss.flash = Math.max(0, boss.flash - dt);
+    if (boss.winT > 0){
+      boss.winT -= dt;
+      if (boss.winT <= 0){
+        if (boss.kind === "chef"){ score += 1000; state = "win"; best = Math.max(best, score); beep(660,0.12,"sine"); beep(880,0.12,"sine"); beep(1100,0.12,"sine"); beep(1320,0.3,"sine"); return; }
+        score += 500; startCutscene("cutscene-train-mountain.mp4", 3); return;
+      }
+    }
+  }
+  // chef boss trigger (Little Rock)
+  if (lvl === 5 && !boss.active && P.x > 4900){ boss.active = true; boss.kind = "chef"; boss.x = Math.min(P.x + 320, 5400); boss.y = 410; boss.hp = boss.maxhp = 12; boss.winT = 0;
+    msg = "THE CHEF! Bomb him with feathers! 🪶"; msgT = 3.5; beep(110,0.5,"sawtooth",0.25); }
+  // level complete (never during the boss fight)
+  if (!boss.active && P.x > LEVEL_END){
+    if (lvl === 1){ startCutscene("cutscene-casino-beach.mp4", 2); return; }
+    if (lvl === 3){ startCutscene("cutscene-forest.mp4", 4); return; }
+    if (lvl === 4){ startCutscene("cutscene-littlerock.mp4", 5); return; }
+    state = "win"; best = Math.max(best, score + 500);
+    beep(660,0.12,"sine"); beep(880,0.12,"sine"); beep(1100,0.2,"sine");
+    msg = "GOBBLES ESCAPED! Coin bonus +500";
+  }
+  // feather bombs (lobbed arcs)
+  for (const b of bombs){
+    b.vy += 900*dt; b.x += b.vx*dt; b.y += b.vy*dt;
+    let boom = b.y > 490;
+    for (const e of enemies){
+      if (e.dead) continue;
+      if (Math.abs(b.x-(e.x+22)) < 40 && Math.abs(b.y-(e.y+24)) < 50) boom = true;
+    }
+    if (boss.active && boss.winT <= 0 && Math.abs(b.x-boss.x) < 46 && Math.abs(b.y-(boss.y+45)) < 60) boom = true;
+    if (boom){
+      b.dead = true; explosion(b.x, b.y, 16);
+      for (const e of enemies){
+        if (e.dead) continue;
+        if (Math.abs(b.x-(e.x+22)) < 85 && Math.abs(b.y-(e.y+24)) < 85){
+          e.hp--; explosion(e.x+22,e.y+24,6);
+          if (e.hp <= 0){ e.dead = true; score += 50; }
+        }
+      }
+      if (boss.active && boss.winT <= 0 && Math.abs(b.x-boss.x) < 100 && Math.abs(b.y-(boss.y+45)) < 110){
+        boss.hp -= 2; boss.flash = 0.3; explosion(boss.x, boss.y+40, 10);
+        if (boss.hp <= 0){
+          boss.winT = 2.2; explosion(boss.x, boss.y+40, 30);
+          msg = boss.kind==="chef" ? "CHEF DEFEATED! THE FEAST IS SAVED! +1000 🦃" : "PILGRIM DEFEATED! +500 🦃"; msgT = 3;
+        } else { msg = "HIT! "+boss.hp+" left"; msgT = 1; }
+      }
+    }
+  }
+  bombs = bombs.filter(b => !b.dead);
+  // particles
+  for (const pt of particles){ pt.x += pt.vx*dt; pt.y += pt.vy*dt; pt.vy += 500*dt; pt.t -= dt; }
+  particles = particles.filter(pt => pt.t > 0);
+  // camera
+  const target = Math.max(0, Math.min(P.x - W*0.4, plats[plats.length-1][0]+plats[plats.length-1][2] - W));
+  camX += (target - camX) * Math.min(1, dt*6);
+}
+
+function die(){
+  state = "dead"; deaths++; thrustOff();
+  beep(200,0.3,"sawtooth",0.2); beep(150,0.4,"sawtooth",0.2);
+  msg = "GOBBLED! Press R to try again";
+}
+
+// ---------- drawing ----------
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function drawTurkey(x,y,face,walk,t){
+  // body
+  ctx.fillStyle=P.frog?"#3fa34d":"#b5651d"; rr(x,y+8,34,30,12); ctx.fill();
+  // head
+  ctx.fillStyle=P.frog?"#5cb85c":"#e07b39"; ctx.beginPath(); ctx.arc(x+(face>0?26:8), y+6, 9, 0, 7); ctx.fill();
+  // beak + wattle
+  ctx.fillStyle="#f4a261"; ctx.beginPath();
+  ctx.moveTo(x+(face>0?34:0),y+4); ctx.lineTo(x+(face>0?42:-8),y+8); ctx.lineTo(x+(face>0?34:0),y+12); ctx.fill();
+  ctx.fillStyle="#d62828"; ctx.beginPath(); ctx.arc(x+(face>0?26:8), y+14, 3.5, 0, 7); ctx.fill();
+  // eye
+  ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(x+(face>0?29:5), y+3, 3, 0, 7); ctx.fill();
+  ctx.fillStyle="#000"; ctx.beginPath(); ctx.arc(x+(face>0?30:4), y+3, 1.5, 0, 7); ctx.fill();
+  // tail fan
+  ctx.fillStyle="#7f4f24";
+  for (let i=-2;i<=2;i++){
+    ctx.save(); ctx.translate(x+4, y+16); ctx.rotate(i*0.5 - (face>0?0.6:-0.6));
+    ctx.fillRect(-3,-20,6,20); ctx.restore();
+  }
+  // legs
+  const step = walk ? Math.sin(t*14)*5 : 0;
+  ctx.strokeStyle="#e07b39"; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(x+10,y+37); ctx.lineTo(x+10+step,y+46); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+24,y+37); ctx.lineTo(x+24-step,y+46); ctx.stroke();
+}
+function drawChef(e,t){
+  ctx.fillStyle="#fff"; rr(e.x,e.y,44,48,8); ctx.fill();
+  ctx.fillStyle="#eee"; rr(e.x+6,e.y-10,32,12,4); ctx.fill();
+  ctx.fillStyle="#d62828"; ctx.beginPath(); ctx.arc(e.x+22,e.y+14,7,0,7); ctx.fill(); // angry face
+  ctx.fillStyle="#000"; ctx.fillRect(e.x+14,e.y+12,4,4); ctx.fillRect(e.x+26,e.y+12,4,4);
+  ctx.fillStyle="#d62828"; ctx.fillRect(e.x+8,e.y+30,28,14); // apron
+  ctx.fillStyle="#888"; ctx.fillRect(e.x+(e.dir>0?36:-8),e.y+20,8,6); // spatula
+}
+function drawPitboss(e){
+  ctx.fillStyle="#4a148c"; rr(e.x,e.y,44,48,8); ctx.fill();
+  ctx.fillStyle="#12005e"; ctx.fillRect(e.x,e.y,44,14);
+  ctx.fillStyle="#ffd166"; ctx.beginPath(); ctx.arc(e.x+16,e.y+20,3,0,7); ctx.fill(); ctx.beginPath(); ctx.arc(e.x+28,e.y+20,3,0,7); ctx.fill();
+  ctx.fillStyle="#fff"; ctx.font="bold 14px monospace"; ctx.fillText("§",e.x+18,e.y+40);
+}
+function drawYeti(e,t){
+  ctx.fillStyle="#f5f9ff"; rr(e.x,e.y-4,48,56,14); ctx.fill();
+  ctx.fillStyle="#dfe9f5"; rr(e.x+4,e.y+30,40,22,8); ctx.fill();
+  ctx.fillStyle="#607d8b"; ctx.beginPath(); ctx.arc(e.x+15,e.y+14,4,0,7); ctx.fill();
+  ctx.beginPath(); ctx.arc(e.x+33,e.y+14,4,0,7); ctx.fill();
+  ctx.fillStyle="#37474f"; ctx.fillRect(e.x+13,e.y+26,22,5);
+  ctx.fillStyle="#f5f9ff";
+  ctx.beginPath(); ctx.arc(e.x-2,e.y+18,9,0,7); ctx.fill();
+  ctx.beginPath(); ctx.arc(e.x+50,e.y+18,9,0,7); ctx.fill();
+}
+function drawPilgrim(b,t){
+  const fl = b.flash>0 ? "#fff" : null;
+  ctx.fillStyle = fl || "#1a1a22"; rr(b.x-26,b.y+18,52,64,8); ctx.fill(); // coat
+  ctx.fillStyle = fl || "#f1faee"; rr(b.x-10,b.y+14,20,16,4); ctx.fill(); // collar
+  ctx.fillStyle = "#e8b98a"; ctx.beginPath(); ctx.arc(b.x,b.y+8,16,0,7); ctx.fill(); // head
+  ctx.fillStyle = "#2b2b33"; ctx.fillRect(b.x-18,b.y-14,36,14); ctx.fillRect(b.x-24,b.y-2,48,5); // hat
+  ctx.fillStyle = "#ffd166"; ctx.fillRect(b.x-4,b.y+20,8,10); // buckle
+  // pitchfork toward turkey
+  const px = b.x + b.dir*38;
+  ctx.strokeStyle="#8b5a2b"; ctx.lineWidth=5;
+  ctx.beginPath(); ctx.moveTo(px,b.y+70); ctx.lineTo(px,b.y+6); ctx.stroke();
+  ctx.lineWidth=4;
+  ctx.beginPath(); ctx.moveTo(px-10,b.y-8); ctx.lineTo(px-10,b.y+8); ctx.moveTo(px+10,b.y-8); ctx.lineTo(px+10,b.y+8); ctx.moveTo(px-12,b.y-8); ctx.lineTo(px+12,b.y-8); ctx.stroke();
+}
+function drawFrogPickup(x,y){
+  const bob = Math.sin(Date.now()/280+x)*6;
+  ctx.fillStyle="#4caf50"; ctx.beginPath(); ctx.arc(x,y+bob,16,0,7); ctx.fill();
+  ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(x-6,y-8+bob,5,0,7); ctx.fill(); ctx.beginPath(); ctx.arc(x+6,y-8+bob,5,0,7); ctx.fill();
+  ctx.fillStyle="#000"; ctx.beginPath(); ctx.arc(x-6,y-8+bob,2,0,7); ctx.fill(); ctx.beginPath(); ctx.arc(x+6,y-8+bob,2,0,7); ctx.fill();
+  ctx.fillStyle="#2e7d32"; ctx.font="bold 11px monospace"; ctx.fillText("FROG",x-14,y+30+bob);
+}
+function drawWolf(e){
+  ctx.fillStyle="#9aa2ab"; rr(e.x,e.y+14,44,26,10); ctx.fill();
+  ctx.fillStyle="#6b7280"; rr(e.x+(e.dir>0?30:-2),e.y+8,16,18,6); ctx.fill();
+  ctx.fillStyle="#6b7280"; ctx.beginPath(); ctx.moveTo(e.x+(e.dir>0?36:4),e.y+6); ctx.lineTo(e.x+(e.dir>0?40:8),e.y-4); ctx.lineTo(e.x+(e.dir>0?42:2),e.y+8); ctx.fill();
+  ctx.fillStyle="#ef4444"; ctx.beginPath(); ctx.arc(e.x+(e.dir>0?42:2),e.y+14,2.5,0,7); ctx.fill();
+  ctx.strokeStyle="#9aa2ab"; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(e.x+4,e.y+38); ctx.lineTo(e.x-10,e.y+24); ctx.stroke();
+  ctx.strokeStyle="#9aa2ab"; ctx.beginPath(); ctx.moveTo(e.x+10,e.y+40); ctx.lineTo(e.x+10,e.y+48); ctx.moveTo(e.x+34,e.y+40); ctx.lineTo(e.x+34,e.y+48); ctx.stroke();
+}
+function drawBear(e){
+  ctx.fillStyle="#6b4226"; rr(e.x,e.y+6,52,42,14); ctx.fill();
+  ctx.fillStyle="#54331d"; ctx.beginPath(); ctx.arc(e.x+(e.dir>0?38:14),e.y+8,13,0,7); ctx.fill();
+  ctx.fillStyle="#54331d"; ctx.beginPath(); ctx.arc(e.x+(e.dir>0?32:20),e.y-1,5,0,7); ctx.fill(); ctx.beginPath(); ctx.arc(e.x+(e.dir>0?44:8),e.y-1,5,0,7); ctx.fill();
+  ctx.fillStyle="#000"; ctx.beginPath(); ctx.arc(e.x+(e.dir>0?42:10),e.y+8,2.5,0,7); ctx.fill();
+  ctx.fillStyle="#3f2515"; ctx.fillRect(e.x+6,e.y+44,10,10); ctx.fillRect(e.x+36,e.y+44,10,10);
+}
+function drawLion(e){
+  ctx.fillStyle="#c99b6a"; rr(e.x,e.y+16,46,24,10); ctx.fill();
+  ctx.fillStyle="#b5854f"; ctx.beginPath(); ctx.arc(e.x+(e.dir>0?40:6),e.y+12,10,0,7); ctx.fill();
+  ctx.fillStyle="#0f0"; ctx.beginPath(); ctx.arc(e.x+(e.dir>0?44:2),e.y+10,2.5,0,7); ctx.fill();
+  ctx.strokeStyle="#c99b6a"; ctx.lineWidth=6; ctx.beginPath(); ctx.moveTo(e.x+(e.dir>0?2:44),e.y+24); ctx.quadraticCurveTo(e.x+(e.dir>0?-14:60),e.y+18,e.x+(e.dir>0?-10:56),e.y+38); ctx.stroke();
+  ctx.strokeStyle="#c99b6a"; ctx.beginPath(); ctx.moveTo(e.x+12,e.y+40); ctx.lineTo(e.x+12,e.y+48); ctx.moveTo(e.x+34,e.y+40); ctx.lineTo(e.x+34,e.y+48); ctx.stroke();
+}
+function drawPilgrimMob(e){
+  ctx.fillStyle="#1a1a22"; rr(e.x+6,e.y+12,32,36,6); ctx.fill();
+  ctx.fillStyle="#e8b98a"; ctx.beginPath(); ctx.arc(e.x+22,e.y+8,9,0,7); ctx.fill();
+  ctx.fillStyle="#2b2b33"; ctx.fillRect(e.x+12,e.y-6,20,10); ctx.fillRect(e.x+9,e.y+2,26,3);
+  ctx.fillStyle="#d62828"; ctx.fillRect(e.x+14,e.y+16,16,3);
+  ctx.strokeStyle="#e8b98a"; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(e.x+(e.dir>0?38:6),e.y+20); ctx.lineTo(e.x+(e.dir>0?48:-4),e.y+10); ctx.stroke();
+}
+function drawChefBoss(b){
+  const fl = b.flash>0;
+  ctx.fillStyle = fl ? "#fff" : "#f1faee"; rr(b.x-28,b.y+16,56,66,8); ctx.fill();
+  ctx.fillStyle = fl ? "#fff" : "#e8b98a"; ctx.beginPath(); ctx.arc(b.x,b.y+6,16,0,7); ctx.fill();
+  ctx.fillStyle = fl ? "#fff" : "#fff"; rr(b.x-16,b.y-24,32,16,6); ctx.fill(); ctx.beginPath(); ctx.arc(b.x,b.y-24,10,0,7); ctx.fill(); // toque
+  ctx.fillStyle="#000"; ctx.fillRect(b.x-10,b.y+2,5,5); ctx.fillRect(b.x+5,b.y+2,5,5);
+  ctx.fillStyle="#000"; ctx.fillRect(b.x-8,b.y+12,16,4); // mustache
+  ctx.fillStyle="#d62828"; ctx.fillRect(b.x-20,b.y+40,40,6);
+  // big pot on wheels beside him
+  ctx.fillStyle="#37474f"; rr(b.x+(b.dir>0?36:-70),b.y+52,36,28,6); ctx.fill();
+  ctx.fillStyle="#263238"; ctx.beginPath(); ctx.arc(b.x+(b.dir>0?44:-62),b.y+84,5,0,7); ctx.fill(); ctx.beginPath(); ctx.arc(b.x+(b.dir>0?64:-42),b.y+84,5,0,7); ctx.fill();
+  ctx.fillStyle="#90a4ae"; rr(b.x+(b.dir>0?40:-66),b.y+46,28,10,4); ctx.fill();
+}
+function drawFeatherPickup(x,y){
+  const bob = Math.sin(Date.now()/300+x)*6;
+  ctx.strokeStyle="#fff"; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(x-10,y+10+bob); ctx.quadraticCurveTo(x,y-14+bob,x+12,y-6+bob); ctx.stroke();
+  ctx.strokeStyle="#ddd"; ctx.beginPath(); ctx.moveTo(x-8,y+8+bob); ctx.lineTo(x+2,y-8+bob); ctx.moveTo(x-4,y+10+bob); ctx.lineTo(x+6,y-4+bob); ctx.stroke();
+  ctx.fillStyle="#ffd166"; ctx.font="bold 11px monospace"; ctx.fillText("10",x-6,y+26+bob);
+}
+function drawSlot(x,y){
+  ctx.fillStyle="#212529"; rr(x,y,80,64,6); ctx.fill();
+  ctx.fillStyle="#ffd166"; ctx.fillRect(x+6,y+8,68,28);
+  ctx.fillStyle="#d62828"; ctx.font="bold 20px monospace";
+  ctx.fillText("7 7",x+20,y+30);
+  ctx.fillStyle="#f4a261"; ctx.fillRect(x+30,y+44,20,10);
+}
+function draw(){
+  // background
+  const img = bgImgs[lvl-1];
+  if (img){
+    const scale = Math.max(W/img.width, H/img.height);
+    const dw = img.width*scale, dh = img.height*scale;
+    ctx.drawImage(img, -(camX*0.25)%Math.max(1,dw-W) , 0, dw, dh);
+    ctx.drawImage(img, -(camX*0.25)%Math.max(1,dw-W)+dw, 0, dw, dh);
+    ctx.fillStyle = "rgba(10,5,25,0.25)"; ctx.fillRect(0,0,W,H); // readability tint
+  } else {
+    const g = ctx.createLinearGradient(0,0,0,H);
+    if (lvl===1){ g.addColorStop(0,"#2b1055"); g.addColorStop(1,"#0d0221"); }
+    else if (lvl===2){ g.addColorStop(0,"#7ec8f7"); g.addColorStop(0.55,"#bfe8ff"); g.addColorStop(1,"#e8d8a8"); }
+    else { g.addColorStop(0,"#0d1b3a"); g.addColorStop(0.6,"#9fc5e8"); g.addColorStop(1,"#ffffff"); }
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  }
+  if (lvl===1){
+    ctx.globalAlpha=0.15;
+    for (let i=0;i<20;i++){ctx.fillStyle=i%2?"#7b2cbf":"#e63946";ctx.fillRect(i*90-(camX*0.5)%180,0,45,H);}
+    ctx.globalAlpha=1;
+  } else {
+    // ocean water in the gaps
+    ctx.fillStyle="rgba(30,120,190,0.85)"; ctx.fillRect(0,528,W,H-528);
+    ctx.fillStyle="rgba(255,255,255,0.5)";
+    for (let i=0;i<14;i++){const wx=i*80-(camX*0.8)%160;ctx.fillRect(wx,532+Math.sin(Date.now()/400+i)*4,42,3);}
+  }
+
+  ctx.save(); ctx.translate(-camX,0);
+
+  // decorations: chandeliers / arcade signs / palms
+  if (lvl===2){
+    for (let i=0;i<10;i++){
+      const dx = 260+i*560;
+      if (dx > camX-120 && dx < camX+W+120){
+        ctx.strokeStyle="#8b5a2b"; ctx.lineWidth=10;
+        ctx.beginPath(); ctx.moveTo(dx,500); ctx.quadraticCurveTo(dx+8,380,dx+2,300); ctx.stroke();
+        ctx.fillStyle="#2e8b57";
+        for (let f=-2;f<=2;f++){ ctx.save(); ctx.translate(dx+2,300); ctx.rotate(f*0.5);
+          ctx.beginPath(); ctx.ellipse(38,0,40,12,0,0,7); ctx.fill(); ctx.restore(); }
+      }
+    }
+  }
+  for (let i=0;i<12;i++){
+    const dx = 300+i*480;
+    if (dx > camX-100 && dx < camX+W+100){
+      if (lvl===1 && i<8){ // chandelier
+        ctx.fillStyle="#ffd166"; ctx.beginPath(); ctx.arc(dx,60,10,0,7); ctx.fill();
+        ctx.strokeStyle="#ffd166"; ctx.beginPath(); ctx.moveTo(dx,0); ctx.lineTo(dx,50); ctx.stroke();
+      } else if (lvl===1) { // arcade sign
+        ctx.fillStyle="#00f5d4"; ctx.font="bold 26px monospace";
+        ctx.fillText("ARCADE", dx, 100);
+        ctx.fillStyle="#f72585"; ctx.fillText("★ ★ ★", dx+8, 130);
+      }
+    }
+  }
+
+  for (const p of plats){
+    if (p[0]+p[2] < camX-50 || p[0] > camX+W+50) continue;
+    if (p[4]===0){
+      ctx.fillStyle = lvl===1 ? "#6d4c3d" : (lvl===2 ? "#d9b877" : (lvl===3 ? "#eef4fb" : (lvl===4 ? "#5d4037" : "#9e9e9e"))); ctx.fillRect(p[0],p[1],p[2],p[3]);
+      ctx.fillStyle = lvl===1 ? "#8d6e63" : (lvl===2 ? "#f0d9a8" : (lvl===3 ? "#ffffff" : (lvl===4 ? "#795548" : "#cfcfcf"))); ctx.fillRect(p[0],p[1],p[2],6);
+      if (lvl===2){ ctx.fillStyle="#c9a86a"; for(let i=0;i<p[2];i+=26) ctx.fillRect(p[0]+i,p[1]+14+(i%3)*7,10,3); }
+    }
+    else if (p[4]===1){ ctx.fillStyle=lvl===1?"#e63946":"#ff8fab"; ctx.fillRect(p[0],p[1],p[2],p[3]);
+      ctx.fillStyle="#f1faee"; for(let i=0;i<p[2];i+=18) ctx.fillRect(p[0]+i,p[1]+6,4,4); } // bouncy carpet/towel
+    else if (p[4]===2){ drawSlot(p[0],p[1]); }
+    else if (p[4]===3){ ctx.fillStyle="#ff6b00"; for(let i=0;i<p[2];i+=10){ctx.beginPath();ctx.moveTo(p[0]+i,p[1]+p[3]);ctx.lineTo(p[0]+i+5,p[1]);ctx.lineTo(p[0]+i+10,p[1]+p[3]);ctx.fill();} }
+  }
+  // booby traps
+  for (const t of traps){
+    if (!t.alive || t.x < camX-60 || t.x > camX+W+60) continue;
+    ctx.fillStyle="#2b2b33"; ctx.beginPath(); ctx.arc(t.x,t.y,14,0,7); ctx.fill();
+    ctx.fillStyle="#111"; for (let a=0;a<8;a++){ ctx.save(); ctx.translate(t.x,t.y); ctx.rotate(a*Math.PI/4);
+      ctx.fillRect(12,-2.5,9,5); ctx.restore(); }
+    ctx.fillStyle="#ff6b6b"; ctx.beginPath(); ctx.arc(t.x,t.y,4,0,7); ctx.fill();
+  }
+  // coins
+  for (const c of coins){
+    if (c.taken) continue;
+    const bob = Math.sin(Date.now()/300+c.x)*4;
+    ctx.fillStyle="#ffd166"; ctx.beginPath(); ctx.arc(c.x,c.y+bob,9,0,7); ctx.fill();
+    ctx.fillStyle="#b8860b"; ctx.font="bold 10px monospace"; ctx.fillText("$",c.x-3,c.y+bob+4);
+  }
+  // laser pickups
+  for (const l of lasers){
+    if (l.taken || l.x < camX-60 || l.x > camX+W+60) continue;
+    const bob2 = Math.sin(Date.now()/300+l.x)*6;
+    ctx.fillStyle="#00f5d4"; rr(l.x-16,l.y-10+bob2,32,14,4); ctx.fill();
+    ctx.fillStyle="#fff"; ctx.fillRect(l.x-10,l.y-6+bob2,20,6);
+    ctx.fillStyle="#f72585"; ctx.font="bold 11px monospace"; ctx.fillText("20",l.x-6,l.y+16+bob2);
+  }
+  // rocket pickups
+  for (const r of rockets){
+    if (r.taken || r.x < camX-60 || r.x > camX+W+60) continue;
+    const bob = Math.sin(Date.now()/250+r.x)*6;
+    const ry = r.y+bob;
+    ctx.fillStyle="#e63946"; rr(r.x-8,ry-16,16,26,6); ctx.fill();
+    ctx.fillStyle="#f1faee"; ctx.fillRect(r.x-8,ry-4,16,8);
+    ctx.beginPath(); ctx.moveTo(r.x-8,ry+10); ctx.lineTo(r.x,ry+20); ctx.lineTo(r.x+8,ry+10); ctx.fill();
+    ctx.fillStyle="#ffd166"; ctx.beginPath(); ctx.arc(r.x,ry-16,6,0,7); ctx.fill();
+    ctx.fillStyle="#ff6b00"; ctx.beginPath(); ctx.moveTo(r.x-6,ry+20); ctx.lineTo(r.x,ry+30+Math.random()*6); ctx.lineTo(r.x+6,ry+20); ctx.fill();
+  }
+  // finish door
+  ctx.fillStyle="#00f5d4"; rr(LEVEL_END+40,140,80,120,8); ctx.fill();
+  ctx.fillStyle="#000"; ctx.font="bold 16px monospace"; ctx.fillText("EXIT", LEVEL_END+52, 205);
+
+  for (const e of enemies){
+    if (e.dead) continue;
+    e.type===0?drawChef(e):e.type===1?drawPitboss(e):e.type===2?drawYeti(e):e.type===3?drawWolf(e):e.type===4?drawBear(e):e.type===5?drawLion(e):drawPilgrimMob(e);
+  }
+  if (featherSpots) for (const f of featherSpots){
+    if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
+    drawFeatherPickup(f.x, f.y);
+  }
+  if (frogSpots) for (const f of frogSpots){
+    if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
+    drawFrogPickup(f.x, f.y);
+  }
+  // laser bolts
+  for (const b of bolts){
+    ctx.fillStyle="#00f5d4"; ctx.fillRect(b.x-14,b.y-3,28,6);
+    ctx.fillStyle="#fff"; ctx.fillRect(b.x-6,b.y-1.5,12,3);
+  }
+  drawTurkey(P.x,P.y,P.face,P.onGround&&Math.abs(P.vx)>10,Date.now()/1000);
+  if (boss.active) (boss.kind==="chef"?drawChefBoss:drawPilgrim)(boss);
+  // feather bombs
+  for (const b of bombs){
+    ctx.fillStyle="#fff"; ctx.beginPath(); ctx.ellipse(b.x,b.y,9,5,-0.5,0,7); ctx.fill();
+    ctx.strokeStyle="#ccc"; ctx.beginPath(); ctx.moveTo(b.x-4,b.y+3); ctx.lineTo(b.x+4,b.y-3); ctx.stroke();
+  }
+  if (thrustOsc){
+    const fl = 14+Math.random()*16;
+    ctx.fillStyle="#ff6b00"; ctx.beginPath(); ctx.moveTo(P.x+6,P.y+44); ctx.lineTo(P.x+17,P.y+44+fl); ctx.lineTo(P.x+28,P.y+44); ctx.fill();
+    ctx.fillStyle="#ffd166"; ctx.beginPath(); ctx.moveTo(P.x+10,P.y+44); ctx.lineTo(P.x+17,P.y+44+fl*0.6); ctx.lineTo(P.x+24,P.y+44); ctx.fill();
+  }
+
+  ctx.restore();
+
+  // boss hp bar
+  if (boss.active){
+    ctx.fillStyle="rgba(0,0,0,0.5)"; ctx.fillRect(W/2-160,16,320,20);
+    ctx.fillStyle = boss.winT>0 ? "#00f5d4" : "#ff5a5a";
+    ctx.fillRect(W/2-157,19,314*Math.max(0,boss.hp)/boss.maxhp,14);
+    ctx.fillStyle="#fff"; ctx.font="bold 13px monospace"; ctx.fillText(boss.kind==="chef"?"THE CHEF":"PILGRIM",W/2-38,31);
+  }
+  // frog tongue
+  if (tongueT > 0 && P.frog){
+    ctx.strokeStyle="#ff7bac"; ctx.lineWidth=6;
+    ctx.beginPath(); ctx.moveTo(P.x+P.w/2,P.y+16); ctx.lineTo(P.x+P.w/2+P.face*(110*(1-tongueT/0.3)),P.y+16); ctx.stroke();
+  }
+  // explosion particles
+  for (const pt of particles){
+    ctx.globalAlpha = Math.max(0, pt.t*1.6);
+    ctx.fillStyle = pt.c; ctx.beginPath(); ctx.arc(pt.x,pt.y,5,0,7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // HUD
+  let gpName = "";
+  try {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const gp of pads) if (gp) { gpName = "   🎮 " + gp.id.slice(0,24); break; }
+  } catch(e){}
+  document.getElementById("hud").textContent =
+    "❤"+Math.max(0,P.hp) + "   🪙 "+score + "   💀 " + deaths + (best?"   🏆 best "+best:"") + (P.fuel>0?"   🚀 "+P.fuel.toFixed(1)+"s":"") + (P.ammo>0?"   🔫 "+P.ammo:"") + (P.feathers>0?"   🪶 "+P.feathers:"") + gpName;
+  if (state==="dead"){
+    ctx.fillStyle="rgba(0,0,0,0.6)"; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#ff6b6b"; ctx.font="bold 40px monospace"; ctx.fillText("GOBBLED!",W/2-120,H/2-20);
+    ctx.fillStyle="#fff"; ctx.font="20px monospace"; ctx.fillText(msg,W/2-msg.length*5.5,H/2+20);
+    ctx.fillStyle="#f4a261"; ctx.font="16px monospace"; ctx.fillText("press A (any button) to continue",W/2-150,H/2+58);
+  }
+  if (state==="win"){
+    ctx.fillStyle="rgba(0,40,0,0.6)"; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#00f5d4"; ctx.font="bold 36px monospace"; ctx.fillText("HAPPY THANKSGIVING!",W/2-220,H/2-30);
+    ctx.fillStyle="#fff"; ctx.font="20px monospace"; ctx.fillText("Gobbles survived the THANKSGIVING GAUNTLET 🕹️ Score: "+(score+500),W/2-230,H/2+10);
+    ctx.fillText("press A (any button) to play again",W/2-160,H/2+45);
+  }
+  if (msgT > 0 && state === "play" && !paused){
+    msgT -= 0.016;
+    ctx.fillStyle="rgba(0,0,0,0.45)"; rr(W/2-msg.length*6-20,H-70,msg.length*12+40,40,10); ctx.fill();
+    ctx.fillStyle="#00f5d4"; ctx.font="bold 20px monospace"; ctx.fillText(msg, W/2-msg.length*6, H-43);
+  }
+  if (paused){
+    ctx.fillStyle="rgba(0,0,0,0.5)"; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#ffd166"; ctx.font="bold 30px monospace"; ctx.fillText("PAUSED",W/2-60,H/2);
+  }
+}
+
+// --- cutscene between levels ---
+let cutPlaying = false, cutNext = 2;
+const LEVEL_MSG = {2:"WELCOME TO THE BEACH! Watch for booby traps 💣", 3:"THE MOUNTAINS! Grab the 🐸 to become TURKEY-FROG 🐸", 4:"DEEP FOREST! Wolves, bears and mountain lions lurk here 🐺", 5:"LITTLE ROCK, ARKANSAS! The pilgrims want Thanksgiving dinner... and YOU are the turkey 🍗"};
+function startCutscene(src, next){
+  state = "cut"; thrustOff();
+  cutNext = next;
+  const v = document.getElementById("cutv");
+  const box = document.getElementById("cut");
+  const skip = document.getElementById("cutSkip");
+  box.style.display = "block"; skip.style.display = "block";
+  cutPlaying = true;
+  v.onended = endCutscene;
+  v.onerror = endCutscene;
+  v.src = src;
+  v.play().catch(endCutscene);
+}
+function endCutscene(){
+  if (!cutPlaying) return;
+  cutPlaying = false;
+  document.getElementById("cut").style.display = "none";
+  document.getElementById("cutSkip").style.display = "none";
+  loadLevel(cutNext, true);
+  state = "play";
+  msg = LEVEL_MSG[cutNext] || ""; msgT = 3;
+}
+document.getElementById("cutSkip").addEventListener("click", endCutscene);
+
+// gamepad meta (restart/pause) — must run even when dead/won
+function gpMeta(){
+  try {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const gp of pads){
+      if (!gp) continue;
+      const pressed = gp.buttons.some ? gp.buttons.some(b => b.pressed) : false;
+      if (state==="cut" && pressed && !P.gpAny) endCutscene();
+      if ((state==="dead"||state==="win") && pressed && !P.gpAny) reset();
+      P.gpAny = pressed;
+      break;
+    }
+  } catch(e){}
+}
+let last = Date.now();
+function loop(){
+  const now = Date.now();
+  const dt = Math.min(0.033,(now-last)/1000); last = now;
+  gpMeta();
+  update(dt); draw();
+  requestAnimationFrame(loop);
+}
+// roundRect polyfill for older browsers
+if (!CanvasRenderingContext2D.prototype.roundRect){
+  CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r){
+    this.moveTo(x+r,y); this.arcTo(x+w,y,x+w,y+h,r); this.arcTo(x+w,y+h,x,y+h,r);
+    this.arcTo(x,y+h,x,y,r); this.arcTo(x,y,x+w,y,r); return this;
+  };
+}
+loadLevel(1, false);
+loop();
+</script>
+</body>
+</html>
