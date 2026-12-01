@@ -141,6 +141,7 @@ addEventListener("keydown", e => {
   if (e.code === "KeyP") paused = !paused;
   if (e.code === "KeyM") muted = !muted;
   if (e.code === "KeyR" && (state === "dead" || state === "win")) reset();
+  if (state === "play" && e.code === "KeyO") { openMap(); msg=""; msgT=0; } // O = open world map
   if (state === "map"){
     if (e.code === "ArrowLeft" || e.code === "KeyA") mapMove(-1);
     if (e.code === "ArrowRight" || e.code === "KeyD") mapMove(1);
@@ -377,7 +378,7 @@ function reset(){
   winT0 = 0; confetti = [];
   P.hp = 10;
   loadLevel(1, false);
-  score = 0; state = "play";
+  score = 0; openMap(); // dead/win returns to the road-trip map to pick a city
 }
 
 function aabb(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
@@ -1232,6 +1233,13 @@ function loop(){
   const dt = Math.min(0.033,(now-last)/1000); last = now;
   perfT += dt;
   gpMeta();
+  if (state === "map"){ // touch-button + held-key polling with edge detect
+    const L = keys.ArrowLeft||keys.KeyA, R = keys.ArrowRight||keys.KeyD, S = keys.Enter||keys.Space;
+    if (L && !P.mapL) mapMove(-1);
+    if (R && !P.mapR) mapMove(1);
+    if (S && !P.mapS) mapStart();
+    P.mapL = L; P.mapR = R; P.mapS = S;
+  }
   update(dt); draw();
   requestAnimationFrame(loop);
 }
@@ -1243,6 +1251,8 @@ if (!CanvasRenderingContext2D.prototype.roundRect){
   };
 }
 loadLevel(1, false);
+state = "map"; mapSel = 1; // start on the road-trip map
+document.getElementById("hud").textContent = "🦃 Pick a city on the map!";
 loop();
 </script>
 </body>
