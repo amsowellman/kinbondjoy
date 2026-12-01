@@ -141,6 +141,11 @@ addEventListener("keydown", e => {
   if (e.code === "KeyP") paused = !paused;
   if (e.code === "KeyM") muted = !muted;
   if (e.code === "KeyR" && (state === "dead" || state === "win")) reset();
+  if (state === "map"){
+    if (e.code === "ArrowLeft" || e.code === "KeyA") mapMove(-1);
+    if (e.code === "ArrowRight" || e.code === "KeyD") mapMove(1);
+    if (e.code === "Enter" || e.code === "Space") mapStart();
+  }
 });
 addEventListener("keyup", e => keys[e.code] = false);
 
@@ -161,6 +166,7 @@ document.getElementById("bP").addEventListener("pointerdown", e => { e.preventDe
 // tap anywhere to restart after death/win
 addEventListener("pointerdown", e => {
   if ((state === "dead" || state === "win") && !e.target.closest(".btn")) reset();
+  if (state === "map" && e.target.id === "game") mapStart();
 });
 
 // --- levels --- L1 casino, L2 beach. plats [x,y,w,h,type]: 0 ground,1 bouncy,2 block,3 spikes
@@ -257,9 +263,29 @@ const LEVELS = {
    {x:4000,y:452,r:200,s:130,type:6,hp:1},{x:4450,y:452,r:200,s:140,type:6,hp:1},
   ],
   feathers:[[700,300],[2900,250],[4600,250]],
+ },
+ 6: { name:"DANCE PARTY", end:5500,
+  plats:[
+   [0,500,460,40,0],[600,500,360,40,0],[1080,470,140,24,1],[1340,500,340,40,0],
+   [1820,460,150,24,1],[2080,500,320,40,0],[2540,470,150,24,1],[2820,500,340,40,0],
+   [3300,460,150,24,1],[3560,500,360,40,0],[4040,470,150,24,1],[4320,500,360,40,0],
+   [4800,500,720,40,0],[5700,200,120,24,0],
+  ],
+  coins:[[700,340],[950,440],[1150,410],[1450,440],[1880,400],[2180,440],[2600,410],[2920,440],[3360,400],[3660,440],[4100,410],[4430,440],[4900,440],[5100,440],[5350,440],[5500,440],[5760,140]],
+  lasers:[],
+  rockets:[[1500,300],[3700,300]],
+  traps:[],
+  enemies:[
+   {x:800,y:452,r:200,s:200,type:7},{x:1250,y:452,r:230,s:230,type:7},
+   {x:1950,y:452,r:210,s:250,type:7},{x:2450,y:452,r:190,s:220,type:7},
+   {x:3050,y:452,r:240,s:260,type:7},{x:3550,y:452,r:200,s:240,type:7},
+   {x:4150,y:452,r:220,s:250,type:7},{x:4600,y:452,r:200,s:230,type:7},
+   {x:5000,y:452,r:260,s:270,type:7},
+  ],
+  bubbles:[[600,320],[2200,380],[3900,320],[4700,380]],
  }
 };
-let plats=[], coins=[], enemies=[], rockets=[], lasers=[], traps=[];
+let plats=[], coins=[], enemies=[], rockets=[], lasers=[], traps=[], bubbles=[];
 let bolts = [], fireCd = 0, particles = [];
 let lvl=1, LEVEL_END=6060;
 const bgImgs = [null, null]; let bgLoaded = [false,false];
@@ -274,6 +300,36 @@ const P = {x:60,y:440,vx:0,vy:0,w:38,h:40,onGround:false,jumps:0,face:1,anim:0,l
 let camX = 0, state = "play", score = 0, deaths = 0, best = 0;
 const boss = {active:false, x:0, y:122, hp:8, maxhp:8, s:110, dir:1, flash:0, winT:0};
 let tongueT = 0, frogSpots = [], featherSpots = [], bombs = [];
+let bubbleSpots = [];
+const DANCER_COLS = ["#f72585","#4cc9f0","#ffd166","#9b5de5","#00f5d4","#ff6b6b"];
+// --- world map (USA) ---
+const MAP_NODES = [
+  {lvl:1, name:"LAS VEGAS", x:210, y:330},
+  {lvl:2, name:"MIAMI",     x:790, y:440},
+  {lvl:3, name:"DENVER",    x:420, y:280},
+  {lvl:4, name:"PORTLAND",  x:150, y:170},
+  {lvl:5, name:"LITTLE ROCK",x:560, y:340},
+  {lvl:6, name:"NEW ORLEANS",x:640, y:400},
+];
+let unlocked = 1, mapSel = 1, mapPulse = 0;
+function mapMove(d){
+  let s = mapSel;
+  for (let i=0;i<MAP_NODES.length;i++){
+    s += d; if (s < 1) s = MAP_NODES.length; if (s > MAP_NODES.length) s = 1;
+    if (s <= unlocked) break;
+  }
+  mapSel = s; beep(600,0.05,"square",0.08);
+}
+function mapStart(){
+  if (mapSel <= unlocked){ beep(880,0.1,"square",0.12); loadLevel(mapSel,false); state = "play"; msg = LEVEL_MSG[mapSel]||""; msgT = 3; }
+  else { beep(150,0.2,"sawtooth",0.15); msg = "LOCKED! Beat earlier cities first"; msgT = 2; }
+}
+function openMap(newUnlock){
+  state = "map"; mapPulse = 0;
+  if (newUnlock){ unlocked = Math.max(unlocked, newUnlock); mapSel = newUnlock; }
+  else mapSel = Math.min(mapSel, unlocked);
+  beep(660,0.1,"sine",0.12); beep(880,0.14,"sine",0.12);
+}
 let bossDrops = [], bossDropT = 2;
 let winT0 = 0, confetti = [];
 let msg = "", msgT = 0;
@@ -289,12 +345,15 @@ function loadLevel(n, keepHP){
   traps = L.traps.map(t => ({x:t[0],y:t[1],alive:true}));
   enemies = L.enemies.map(e => ({...e, x0:e.x, dir:1, dead:false, hp:e.hp||1}));
   frogSpots = (L.frog||[]).map(f => ({x:f[0],y:f[1],taken:false}));
+  bubbleSpots = (L.bubbles||[]).map(f => ({x:f[0],y:f[1],taken:false}));
+  bubbles = L.bubbles||[];
   featherSpots = (L.feathers||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bombs = [];
   bossDrops = []; bossDropT = 2;
   bolts = []; particles = [];
   boss.active = false; boss.winT = 0; boss.kind = "";
-  Object.assign(P,{x:60,y:440,vx:0,vy:0,onGround:false,jumps:0,face:1,fuel:0,ammo:0,invuln:0,frog:false,tongueT:0,feathers:0});
+  Object.assign(P,{x:60,y:440,vx:0,vy:0,onGround:false,jumps:0,face:1,fuel:0,ammo:0,invuln:0,frog:false,tongueT:0,feathers:0,bubble:0});
+  enemies.forEach((e,i)=>{ e.y0 = e.y0 ?? e.y; e.col = DANCER_COLS[i%DANCER_COLS.length]; e.spin = 0; e.sleep = 0; });
   P.hp = keepHP ? P.hp : 10;
   camX = 0;
 }
@@ -525,9 +584,33 @@ function update(dt){
       msg = "ROCKET BOOSTER! Hold jump to fly 🚀"; msgT = 3;
     }
   }
+  // bubble pickup collection
+  for (const f of bubbleSpots){
+    if (!f.taken && Math.abs(f.x-(P.x+P.w/2))<34 && Math.abs(f.y-(P.y+P.h/2))<36){
+      f.taken = true; P.bubble = 10;
+      beep(500,0.12,"sine",0.15); beep(760,0.16,"sine",0.15); beep(1020,0.2,"sine",0.12);
+      msg = "LULLABY BUBBLE! Dancers nearby doze off for 10s 💤"; msgT = 3.5;
+    }
+  }
+  if (P.bubble > 0) P.bubble -= dt;
   // enemies
   for (const e of enemies){
     if (e.dead) continue;
+    if (e.type === 7){ // ferocious dancer: quick flips + boogie bounce
+      e.spin -= dt;
+      if (e.spin <= 0){ e.spin = 0.6+Math.random()*0.9; if (Math.random()<0.55) e.dir *= -1; }
+      e.x += e.dir*e.s*dt;
+      if (e.x > e.x0+e.r) e.dir = -1;
+      if (e.x < e.x0-e.r) e.dir = 1;
+      e.y = e.y0 - Math.abs(Math.sin(perfT*7 + e.x0))*26;
+      // sleepy-bubble power: nearby dancers doze off
+      const near = Math.abs((e.x+22)-(P.x+P.w/2)) < 300 && Math.abs((e.y+24)-(P.y+24)) < 220;
+      if (P.bubble > 0 && near){ if (e.sleep <= 0) beep(300,0.1,"sine",0.08); e.sleep = Math.max(e.sleep, 0.6); }
+      else e.sleep = Math.max(0, e.sleep - dt);
+      if (e.sleep > 0) continue; // asleep: harmless, walk right past
+      if (aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:e.x,y:e.y,w:44,h:48})) hit(1);
+      continue;
+    }
     e.x += e.dir*e.s*dt;
     if (e.x > e.x0+e.r) e.dir = -1;
     if (e.x < e.x0-e.r) e.dir = 1;
@@ -581,7 +664,7 @@ function update(dt){
     if (boss.winT > 0){
       boss.winT -= dt;
       if (boss.winT <= 0){
-        if (boss.kind === "chef"){ score += 1000; best = Math.max(best, score); startCutscene("cutscene-feast.mp4", 0); return; }
+        if (boss.kind === "chef"){ score += 1000; best = Math.max(best, score); startCutscene("cutscene-feast.mp4", "MAP", 6); return; }
         score += 500; startCutscene("cutscene-train-mountain.mp4", 3); return;
       }
     }
@@ -594,6 +677,9 @@ function update(dt){
     if (lvl === 1){ startCutscene("cutscene-casino-beach.mp4", 2); return; }
     if (lvl === 3){ startCutscene("cutscene-forest.mp4", 4); return; }
     if (lvl === 4){ startCutscene("cutscene-littlerock.mp4", 5); return; }
+    if (lvl === 6){ score += 800; best = Math.max(best, score+800); state = "win"; winT0 = 0;
+      msg = "DANCE BATTLE WON! +800";
+      beep(660,0.12,"sine"); beep(880,0.12,"sine"); beep(1320,0.2,"sine"); return; }
     state = "win"; best = Math.max(best, score + 500);
     beep(660,0.12,"sine"); beep(880,0.12,"sine"); beep(1100,0.2,"sine");
     msg = "GOBBLES ESCAPED! Coin bonus +500";
@@ -704,6 +790,45 @@ function drawPilgrim(b,t){
   ctx.lineWidth=4;
   ctx.beginPath(); ctx.moveTo(px-10,b.y-8); ctx.lineTo(px-10,b.y+8); ctx.moveTo(px+10,b.y-8); ctx.lineTo(px+10,b.y+8); ctx.moveTo(px-12,b.y-8); ctx.lineTo(px+12,b.y-8); ctx.stroke();
 }
+function drawDancer(e){
+  const t = perfT;
+  const asleep = e.sleep > 0;
+  const sway = asleep ? 0 : Math.sin(t*12 + e.x0)*8;
+  const armUp = asleep ? 0 : Math.sin(t*12 + e.x0)*14;
+  const bounce = asleep ? 0 : Math.abs(Math.sin(t*7 + e.x0))*5;
+  const x = e.x+22, y = e.y+24+bounce;
+  const col = asleep ? "#5a6a7a" : e.col;
+  // legs
+  ctx.strokeStyle = asleep ? "#3a4a5a" : "#2b2b33"; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(x-8,y+14); ctx.lineTo(x-8-sway*.6,y+46); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+8,y+14); ctx.lineTo(x+8+sway*.6,y+46); ctx.stroke();
+  // torso
+  ctx.fillStyle = col; rr(x-16,y-18+ (asleep?10:0),32,36,6); ctx.fill();
+  // arms (up dancing, or drooped when asleep)
+  ctx.strokeStyle = col; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(x-14,y-10); ctx.lineTo(x-26, y-24-armUp+ (asleep?34:0)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+14,y-10); ctx.lineTo(x+26, y-24+armUp+ (asleep?34:0)); ctx.stroke();
+  // head
+  ctx.fillStyle = "#e8b98a"; ctx.beginPath(); ctx.arc(x, y-30+(asleep?10:0), 12, 0, 7); ctx.fill();
+  if (asleep){
+    ctx.fillStyle = "#fff"; ctx.font = "bold 13px monospace";
+    ctx.fillText("z", x+16, y-36); ctx.fillText("Z", x+26, y-46);
+    // bubble glimmer above sleeper
+    ctx.strokeStyle = "rgba(160,220,255,0.6)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y-10, 30, 0, 7); ctx.stroke();
+  } else {
+    // disco sweat drops
+    ctx.fillStyle = "#9be7ff";
+    ctx.fillRect(x-18+Math.sin(t*20)*4, y-46, 3, 5);
+  }
+}
+function drawBubblePickup(x,y){
+  const bob = Math.sin(Date.now()/300+x)*7;
+  ctx.strokeStyle = "rgba(140,220,255,0.9)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x,y+bob,18,0,7); ctx.stroke();
+  ctx.fillStyle = "rgba(160,225,255,0.25)"; ctx.beginPath(); ctx.arc(x,y+bob,18,0,7); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 14px monospace"; ctx.fillText("💤", x-8, y+5+bob);
+}
 function drawFrogPickup(x,y){
   const bob = Math.sin(Date.now()/280+x)*6;
   ctx.fillStyle="#4caf50"; ctx.beginPath(); ctx.arc(x,y+bob,16,0,7); ctx.fill();
@@ -767,7 +892,52 @@ function drawSlot(x,y){
   ctx.fillText("7 7",x+20,y+30);
   ctx.fillStyle="#f4a261"; ctx.fillRect(x+30,y+44,20,10);
 }
+function drawMap(){
+  // night-sky ocean backdrop
+  const grd = ctx.createLinearGradient(0,0,0,H);
+  grd.addColorStop(0,"#0a1440"); grd.addColorStop(1,"#123a6b");
+  ctx.fillStyle = grd; ctx.fillRect(0,0,W,H);
+  for (let i=0;i<40;i++){
+    const sx = (i*211+37)%W, sy = (i*97+13)%(H-140);
+    ctx.fillStyle = "rgba(255,255,255,"+(0.3+0.4*Math.abs(Math.sin(perfT+i)))+")";
+    ctx.fillRect(sx,sy,2,2);
+  }
+  // stylized USA outline (lower 48)
+  ctx.fillStyle = "#2e7d4f"; ctx.strokeStyle = "#a5d6a7"; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(90,120); ctx.lineTo(320,90); ctx.lineTo(560,110); ctx.lineTo(700,140);
+  ctx.lineTo(760,210); ctx.lineTo(820,230); ctx.lineTo(850,320); ctx.lineTo(800,380);
+  ctx.lineTo(830,430); ctx.lineTo(760,470); ctx.lineTo(640,430); ctx.lineTo(520,450);
+  ctx.lineTo(420,430); ctx.lineTo(330,400); ctx.lineTo(240,380); ctx.lineTo(150,330);
+  ctx.lineTo(80,240); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ffd166"; ctx.font = "bold 26px monospace"; ctx.fillText("GOBBLE'S ROAD TRIP — U.S.A.", W/2-215, 48);
+  ctx.fillStyle = "#fff"; ctx.font = "14px monospace";
+  ctx.fillText("← → pick a city · ENTER / A / tap to play · beaten cities are replayable", W/2-260, 72);
+  // nodes
+  for (const n of MAP_NODES){
+    const isLocked = n.lvl > unlocked, isSel = n.lvl === mapSel;
+    ctx.beginPath(); ctx.arc(n.x, n.y, isSel ? 16+3*Math.sin(perfT*6) : 12, 0, 7);
+    ctx.fillStyle = isLocked ? "#455a64" : (isSel ? "#ffd166" : "#e63946");
+    ctx.fill();
+    if (isSel){ ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke(); }
+    ctx.fillStyle = isLocked ? "#90a4ae" : "#fff"; ctx.font = "bold 13px monospace";
+    ctx.fillText(n.lvl + ". " + n.name, n.x-58, n.y-22);
+    if (isLocked) ctx.fillText("🔒", n.x-7, n.y+6);
+  }
+  // turkey marker on selected node
+  const sel = MAP_NODES.find(n => n.lvl === mapSel);
+  if (sel){
+    const hop = Math.abs(Math.sin(perfT*5))*12;
+    ctx.save(); ctx.translate(sel.x-20, sel.y-40-hop); ctx.scale(.8,.8);
+    drawTurkey(-20,-20, Math.sin(perfT*3)>0?1:-1, false, perfT);
+    ctx.restore();
+  }
+  ctx.fillStyle = "#00f5d4"; ctx.font = "bold 15px monospace";
+  ctx.fillText(unlocked >= 6 ? "ALL CITIES UNLOCKED! 🦃" : "Beat the chef in Little Rock to unlock NEW ORLEANS!", W/2-230, H-30);
+}
 function draw(){
+  if (state === "map"){ drawMap(); return; }
   // background
   const img = bgImgs[lvl-1];
   if (img){
@@ -875,7 +1045,7 @@ function draw(){
 
   for (const e of enemies){
     if (e.dead) continue;
-    e.type===0?drawChef(e):e.type===1?drawPitboss(e):e.type===2?drawYeti(e):e.type===3?drawWolf(e):e.type===4?drawBear(e):e.type===5?drawLion(e):drawPilgrimMob(e);
+    e.type===0?drawChef(e):e.type===1?drawPitboss(e):e.type===2?drawYeti(e):e.type===3?drawWolf(e):e.type===4?drawBear(e):e.type===5?drawLion(e):e.type===7?drawDancer(e):drawPilgrimMob(e);
   }
   if (featherSpots) for (const f of featherSpots){
     if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
@@ -884,6 +1054,14 @@ function draw(){
   if (frogSpots) for (const f of frogSpots){
     if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
     drawFrogPickup(f.x, f.y);
+  }
+  if (bubbleSpots) for (const f of bubbleSpots){
+    if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
+    drawBubblePickup(f.x, f.y);
+  }
+  if (P.bubble > 0){
+    ctx.strokeStyle = "rgba(140,220,255,"+(0.35+0.25*Math.sin(perfT*8))+")"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(P.x+P.w/2, P.y+P.h/2, 44, 0, 7); ctx.stroke();
   }
   // laser bolts
   for (const b of bolts){
@@ -943,7 +1121,7 @@ function draw(){
     for (const gp of pads) if (gp) { gpName = "   🎮 " + gp.id.slice(0,24); break; }
   } catch(e){}
   document.getElementById("hud").textContent =
-    "❤"+Math.max(0,P.hp) + "   🪙 "+score + "   💀 " + deaths + (best?"   🏆 best "+best:"") + (P.fuel>0?"   🚀 "+P.fuel.toFixed(1)+"s":"") + (P.ammo>0?"   🔫 "+P.ammo:"") + (P.feathers>0?"   🪶 "+P.feathers:"") + gpName;
+    "❤"+Math.max(0,P.hp) + "   🪙 "+score + "   💀 " + deaths + (best?"   🏆 best "+best:"") + (P.fuel>0?"   🚀 "+P.fuel.toFixed(1)+"s":"") + (P.ammo>0?"   🔫 "+P.ammo:"") + (P.feathers>0?"   🪶 "+P.feathers:"") + (P.bubble>0?"   💤 "+P.bubble.toFixed(1)+"s":"") + gpName;
   if (state==="dead"){
     ctx.fillStyle="rgba(0,0,0,0.6)"; ctx.fillRect(0,0,W,H);
     ctx.fillStyle="#ff6b6b"; ctx.font="bold 40px monospace"; ctx.fillText("GOBBLED!",W/2-120,H/2-20);
@@ -990,7 +1168,7 @@ function draw(){
 
 // --- cutscene between levels ---
 let cutPlaying = false, cutNext = 2;
-const LEVEL_MSG = {2:"WELCOME TO THE BEACH! Watch for booby traps 💣", 3:"THE MOUNTAINS! Grab the 🐸 to become TURKEY-FROG 🐸", 4:"DEEP FOREST! Wolves, bears and mountain lions lurk here 🐺", 5:"LITTLE ROCK, ARKANSAS! The pilgrims want Thanksgiving dinner... and YOU are the turkey 🍗"};
+const LEVEL_MSG = {2:"WELCOME TO THE BEACH! Watch for booby traps 💣", 3:"THE MOUNTAINS! Grab the 🐸 to become TURKEY-FROG 🐸", 4:"DEEP FOREST! Wolves, bears and mountain lions lurk here 🐺", 5:"LITTLE ROCK, ARKANSAS! The pilgrims want Thanksgiving dinner... and YOU are the turkey 🍗", 6:"NEW ORLEANS DANCE PARTY! Ferocious dancers everywhere — grab a LULLABY BUBBLE 💤 to put them to sleep and slip past!"};
 function startCutscene(src, next){
   state = "cut"; thrustOff();
   cutNext = next;
@@ -1014,6 +1192,11 @@ function endCutscene(){
     for (let i=0;i<8;i++) playTone([660,880,1100,1320,1100,880,1100,1320][i], 0.14, "square", 0.1);
     return;
   }
+  if (cutNext === "MAP"){
+    openMap(6);
+    msg = "NEW CITY UNLOCKED: NEW ORLEANS DANCE PARTY! 🕺"; msgT = 4;
+    return;
+  }
   loadLevel(cutNext, true);
   state = "play";
   msg = LEVEL_MSG[cutNext] || ""; msgT = 3;
@@ -1029,15 +1212,25 @@ function gpMeta(){
       const pressed = gp.buttons.some ? gp.buttons.some(b => b.pressed) : false;
       if (state==="cut" && pressed && !P.gpAny) endCutscene();
       if ((state==="dead"||state==="win") && pressed && !P.gpAny) reset();
+      if (state==="map"){
+        const dLeft = gp.buttons[14] && gp.buttons[14].pressed, dRight = gp.buttons[15] && gp.buttons[15].pressed;
+        const aBtn = gp.buttons[0] && gp.buttons[0].pressed;
+        if (dLeft && !P.gpLeft) mapMove(-1);
+        if (dRight && !P.gpRight) mapMove(1);
+        if (aBtn && !P.gpA) mapStart();
+        P.gpLeft = dLeft; P.gpRight = dRight; P.gpA = aBtn;
+      }
       P.gpAny = pressed;
       break;
     }
   } catch(e){}
 }
 let last = Date.now();
+let perfT = 0;
 function loop(){
   const now = Date.now();
   const dt = Math.min(0.033,(now-last)/1000); last = now;
+  perfT += dt;
   gpMeta();
   update(dt); draw();
   requestAnimationFrame(loop);
