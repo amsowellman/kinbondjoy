@@ -323,7 +323,7 @@ const P = {x:60,y:440,vx:0,vy:0,w:38,h:40,onGround:false,jumps:0,face:1,anim:0,l
 let camX = 0, state = "play", score = 0, deaths = 0, best = 0;
 const boss = {active:false, x:0, y:122, hp:8, maxhp:8, s:110, dir:1, flash:0, winT:0};
 let tongueT = 0, frogSpots = [], featherSpots = [], bombs = [];
-let bubbleSpots = [], bunnySpots = [], burritoSpots = [];
+let bubbleSpots = [], bunnySpots = [], burritoSpots = [], heartSpots = [];
 const DANCER_COLS = ["#f72585","#4cc9f0","#ffd166","#9b5de5","#00f5d4","#ff6b6b"];
 // --- world map (USA) ---
 const MAP_NODES = [
@@ -428,6 +428,16 @@ function loadLevel(n, keepHP, carry){
   bubbleSpots = (L.bubbles||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bunnySpots = (L.bunnies||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   burritoSpots = (L.burritos||[]).map(f => ({x:f[0],y:f[1],taken:false}));
+  // auto-place healing hearts along ground platforms of every level
+  if (L.hearts) heartSpots = L.hearts.map(f => ({x:f[0],y:f[1],taken:false}));
+  else {
+    heartSpots = []; let lastH = -9999;
+    for (const p of L.plats){
+      if (p[4] !== 0 || p[2] < 180) continue;
+      const cx = p[0]+p[2]/2;
+      if (cx - lastH > 650){ heartSpots.push({x:cx, y:p[1]-55, taken:false}); lastH = cx; }
+    }
+  }
   bubbles = L.bubbles||[]; waves = [];
   featherSpots = (L.feathers||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bombs = [];
@@ -696,6 +706,14 @@ function update(dt){
     if (aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:b.x-16,y:b.y-9,w:32,h:18})){ b.t = 0; hit(1); msg = "MONEY HURTS! Stay away from the cash! 💸"; msgT = 2; }
   }
   money = money.filter(b => b.t > 0 && b.y < H+40);
+  // hearts (+2 HP)
+  for (const f of heartSpots){
+    if (!f.taken && Math.abs(f.x-(P.x+P.w/2))<32 && Math.abs(f.y-(P.y+P.h/2))<34){
+      f.taken = true; P.hp = Math.min(10, P.hp+2);
+      beep(660,0.08,"sine",0.14); beep(990,0.12,"sine",0.12);
+      msg = "+2 HP! ❤"; msgT = 1.5;
+    }
+  }
   // breakfast burritos (+2 HP)
   for (const f of burritoSpots){
     if (!f.taken && Math.abs(f.x-(P.x+P.w/2))<34 && Math.abs(f.y-(P.y+P.h/2))<36){
@@ -937,6 +955,51 @@ function drawPilgrim(b,t){
   ctx.beginPath(); ctx.moveTo(px,b.y+70); ctx.lineTo(px,b.y+6); ctx.stroke();
   ctx.lineWidth=4;
   ctx.beginPath(); ctx.moveTo(px-10,b.y-8); ctx.lineTo(px-10,b.y+8); ctx.moveTo(px+10,b.y-8); ctx.lineTo(px+10,b.y+8); ctx.moveTo(px-12,b.y-8); ctx.lineTo(px+12,b.y-8); ctx.stroke();
+}
+function drawRichGuy(e){
+  const x = e.x+22, y = e.y+24;
+  const step = Math.sin(perfT*5 + e.x0)*4;
+  ctx.fillStyle = "#f5f0e6"; rr(x-16,y-16,32,34,6); ctx.fill(); // linen shirt
+  ctx.fillStyle = "#7ecfc0"; rr(x-12,y+14,24,10,4); ctx.fill(); // shorts
+  ctx.fillStyle = "#e8b98a"; ctx.beginPath(); ctx.arc(x, y-26, 11, 0, 7); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.fillRect(x-14, y-40, 28, 8); ctx.fillRect(x-9, y-46, 18, 7); // sun hat
+  ctx.fillStyle = "#222"; ctx.fillRect(x-7, y-28, 3, 3); ctx.fillRect(x+5, y-28, 3, 3);
+  ctx.fillStyle = "#ff8fa3"; // flip-flops
+  ctx.beginPath(); ctx.ellipse(x-8, y+46+step*0.3, 9, 4, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+8, y+46-step*0.3, 9, 4, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#c2185b"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x-11, y+44); ctx.lineTo(x-5, y+46); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+5, y+46); ctx.lineTo(x+11, y+44); ctx.stroke();
+  ctx.strokeStyle = "#e8b98a"; ctx.lineWidth = 5; // throwing arm
+  const armUp = (e.throwT ?? 2) < 0.5 ? -18 : 0;
+  ctx.beginPath(); ctx.moveTo(x+14, y-8); ctx.lineTo(x+26, y-16+armUp); ctx.stroke();
+}
+function drawMoney(x, y, spin){
+  ctx.save(); ctx.translate(x, y); ctx.scale(Math.abs(Math.cos(spin||0))*0.8+0.2, 1);
+  ctx.fillStyle = "#2e7d32"; rr(-16,-9,32,18,2); ctx.fill();
+  ctx.strokeStyle = "#1b5e20"; ctx.lineWidth = 2; ctx.strokeRect(-13,-6,26,12);
+  ctx.fillStyle = "#a5d6a7"; ctx.beginPath(); ctx.arc(0,0,5,0,7); ctx.fill();
+  ctx.fillStyle = "#1b5e20"; ctx.font = "bold 9px monospace"; ctx.fillText("$", -2, 3);
+  ctx.restore();
+}
+function drawBurrito(x,y){
+  const bob = Math.sin(Date.now()/300+x)*7;
+  ctx.fillStyle = "#d4a76a"; rr(x-18,y-10+bob,36,20,9); ctx.fill();
+  ctx.fillStyle = "#f0e0c0"; ctx.beginPath(); ctx.arc(x-18,y+bob,10,Math.PI*0.5,Math.PI*1.5); ctx.fill();
+  ctx.strokeStyle = "#b5885a"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x-8,y-10+bob); ctx.lineTo(x-8,y+10+bob); ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  for (let i=0;i<3;i++) ctx.fillRect(x-4+i*5, y-22+bob+Math.sin(perfT*4+i)*3, 2, 8);
+}
+function drawHeartPickup(x,y){
+  const bob = Math.sin(Date.now()/280+x)*6, beat = 1+0.15*Math.sin(Date.now()/150);
+  ctx.save(); ctx.translate(x,y+bob); ctx.scale(beat,beat);
+  ctx.fillStyle = "#ff4d6d";
+  ctx.beginPath();
+  ctx.moveTo(0,10); ctx.bezierCurveTo(-14,-2,-11,-14,0,-6); ctx.bezierCurveTo(11,-14,14,-2,0,10);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.arc(-4,-6,2.5,0,7); ctx.fill();
+  ctx.restore();
 }
 function drawDice(e){
   const s = 52, x = e.x+22, y = e.y+26;
@@ -1226,7 +1289,7 @@ function draw(){
 
   for (const e of enemies){
     if (e.dead) continue;
-    e.type===0?drawChef(e):e.type===1?drawPitboss(e):e.type===2?drawYeti(e):e.type===3?drawWolf(e):e.type===4?drawBear(e):e.type===5?drawLion(e):e.type===7?drawDancer(e):e.type===8?drawDice(e):drawPilgrimMob(e);
+    e.type===0?drawChef(e):e.type===1?drawPitboss(e):e.type===2?drawYeti(e):e.type===3?drawWolf(e):e.type===4?drawBear(e):e.type===5?drawLion(e):e.type===7?drawDancer(e):e.type===8?drawDice(e):e.type===9?drawRichGuy(e):drawPilgrimMob(e);
   }
   if (featherSpots) for (const f of featherSpots){
     if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
@@ -1238,6 +1301,10 @@ function draw(){
   }
   for (const b of money){
     drawMoney(b.x, b.y, b.spin||0);
+  }
+  for (const f of heartSpots){
+    if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
+    drawHeartPickup(f.x, f.y);
   }
   for (const f of burritoSpots){
     if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
