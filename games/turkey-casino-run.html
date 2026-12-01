@@ -322,7 +322,7 @@ function mapMove(d){
   mapSel = s; beep(600,0.05,"square",0.08);
 }
 function mapStart(){
-  if (mapSel <= unlocked){ beep(880,0.1,"square",0.12); loadLevel(mapSel,false); state = "play"; msg = LEVEL_MSG[mapSel]||""; msgT = 3; }
+  if (mapSel <= unlocked){ beep(880,0.1,"square",0.12); loadLevel(mapSel,false,true); state = "play"; msg = LEVEL_MSG[mapSel]||""; msgT = 3; }
   else { beep(150,0.2,"sawtooth",0.15); msg = "LOCKED! Beat earlier cities first"; msgT = 2; }
 }
 function openMap(newUnlock){
@@ -335,10 +335,11 @@ let bossDrops = [], bossDropT = 2;
 let winT0 = 0, confetti = [];
 let msg = "", msgT = 0;
 
-function loadLevel(n, keepHP){
+function loadLevel(n, keepHP, carry){
   const L = LEVELS[n];
   if (!L){ console.error("missing level", n); return; }
   lvl = n;
+  const savedP = carry ? {fuel:P.fuel,ammo:P.ammo,feathers:P.feathers,bubble:P.bubble,frog:P.frog} : null;
   plats = L.plats; LEVEL_END = L.end;
   coins = L.coins.map(c => ({x:c[0],y:c[1],taken:false}));
   lasers = L.lasers.map(l => ({x:l[0],y:l[1],taken:false}));
@@ -353,7 +354,9 @@ function loadLevel(n, keepHP){
   bossDrops = []; bossDropT = 2;
   bolts = []; particles = [];
   boss.active = false; boss.winT = 0; boss.kind = "";
-  Object.assign(P,{x:60,y:440,vx:0,vy:0,onGround:false,jumps:0,face:1,fuel:0,ammo:0,invuln:0,frog:false,tongueT:0,feathers:0,bubble:0});
+  Object.assign(P,{x:60,y:440,vx:0,vy:0,onGround:false,jumps:0,face:1,invuln:0,tongueT:0,
+    fuel:savedP?savedP.fuel:0, ammo:savedP?savedP.ammo:0, feathers:savedP?savedP.feathers:0,
+    bubble:savedP?savedP.bubble:0, frog:savedP?savedP.frog:false});
   enemies.forEach((e,i)=>{ e.y0 = e.y0 ?? e.y; e.col = DANCER_COLS[i%DANCER_COLS.length]; e.spin = 0; e.sleep = 0; });
   P.hp = keepHP ? P.hp : 10;
   camX = 0;
@@ -1198,7 +1201,7 @@ function endCutscene(){
     msg = "NEW CITY UNLOCKED: NEW ORLEANS DANCE PARTY! 🕺"; msgT = 4;
     return;
   }
-  loadLevel(cutNext, true);
+  loadLevel(cutNext, true, true);
   state = "play";
   msg = LEVEL_MSG[cutNext] || ""; msgT = 3;
 }
