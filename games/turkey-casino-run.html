@@ -99,27 +99,8 @@ function playTone(freq, dur, type, vol){
     o.start(); o.stop(actx.currentTime + dur);
   } catch(e){}
 }
-const MUSIC = {
-  1: { b:[98,98,131,117], l:[392,523,659,784], s:270 },     // jazzy casino swing
-  2: { b:[131,165,175,131], l:[523,659,784,880], s:230 },   // bright beach calypso
-  3: { b:[147,196,165,220], l:[587,740,880,988], s:250 },   // alpine yodel bounce
-  4: { b:[110,131,98,123], l:[330,392,440,523], s:300 },    // mysterious forest
-  5: { b:[147,147,196,220], l:[659,587,784,880], s:190 }    // frantic chase
-};
+// (old 5-note chiptune loop replaced by full procedural soundtracks: games/audio/track-N.mp3)
 let mStep = 0;
-setInterval(() => {
-  if (muted || state === "dead" || state === "cut") return;
-  const M = MUSIC[lvl] || MUSIC[1];
-  if (mStep % 4 === 0) playTone(M.b[(mStep/4) % 4], 0.24, "triangle", 0.05);
-  if (mStep % 8 === 2) playTone(M.l[(mStep/2|0) % 4], 0.12, "square", 0.025);
-  if (mStep % 8 === 6) playTone(M.l[(mStep/2+2|0) % 4], 0.1, "triangle", 0.03);
-  // beach ambience: waves + gulls
-  if (lvl===2){
-    if (mStep === 0) waveNoise();
-    if (mStep === 10) { playTone(1200,0.18,"sine",0.05); playTone(900,0.22,"sine",0.04); }
-  }
-  mStep = (mStep + 1) % 16;
-}, 270);
 function waveNoise(){
   if (muted) return;
   try {
@@ -331,7 +312,7 @@ let plats=[], coins=[], enemies=[], rockets=[], lasers=[], traps=[], bubbles=[],
 let bolts = [], fireCd = 0, particles = [];
 let lvl=1, LEVEL_END=6060;
 const bgImgs = [null, null]; let bgLoaded = [false,false];
-[["bg-casino.jpg",0],["bg-beach.jpg",1],["bg-mountain.jpg",2],["bg-forest.jpg",3],["bg-littlerock.jpg",4]].forEach(([src,i]) => {
+[["bg-casino.jpg",0],["bg-beach.jpg",1],["bg-mountain.jpg",2],["bg-forest.jpg",3],["bg-littlerock.jpg",4],["bg-neworleans.jpg",5],["bg-santabarbara.jpg",6]].forEach(([src,i]) => {
   const im = new Image();
   im.onload = () => { bgImgs[i] = im; bgLoaded[i] = true; };
   im.src = src;
@@ -369,7 +350,11 @@ function mapMove(d){
   mapSel = order[idx].lvl; beep(600,0.05,"square",0.08);
 }
 function mapStart(){
-  if (mapSel <= unlocked){ beep(880,0.1,"square",0.12); loadLevel(mapSel,false,true); state = "play"; msg = LEVEL_MSG[mapSel]||""; msgT = 3; showFact(mapSel); }
+  if (mapSel <= unlocked){
+    beep(880,0.1,"square",0.12);
+    if (mapSel === 6 && !window.__nolaSeen){ window.__nolaSeen = true; startCutscene("cutscene-neworleans.mp4", 6); return; } // AI video transition into New Orleans
+    loadLevel(mapSel,false,true); state = "play"; msg = LEVEL_MSG[mapSel]||""; msgT = 3; showFact(mapSel);
+  }
   else { beep(150,0.2,"sawtooth",0.15); msg = "LOCKED! Beat earlier cities first"; msgT = 2; }
 }
 function openMap(newUnlock){
@@ -392,15 +377,15 @@ const FACTS = {
 let factT = 0, factText = "";
 function showFact(n){ factText = FACTS[n] || ""; factT = 8; }
 // --- level music: procedural chiptunes in games/audio/ ---
-const MUSIC = Array.from({length:8},(_,i)=>{ const a = new Audio("audio/track-"+(i+1)+".mp3"); a.loop = true; a.preload = "auto"; return a; });
+const LEVEL_MUSIC = Array.from({length:8},(_,i)=>{ const a = new Audio("audio/track-"+(i+1)+".mp3"); a.loop = true; a.preload = "auto"; return a; });
 let musicCur = -1;
 function playTrack(i){
   if (musicCur === i) return;
   musicCur = i;
-  MUSIC.forEach((a,j)=>{ a.pause(); if (j!==i) a.currentTime = 0; });
-  if (i >= 0){ MUSIC[i].volume = muted ? 0 : .5; MUSIC[i].play().catch(()=>{}); }
+  LEVEL_MUSIC.forEach((a,j)=>{ a.pause(); if (j!==i) a.currentTime = 0; });
+  if (i >= 0){ LEVEL_MUSIC[i].volume = muted ? 0 : .5; LEVEL_MUSIC[i].play().catch(()=>{}); }
 }
-function applyMute(){ MUSIC.forEach(a=>a.volume = muted ? 0 : .5); }
+function applyMute(){ LEVEL_MUSIC.forEach(a=>a.volume = muted ? 0 : .5); }
 function drawFactBubble(){
   const lines = [];
   let cur = "";
