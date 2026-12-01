@@ -139,7 +139,7 @@ addEventListener("keydown", e => {
   keys[e.code] = true;
   if (["Space","ArrowUp","KeyW"].includes(e.code)) e.preventDefault();
   if (e.code === "KeyP") paused = !paused;
-  if (e.code === "KeyM") muted = !muted;
+  if (e.code === "KeyM"){ muted = !muted; applyMute(); }
   if (e.code === "KeyR" && (state === "dead" || state === "win")) reset();
   if (state === "cut2") finishCut2();
   if (factT > 0 && state === "play") factT = 0;
@@ -306,9 +306,28 @@ const LEVELS = {
    {x:4500,y:464,r:220,s:210,type:8},
   ],
   bunnies:[[600,320],[2400,380],[4100,320]],
+ },
+ 8: { name:"SANTA BARBARA", end:5500,
+  plats:[
+   [0,500,460,40,0],[600,500,360,40,0],[1080,430,140,24,0],[1340,500,340,40,0],
+   [1820,430,150,24,0],[2080,500,320,40,0],[2540,420,150,24,0],[2820,500,340,40,0],
+   [3300,430,150,24,0],[3560,500,360,40,0],[4040,420,150,24,0],[4320,500,360,40,0],
+   [4800,500,720,40,0],[5700,200,120,24,0],
+  ],
+  coins:[[700,340],[950,440],[1150,400],[1450,440],[1880,380],[2180,440],[2600,370],[2920,440],[3360,380],[3660,440],[4100,370],[4430,440],[4900,440],[5100,440],[5350,440],[5500,440],[5760,140]],
+  lasers:[[900,250],[2900,250],[4300,250]],
+  rockets:[[1900,280],[3800,280]],
+  traps:[],
+  enemies:[
+   {x:850,y:452,r:220,s:100,type:9},{x:1450,y:452,r:200,s:110,type:9},
+   {x:2150,y:452,r:240,s:100,type:9},{x:2900,y:452,r:210,s:120,type:9},
+   {x:3600,y:452,r:230,s:110,type:9},{x:4400,y:452,r:220,s:120,type:9},
+   {x:5050,y:452,r:200,s:110,type:9},
+  ],
+  burritos:[[1090,380],[1880,380],[2600,370],[3370,380],[4110,370],[5150,300]],
  }
 };
-let plats=[], coins=[], enemies=[], rockets=[], lasers=[], traps=[], bubbles=[], bunnies=[], waves=[];
+let plats=[], coins=[], enemies=[], rockets=[], lasers=[], traps=[], bubbles=[], bunnies=[], waves=[], money=[];
 let bolts = [], fireCd = 0, particles = [];
 let lvl=1, LEVEL_END=6060;
 const bgImgs = [null, null]; let bgLoaded = [false,false];
@@ -323,17 +342,19 @@ const P = {x:60,y:440,vx:0,vy:0,w:38,h:40,onGround:false,jumps:0,face:1,anim:0,l
 let camX = 0, state = "play", score = 0, deaths = 0, best = 0;
 const boss = {active:false, x:0, y:122, hp:8, maxhp:8, s:110, dir:1, flash:0, winT:0};
 let tongueT = 0, frogSpots = [], featherSpots = [], bombs = [];
-let bubbleSpots = [], bunnySpots = [];
+let bubbleSpots = [], bunnySpots = [], burritoSpots = [];
 const DANCER_COLS = ["#f72585","#4cc9f0","#ffd166","#9b5de5","#00f5d4","#ff6b6b"];
 // --- world map (USA) ---
 const MAP_NODES = [
-  {lvl:1, name:"MUCKLESHOOT CASINO", x:110, y:115}, // Auburn, WA — Pacific NW
-  {lvl:2, name:"MIAMI",     x:800, y:445},
-  {lvl:3, name:"DENVER",    x:430, y:280},
-  {lvl:4, name:"PORTLAND",  x:170, y:185},
-  {lvl:5, name:"LITTLE ROCK",x:590, y:365}, // central Arkansas
-  {lvl:6, name:"NEW ORLEANS",x:680, y:425},
-  {lvl:7, name:"DALLAS YAHTZEE CLUB",x:510, y:310},
+  // positions mapped from real lon/lat: x=80+(lon+125)*13.6, y=100+(49-lat)*15.4
+  {lvl:1, name:"MUCKLESHOOT CASINO", x:118, y:126}, // Auburn, WA
+  {lvl:2, name:"MIAMI",     x:729, y:437}, // -80.2, 25.8
+  {lvl:3, name:"DENVER",    x:322, y:243}, // -105, 39.7
+  {lvl:4, name:"PORTLAND",  x:111, y:154}, // -122.7, 45.5
+  {lvl:5, name:"LITTLE ROCK",x:544, y:300}, // -92.3, 34.7
+  {lvl:6, name:"NEW ORLEANS",x:594, y:372}, // -90.1, 30.0
+  {lvl:7, name:"DALLAS YAHTZEE CLUB",x:483, y:329}, // -96.8, 32.8
+  {lvl:8, name:"SANTA BARBARA",x:165, y:280}, // -119.7, 34.4
 ];
 let unlocked = 1, mapSel = 1, mapPulse = 0;
 function mapMove(d){
@@ -366,9 +387,20 @@ const FACTS = {
   5: "FUN FACT: Little Rock is named after a tiny rock! And Ben Franklin wanted the TURKEY as America's national bird! 🦃",
   6: "FUN FACT: Jazz was born in New Orleans! A turkey's gobble can be heard a mile away — nature's trumpet section. 🎺",
   7: "FUN FACT: Yahtzee was invented by a rich couple who played it on their YACHT! Turkeys have amazing eyesight — better than yours! 🎲",
+  8: "FUN FACT: Santa Barbara is called 'the American Riviera'! The houses cost MILLIONS — that's why everyone's casually throwing money around. 💸",
 };
 let factT = 0, factText = "";
 function showFact(n){ factText = FACTS[n] || ""; factT = 8; }
+// --- level music: procedural chiptunes in games/audio/ ---
+const MUSIC = Array.from({length:8},(_,i)=>{ const a = new Audio("audio/track-"+(i+1)+".mp3"); a.loop = true; a.preload = "auto"; return a; });
+let musicCur = -1;
+function playTrack(i){
+  if (musicCur === i) return;
+  musicCur = i;
+  MUSIC.forEach((a,j)=>{ a.pause(); if (j!==i) a.currentTime = 0; });
+  if (i >= 0){ MUSIC[i].volume = muted ? 0 : .5; MUSIC[i].play().catch(()=>{}); }
+}
+function applyMute(){ MUSIC.forEach(a=>a.volume = muted ? 0 : .5); }
 function drawFactBubble(){
   const lines = [];
   let cur = "";
@@ -410,6 +442,7 @@ function loadLevel(n, keepHP, carry){
   frogSpots = (L.frog||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bubbleSpots = (L.bubbles||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bunnySpots = (L.bunnies||[]).map(f => ({x:f[0],y:f[1],taken:false}));
+  burritoSpots = (L.burritos||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bubbles = L.bubbles||[]; waves = [];
   featherSpots = (L.feathers||[]).map(f => ({x:f[0],y:f[1],taken:false}));
   bombs = [];
@@ -419,6 +452,7 @@ function loadLevel(n, keepHP, carry){
   Object.assign(P,{x:60,y:440,vx:0,vy:0,onGround:false,jumps:0,face:1,invuln:0,tongueT:0,
     fuel:savedP?savedP.fuel:0, ammo:savedP?savedP.ammo:0, feathers:savedP?savedP.feathers:0,
     bubble:savedP?savedP.bubble:0, frog:savedP?savedP.frog:false, bunny:savedP?savedP.bunny:false});
+  money = [];
   enemies.forEach((e,i)=>{ e.y0 = e.y0 ?? e.y; e.col = DANCER_COLS[i%DANCER_COLS.length]; e.spin = 0; e.sleep = 0; });
   P.hp = keepHP ? P.hp : 10;
   camX = 0;
@@ -671,6 +705,20 @@ function update(dt){
       msg = "BUNNY SUIT! Triple jump — every jump is a SONIC BOOM 🐰💥"; msgT = 4;
     }
   }
+  // money bills in flight (rich people throwing cash)
+  for (const b of money){
+    b.vy += 700*dt; b.x += b.vx*dt; b.y += b.vy*dt; b.t -= dt; b.spin = (b.spin||0)+dt*9;
+    if (aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:b.x-16,y:b.y-9,w:32,h:18})){ b.t = 0; hit(1); msg = "MONEY HURTS! Stay away from the cash! 💸"; msgT = 2; }
+  }
+  money = money.filter(b => b.t > 0 && b.y < H+40);
+  // breakfast burritos (+2 HP)
+  for (const f of burritoSpots){
+    if (!f.taken && Math.abs(f.x-(P.x+P.w/2))<34 && Math.abs(f.y-(P.y+P.h/2))<36){
+      f.taken = true; P.hp = Math.min(10, P.hp+2);
+      beep(500,0.1,"triangle",0.15); beep(750,0.12,"triangle",0.15); beep(1000,0.16,"triangle",0.12);
+      msg = "+2 HP! BREAKFAST BURRITO! 🌯"; msgT = 2.5;
+    }
+  }
   // shockwaves damage enemies they pass through
   for (const w of waves){
     w.r += 620*dt; w.t -= dt;
@@ -689,6 +737,21 @@ function update(dt){
   // enemies
   for (const e of enemies){
     if (e.dead) continue;
+    if (e.type === 9){ // rich flip-flop guy: lazy stroll + money-throwing
+      e.x += e.dir*e.s*dt;
+      if (e.x > e.x0+e.r) e.dir = -1;
+      if (e.x < e.x0-e.r) e.dir = 1;
+      e.throwT = (e.throwT ?? 1+Math.random()*2) - dt;
+      if (e.throwT <= 0){
+        e.throwT = 1.6 + Math.random()*1.6;
+        // hurl a stack of cash in an arc toward the turkey
+        const dx = (P.x+P.w/2) - (e.x+22), dy = (P.y) - (e.y+10);
+        money.push({x:e.x+22, y:e.y+2, vx:dx*1.5, vy:Math.min(-320, dy*2-220), t:3});
+        beep(1200,0.05,"square",0.06); beep(900,0.06,"square",0.05);
+      }
+      if (aabb({x:P.x,y:P.y,w:P.w,h:P.h},{x:e.x,y:e.y,w:44,h:48})) hit(1);
+      continue;
+    }
     if (e.type === 8){ // rolling Yahtzee dice: big, fast, unstoppable-looking
       e.x += e.dir*e.s*dt;
       e.roll = (e.roll||0) + e.dir*e.s*dt*0.4;
@@ -779,6 +842,7 @@ function update(dt){
     if (lvl === 3){ startCutscene("cutscene-forest.mp4", 4); return; }
     if (lvl === 4){ startCutscene("cutscene-littlerock.mp4", 5); return; }
     if (lvl === 6){ unlocked = Math.max(unlocked, 7); startCut2(); return; }
+    if (lvl === 7){ score += 800; best = Math.max(best, score+800); openMap(8); msg = "NEW CITY UNLOCKED: SANTA BARBARA! 🌴"; msgT = 4; return; }
     state = "win"; best = Math.max(best, score + 500);
     beep(660,0.12,"sine"); beep(880,0.12,"sine"); beep(1100,0.2,"sine");
     msg = "GOBBLES ESCAPED! Coin bonus +500";
@@ -1021,15 +1085,27 @@ function drawMap(){
     ctx.fillStyle = "rgba(255,255,255,"+(0.3+0.4*Math.abs(Math.sin(perfT+i)))+")";
     ctx.fillRect(sx,sy,2,2);
   }
-  // stylized USA outline (lower 48)
+  // stylized USA outline (lower 48) — mapped from real coastline lat/lon
   ctx.fillStyle = "#2e7d4f"; ctx.strokeStyle = "#a5d6a7"; ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(90,120); ctx.lineTo(320,90); ctx.lineTo(560,110); ctx.lineTo(700,140);
-  ctx.lineTo(760,210); ctx.lineTo(820,230); ctx.lineTo(850,320); ctx.lineTo(800,380);
-  ctx.lineTo(830,430); ctx.lineTo(760,470); ctx.lineTo(640,430); ctx.lineTo(520,450);
-  ctx.lineTo(420,430); ctx.lineTo(330,400); ctx.lineTo(240,380); ctx.lineTo(150,330);
-  ctx.lineTo(80,240); ctx.closePath();
+  const PT = (lon,lat) => [80+(lon+125)*13.6, 100+(49-lat)*15.4];
+  const coast = [
+    [-124.7,48.4],[-123,46.2],[-124.4,43],[-124.1,40.4],[-120.6,34.5],[-117.1,32.5],
+    [-114.7,32.7],[-111,31.3],[-108.2,31.3],[-106.5,31.8],[-103,29],[-101.5,29.8],
+    [-99,27.5],[-97.1,25.9],[-97.5,27.8],[-95,29.7],[-93.8,29.7],[-91,29.2],
+    [-89,29],[-88,30.2],[-85.5,29.7],[-84,30.1],[-82.7,27.8],[-81.8,26],
+    [-80,25.2],[-80.5,28],[-81,30.3],[-79,33.8],[-75.5,35.2],[-76,37],
+    [-74,40.5],[-70,41.7],[-67,44.8],[-70,45.2],[-74.7,45],[-79,43.5],
+    [-83,42],[-86,41.7],[-87.5,45],[-90,46.6],[-95,49],[-124.7,48.4]
+  ];
+  coast.forEach(([lo,la],i)=>{ const [x,y]=PT(lo,la); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+  ctx.closePath();
   ctx.fill(); ctx.stroke();
+  // Great Lakes hint
+  ctx.fillStyle = "#5aa7e0";
+  ctx.beginPath(); ctx.ellipse(660,168,34,14,-0.5,0,7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(710,190,20,10,-0.3,0,7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(615,150,14,18,0.4,0,7); ctx.fill();
   ctx.fillStyle = "#ffd166"; ctx.font = "bold 26px monospace"; ctx.fillText("GOBBLE'S ROAD TRIP — U.S.A.", W/2-215, 48);
   ctx.fillStyle = "#fff"; ctx.font = "14px monospace";
   ctx.fillText("← → pick a city · ENTER / A / tap to play · beaten cities are replayable", W/2-260, 72);
@@ -1053,7 +1129,7 @@ function drawMap(){
     ctx.restore();
   }
   ctx.fillStyle = "#00f5d4"; ctx.font = "bold 15px monospace";
-  ctx.fillText(unlocked >= 7 ? "THE FULL ROAD TRIP IS OPEN! 🦃" : "Keep winning to unlock more cities!", W/2-230, H-30);
+  ctx.fillText(unlocked >= 8 ? "THE WHOLE ROAD TRIP IS OPEN! 🦃" : "Keep winning to unlock more cities!", W/2-230, H-30);
 }
 function draw(){
   if (state === "map"){ drawMap(); return; }
@@ -1174,6 +1250,13 @@ function draw(){
   if (frogSpots) for (const f of frogSpots){
     if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
     drawFrogPickup(f.x, f.y);
+  }
+  for (const b of money){
+    drawMoney(b.x, b.y, b.spin||0);
+  }
+  for (const f of burritoSpots){
+    if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
+    drawBurrito(f.x, f.y);
   }
   if (bubbleSpots) for (const f of bubbleSpots){
     if (f.taken || f.x < camX-60 || f.x > camX+W+60) continue;
@@ -1299,7 +1382,7 @@ function draw(){
 
 // --- cutscene between levels ---
 let cutPlaying = false, cutNext = 2;
-const LEVEL_MSG = {2:"WELCOME TO THE BEACH! Watch for booby traps 💣", 3:"THE MOUNTAINS! Grab the 🐸 to become TURKEY-FROG 🐸", 4:"DEEP FOREST! Wolves, bears and mountain lions lurk here 🐺", 5:"LITTLE ROCK, ARKANSAS! The pilgrims want Thanksgiving dinner... and YOU are the turkey 🍗", 6:"NEW ORLEANS DANCE PARTY! Ferocious dancers everywhere — grab a LULLABY BUBBLE 💤 to put them to sleep and slip past!"};
+const LEVEL_MSG = {2:"WELCOME TO THE BEACH! Watch for booby traps 💣", 3:"THE MOUNTAINS! Grab the 🐸 to become TURKEY-FROG 🐸", 4:"DEEP FOREST! Wolves, bears and mountain lions lurk here 🐺", 5:"LITTLE ROCK, ARKANSAS! The pilgrims want Thanksgiving dinner... and YOU are the turkey 🍗", 6:"NEW ORLEANS DANCE PARTY! Ferocious dancers everywhere — grab a LULLABY BUBBLE 💤 to put them to sleep and slip past!", 8:"SANTA BARBARA! Rich flip-flop folks hurl MONEY 💸 (it hurts!). Jump for BREAKFAST BURRITOS 🌯 to heal +2 HP!"};
 function startCutscene(src, next){
   state = "cut"; thrustOff();
   cutNext = next;
@@ -1424,6 +1507,7 @@ function loop(){
   const dt = Math.min(0.033,(now-last)/1000); last = now;
   perfT += dt;
   gpMeta();
+  playTrack(state === "map" ? 2 : (state === "play" ? lvl-1 : -1)); // map=track3 fanfare; play=level track; cut/dead/win: keep current
   if (state === "cut2"){ cut2T += dt; if (cut2T > 8.2) finishCut2(); }
   if (factT > 0 && state === "play") factT -= dt;
   if (state === "map"){ // touch-button + held-key polling with edge detect
