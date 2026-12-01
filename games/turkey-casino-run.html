@@ -121,7 +121,8 @@ addEventListener("keydown", e => {
   if (["Space","ArrowUp","KeyW"].includes(e.code)) e.preventDefault();
   if (e.code === "KeyP") paused = !paused;
   if (e.code === "KeyM"){ muted = !muted; applyMute(); }
-  if (e.code === "KeyR" && (state === "dead" || state === "win")) reset();
+  if (e.code === "KeyR" && state === "dead") retryLevel();
+  if (e.code === "KeyR" && state === "win") reset();
   if (state === "cut2") finishCut2();
   if (factT > 0 && state === "play") factT = 0;
   if (state === "play" && e.code === "KeyO") { openMap(); msg=""; msgT=0; } // O = open world map
@@ -149,7 +150,8 @@ bindBtn("bS", "KeyX"); // shoot: lasers / feather bombs / frog tongue
 document.getElementById("bP").addEventListener("pointerdown", e => { e.preventDefault(); paused = !paused; });
 // tap anywhere to restart after death/win
 addEventListener("pointerdown", e => {
-  if ((state === "dead" || state === "win") && !e.target.closest(".btn")) reset();
+  if (state === "dead" && !e.target.closest(".btn")) retryLevel();
+  if (state === "win" && !e.target.closest(".btn")) reset();
   if (state === "map" && e.target.id === "game") mapStart();
   if (state === "cut2") finishCut2();
 });
@@ -471,8 +473,15 @@ function reset(){
   thrustOff();
   winT0 = 0; confetti = [];
   P.hp = 10;
-  loadLevel(1, false);
-  score = 0; openMap(); // dead/win returns to the road-trip map to pick a city
+  score = 0; openMap(); // after a WIN: back to the map to pick the next city
+}
+function retryLevel(){ // after death: restart the level you died on
+  thrustOff();
+  winT0 = 0; confetti = [];
+  P.hp = 10;
+  loadLevel(lvl, false, true);
+  state = "play";
+  msg = "TRY AGAIN! You got this, Gobble! 🦃"; msgT = 2;
 }
 
 function aabb(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
@@ -1537,7 +1546,8 @@ function gpMeta(){
       if (!gp) continue;
       const pressed = gp.buttons.some ? gp.buttons.some(b => b.pressed) : false;
       if (state==="cut" && pressed && !P.gpAny) endCutscene();
-      if ((state==="dead"||state==="win") && pressed && !P.gpAny) reset();
+      if (state==="dead" && pressed && !P.gpAny) retryLevel();
+      if (state==="win" && pressed && !P.gpAny) reset();
       if (state==="map"){
         const dLeft = (gp.buttons[14] && gp.buttons[14].pressed) || gp.axes[0] < -0.5;
         const dRight = (gp.buttons[15] && gp.buttons[15].pressed) || gp.axes[0] > 0.5;
