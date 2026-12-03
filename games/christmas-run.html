@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Vinter Games: Save Santa's Presents</title>
+<style>
+  html,body{margin:0;padding:0;background:#071a2e;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:'Courier New',monospace;color:#ffe9a8;overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;}
+  #wrap{position:relative;}
+  canvas{border:4px solid #c0392b;border-radius:8px;image-rendering:pixelated;max-width:96vw;max-height:calc(100vh - 90px);width:auto;height:auto;aspect-ratio:16/9;background:#000;display:block;}
+  #hud{position:absolute;top:8px;left:12px;font-size:16px;text-shadow:2px 2px 0 #000;}
+  #hint{margin-top:8px;font-size:13px;color:#a8d8ff;text-align:center;padding:0 8px;}
+  #pad{display:none;position:fixed;left:0;right:0;bottom:0;height:26vh;min-height:110px;max-height:170px;padding:0 3vw calc(8px + env(safe-area-inset-bottom)) 3vw;justify-content:space-between;align-items:flex-end;pointer-events:none;}
+  #pad .grp{display:flex;gap:3vw;pointer-events:auto;}
+  .btn{width:16vw;max-width:88px;height:16vw;max-height:88px;border-radius:50%;background:rgba(192,57,43,.55);border:2px solid rgba(255,233,168,.8);color:#ffe9a8;font-size:min(9vw,44px);display:flex;align-items:center;justify-content:center;touch-action:none;-webkit-tap-highlight-color:transparent;}
+  .btn:active{background:rgba(255,233,168,.55);}
+  #rotate{display:none;position:fixed;inset:0;background:rgba(7,26,46,.94);z-index:10;color:#ffe9a8;font-size:18px;text-align:center;padding-top:40vh;letter-spacing:1px;}
+  @media (orientation:portrait) and (pointer:coarse){ #rotate{display:block;} }
+  @media (pointer:coarse){ #pad{display:flex;} #keysHint{display:none;} #touchHint{display:inline;} }
+  #touchHint{display:none;}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="hud"></div>
+</div>
+<div id="hint"><span id="keysHint">Arrows / A-D move &nbsp;•&nbsp; Space / W / Up = jump (double-jump!) &nbsp;•&nbsp; X = throw candy cane &nbsp;•&nbsp; P = pause &nbsp;•&nbsp; M = mute</span><span id="touchHint">Use the buttons to move, jump (double-jump!) &amp; throw candy canes • tap screen to retry</span></div>
+<div id="rotate">🔄 Rotate to landscape to save Christmas 🎄</div>
+<div id="pad">
+  <div class="grp">
+    <div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
+  </div>
+  <div class="grp">
+    <div class="btn" id="bP">⏸</div><div class="btn" id="bS">🍬</div><div class="btn" id="bJ">⤒</div>
+  </div>
+</div>
+<script>
+"use strict";
+// ============ VINTER GAMES: SAVE SANTA'S PRESENTS ============
+// Grumbles the Pink Grump swiped Santa's presents! Pick one of three heroes
+// (from real family drawings) and chase him: North Pole -> Gig Harbor, WA ->
+// Santa's Workshop. Throw candy canes, grab hot cocoa, strap on a jetpack.
+const cvs = document.getElementById("game"), ctx = cvs.getContext("2d");
+const W = cvs.width, H = cvs.height;
+const GRAV = 1900, MOVE = 340, JUMP = 720, DJUMP = 640;
+let muted = false, paused = false;
+
+// --- audio ---
+let actx = null, musicTimer = null, musicStep = 0;
+function ensureAudio(){
+  try { actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+        if (actx.state === "suspended") actx.resume(); } catch(e){}
+}
+function beep(freq, dur=0.08, type="square", vol=0.15){
+  if (muted) return; ensureAudio();
+  try {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + dur);
+  } catch(e){}
+}
+function noiseBurst(dur=0.2, vol=0.2){
+  if (muted) return; ensureAudio();
+  try {
+    const n = actx.sampleRate * dur, buf = actx.createBuffer(1, n, actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i=0;i<n;i++) d[i] = (Math.random()*2-1) * (1 - i/n);
+    const src = actx.createBufferSource(), g = actx.createGain();
+    g.gain.value = vol; src.buffer = buf;
+    src.connect(g); g.connect(actx.destination); src.start();
+  } catch(e){}
+}
+// --- per-level holiday music (WebAudio, no assets) ---
+// L1: Jingle Bells (bouncy) | L2: cozy harbor waltz | L3: Deck-the-Halls hustle
+const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+const MUSIC = {
+  1: { step: 270, wave: "triangle", vol: .07, notes: [
+    [76,.25],[76,.25],[76,.5],[76,.25],[76,.25],[76,.5],[76,.25],[79,.25],[72,.5],[72,.25],[74,.25],[76,.5],
+    [77,.25],[77,.25],[77,.25],[77,.25],[76,.5],[76,.25],[76,.25],[74,.25],[74,.25],[72,.5],[79,.5] ] },
+  2: { step: 400, wave: "sine", vol: .08, notes: [
+    [55,.5],[60,.5],[64,.5],[67,1],[69,.5],[67,.5],[64,.5],[60,1],
+    [62,.5],[65,.5],[69,.5],[71,1],[67,.5],[64,.5],[60,.5],[55,1] ] },
+  3: { step: 235, wave: "square", vol: .055, notes: [
+    [79,.5],[76,.25],[76,.25],[79,.5],[76,.25],[76,.25],[79,.25],[74,.25],[72,.5],[69,.5],
+    [72,.5],[74,.25],[76,.25],[72,.5],[76,.5],[79,.5],[76,.25],[76,.25],[74,.5],[72,.5] ] },
+};
+const DISCO_BASS = [ [45,.5],[45,.25],[52,.25],[57,.5],[56,.25],[55,.5],[50,.25],[52,.5] ]; // funky bassline
+function playNote(f, d, wave, vol){
+  try {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = wave; o.frequency.value = f;
+    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + d*0.9);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + d*0.9);
+  } catch(e){}
+}
+function startMusic(){
+  stopMusic(); if (muted) return; ensureAudio();
+  const M = MUSIC[level] || MUSIC[1];
+  let i = 0;
+  musicTimer = setInterval(()=>{
+    if (paused) return;
+    const [m, d] = M.notes[i % M.notes.length]; i++;
+    playNote(mf(m), d, M.wave, M.vol);
+    if (i % 4 === 2) beep(1319, .07, "sine", .04); // sleigh bell shimmer
+  }, M.step);
+}
+function startDiscoMusic(){
+  stopMusic(); if (muted) return; ensureAudio();
+  let i = 0;
+  musicTimer = setInterval(()=>{
+    if (paused) return;
+    const [m, d] = DISCO_BASS[i % DISCO_BASS.length]; i++;
+    playNote(mf(m), d*.9, "sawtooth", .09);
+    if (i % 2 === 0) noiseBurst(.03, .06);          // hi-hat
+    if (i % 4 === 0) beep(160, .09, "square", .1);  // kick-ish
+    playNote(mf(m + 24), d*.4, "square", .035);     // funky octave stab
+  }, 145);
+}
+function stopMusic(){ if (musicTimer){ clearInterval(musicTimer); musicTimer = null; } }
+
+// --- input ---
+const keys = {};
+addEventListener("keydown", e=>{
+  if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.toLowerCase() === "m") toggleMute();
+  if (e.key.toLowerCase() === "p" && state === "play") paused = !paused;
+  if (state === "select") selectKey(e);
+  if ((state === "dead" || state === "gameover") && (e.key === " " || e.key === "Enter")) retryLevel();
+  if (state === "victory" && (e.key === " " || e.key === "Enter")) location.reload();
+});
+addEventListener("keyup", e=>{ keys[e.key.toLowerCase()] = false; });
+function bindBtn(id, code){
+  const el = document.getElementById(id);
+  const on = e=>{ e.preventDefault(); keys[code] = true; ensureAudio(); };
+  const off = e=>{ e.preventDefault(); keys[code] = false; };
+  el.addEventListener("touchstart", on, {passive:false});
+  el.addEventListener("touchend", off, {passive:false});
+  el.addEventListener("touchcancel", off, {passive:false});
+  el.addEventListener("mousedown", on); el.addEventListener("mouseup", off);
+  el.addEventListener("mouseleave", off);
+}
+bindBtn("bL","arrowleft"); bindBtn("bR","arrowright");
+bindBtn("bJ"," "); bindBtn("bS","x");
+document.getElementById("bP").addEventListener("touchstart", e=>{ e.preventDefault(); if (state==="play") paused = !paused; }, {passive:false});
+document.getElementById("bP").addEventListener("mousedown", ()=>{ if (state==="play") paused = !paused; });
+function toggleMute(){ muted = !muted; if (muted) stopMusic(); else if (state === "play") startMusic(); }
+function left(){ return keys["arrowleft"] || keys["a"]; }
+function right(){ return keys["arrowright"] || keys["d"]; }
+function jumpHeld(){ return keys[" "] || keys["w"] || keys["arrowup"]; }
+
+// --- heroes (drawn after the family's actual drawings) ---
+// 0 Floppy: cream bunny w/ blue outline, tall ears, yellow duck feet, ornament-string tail
+// 1 Grump Jr: pink round grump, green eyes, tan jagged frown, blue teardrop (yes, the boss's kid)
+// 2 Patch: pumpkin-head scarecrow, red dress, quilted sleeves, green stem
+const HEROES = [
+  { name:"FLOPPY",  blurb:"Bouncy ears, duck feet, jingle tail", feet:"#f5e642", accent:"#7fb6d9" },
+  { name:"GRUMP JR",blurb:"Pink, frowny, surprisingly fast",   feet:"#e8a0b4", accent:"#e8a0b4" },
+  { name:"PATCH",   blurb:"Pumpkin head. Great thrower.",      feet:"#c0392b", accent:"#e07b39" },
+];
+let heroIdx = 0;
+// the actual family drawings, shown on the character-select cards
+const heroImgs = [1,2,3].map(n=>{
+  const img = new Image(); img.src = "/games/xmas-hero-" + n + ".jpg"; return img;
+});
+
+// --- game state ---
+let state = "select"; // select | play | dead | gameover | victory
+let selT = 0, deadT = 0, winT = 0;
+let score = 0, hp = 5, maxHP = 5, canes = 3;
+let level = 1, hero = { x:100, y:400, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0 };
+let jetpackT = 0, invT = 0, camX = 0, t0 = Date.now();
+let discoT = 0, discos = [];
+let plats=[], coins=[], enemies=[], hearts=[], jetpacks=[], canePicks=[], hazards=[], projectiles=[], boss=null, bossProj=[];
+let door = {x:0,y:0}, doorOpen = false, worldEnd = 6000;
+let banner = "", bannerT = 0;
+let snow = Array.from({length:80},()=>({x:Math.random()*W, y:Math.random()*H, s:1+Math.random()*2, v:.4+Math.random()*1.2}));
+let rain = Array.from({length:90},()=>({x:Math.random()*W, y:Math.random()*H, v:9+Math.random()*5}));
+let embers = Array.from({length:40},()=>({x:Math.random()*W, y:Math.random()*H, v:.3+Math.random()*.8}));
+
+// --- levels ---
+// plats [x,y,w,h,type]: 0 ground, 1 bouncy(ice/spring), 2 block, 3 hazard(icicle/spike)
+const LEVELS = {
+ 1: { name:"NORTH POLE", sub:"Follow the boot prints in the snow!", end:5400,
+  plats:[
+   [0,500,520,40,0],[600,500,360,40,0],[1040,430,180,30,0],[1300,500,420,40,0],
+   [560,380,140,24,1],[840,330,130,24,1],[1180,300,140,24,0],
+   [1800,500,500,40,0],[2400,500,340,40,0],[2820,440,160,30,0],[3060,500,380,40,0],
+   [2050,370,150,24,1],[2350,320,150,24,1],[2650,360,130,24,0],
+   [3440,500,300,40,0],[3800,430,160,30,0],[4020,500,320,40,0],
+   [4400,500,400,40,0],[4700,420,140,24,1],[4860,340,140,24,1],[5020,260,160,24,1],
+   [5240,260,420,40,0],
+  ],
+  coins:[[600,340],[900,270],[1230,240],[1500,440],[1720,440],[2120,310],[2420,260],[2720,300],[3120,440],[3300,440],[3560,420],[3860,370],[4100,440],[4760,360],[4920,280],[5080,200],[5400,200],[5600,200]],
+  hazards:[[3460,462],[3700,462],[1420,462]],
+  enemies:[{x:1250,y:500,r:260,s:110,type:0},{x:1900,y:500,r:300,s:130,type:0},{x:2900,y:440,r:120,s:100,type:1},{x:3550,y:500,r:220,s:140,type:1},{x:4100,y:500,r:240,s:120,type:0},{x:5300,y:260,r:280,s:150,type:1}],
+  canePicks:[[700,300],[2200,250],[3900,300],[4600,200]],
+  hearts:[[1600,380],[3300,350],[4800,300]],
+  jetpacks:[[2650,280]],
+ },
+ 2: { name:"GIG HARBOR, WASHINGTON", sub:"Watch out — those docks are SLIPPERY!", end:5450,
+  plats:[
+   [0,500,420,40,0],[560,500,380,40,0],[1080,500,300,40,0],
+   [640,380,140,24,1],[900,320,140,24,1],[1240,300,140,24,0],
+   [1520,500,300,40,0],[1960,500,340,40,0],
+   [2040,370,130,24,1],[2340,320,130,24,0],
+   [2440,500,340,40,0],[2920,500,300,40,0],
+   [3040,440,140,24,1],[3300,500,360,40,0],
+   [3800,500,420,40,0],[4360,430,140,24,1],[4580,360,140,24,1],[4800,300,140,24,1],
+   [5020,260,560,40,0],
+  ],
+  coins:[[700,330],[950,260],[1280,240],[1600,440],[1850,440],[2100,310],[2400,260],[2550,440],[3000,440],[3100,380],[3400,440],[3900,440],[4100,440],[4420,370],[4680,280],[4850,200],[5250,200],[5450,200]],
+  hazards:[[200,462],[1200,462],[2700,462],[3900,462]],
+  enemies:[{x:800,y:500,r:200,s:120,type:0},{x:1650,y:500,r:240,s:140,type:2},{x:2600,y:500,r:220,s:120,type:0},{x:3400,y:500,r:260,s:150,type:2},{x:3950,y:500,r:240,s:130,type:0},{x:5200,y:260,r:300,s:160,type:2}],
+  canePicks:[[1000,300],[2500,250],[4200,280]],
+  hearts:[[1800,380],[3600,350]],
+  jetpacks:[[3080,320],[4700,180]],
+ },
+ 3: { name:"SANTA'S WORKSHOP", sub:"Get the presents back from GRUMBLES!", end:5500,
+  plats:[
+   [0,500,460,40,0],[600,500,360,40,0],[1080,470,140,24,1],[1340,500,340,40,0],
+   [1820,460,150,24,0],[2080,500,320,40,0],[2540,470,150,24,1],[2820,500,320,40,0],
+   [3300,460,150,24,0],[3560,500,360,40,0],[4060,470,150,24,1],[4340,500,360,40,0],
+   [4800,500,940,40,0],
+  ],
+  coins:[[700,340],[950,440],[1180,410],[1480,440],[1900,380],[2200,440],[2640,410],[2960,440],[3380,400],[3700,440],[4120,410],[4450,440],[4900,440],[5100,440]],
+  hazards:[[1450,462],[2250,462],[4400,462]],
+  enemies:[{x:900,y:500,r:200,s:150,type:3,hp:2},{x:1500,y:500,r:220,s:120,type:3,hp:2},{x:2200,y:500,r:200,s:140,type:4,hp:1},{x:2900,y:500,r:220,s:150,type:4,hp:1},{x:3600,y:500,r:220,s:130,type:3,hp:2},{x:4200,y:500,r:240,s:140,type:4,hp:1}],
+  canePicks:[[800,300],[2100,280],[3400,300],[4400,300],[4700,300]],
+  hearts:[[1300,380],[3100,350],[4500,350]],
+  jetpacks:[[3600,300]],
+  boss:{ x:5250, y:352, hp:8 },
+ },
+};
+
+function loadLevel(n, keepHP){
+  const L = LEVELS[n];
+  level = n;
+  plats = L.plats.map(p=>({x:p[0],y:p[1],w:p[2],h:p[3],t:p[4]}));
+  coins = L.coins.map(c=>({x:c[0],y:c[1],got:false,ph:Math.random()*6}));
+  hazards = (L.hazards||[]).map(h=>({x:h[0],y:h[1],w:40,h:38}));
+  enemies = L.enemies.map(e=>({...e, x0:e.x, dir:1, t:Math.random()*6, hp:e.hp||1}));
+  hearts = (L.hearts||[]).map(c=>({x:c[0],y:c[1],got:false}));
+  discos = (L.discos||[[Math.round(L.end*0.45),300]]).map(c=>({x:c[0],y:c[1],got:false}));
+  discoT = 0;
+  jetpacks = (L.jetpacks||[]).map(c=>({x:c[0],y:c[1],got:false}));
+  canePicks = (L.canePicks||[]).map(c=>({x:c[0],y:c[1],got:false}));
+  projectiles = []; bossProj = [];
+  door = { x: L.end, y: 260, w:90, h:240, open:false };
+  let dp = null;
+  for (const p of plats) if (p.t !== 3 && door.x + door.w/2 >= p.x && door.x + door.w/2 <= p.x + p.w) dp = p;
+  if (dp) door.y = dp.y - door.h;
+  worldEnd = door.x + door.w + 120;
+  if (L.boss) boss = { x:L.boss.x, y:L.boss.y, w:120, h:148, vx:-120, hp:L.boss.hp, t:0, jump:0, hurtT:0, dead:false };
+  else boss = null;
+  if (!keepHP) hp = maxHP;
+  canes = Math.max(canes, 3);
+  hero.x = 80; hero.y = 380; hero.vx = 0; hero.vy = 0; hero.face = 1; hero.jumps = 0;
+  camX = 0; jetpackT = 0; invT = 0;
+  banner = "LEVEL " + n + " — " + L.name; bannerT = 3;
+  doorOpen = false;
+  startMusic();
+}
+function aabb(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+function hit(dmg){
+  if (invT > 0) return;
+  hp -= dmg; invT = 1.2; noiseBurst(.15,.18);
+  beep(180,.25,"sawtooth",.15);
+  if (hp <= 0){ hp = 0; state = "dead"; deadT = 0; stopMusic(); }
+}
+function die(){
+  state = "dead"; deadT = 0; stopMusic(); noiseBurst(.3,.25);
+}
+
+// --- character select ---
+const cards = HEROES.map((h,i)=>({x:120+i*260, y:140, w:200, h:280}));
+cvs.addEventListener("pointerdown", e=>{
+  ensureAudio();
+  const r = cvs.getBoundingClientRect();
+  const mx = (e.clientX - r.left) * (W / r.width), my = (e.clientY - r.top) * (H / r.height);
+  if (state === "select"){
+    for (let i=0;i<cards.length;i++){
+      const c = cards[i];
+      if (mx>=c.x && mx<=c.x+c.w && my>=c.y && my<=c.y+c.h){ heroIdx = i; beep(660+i*120,.12,"square",.12); }
+    }
+    if (my > 440){ state = "play"; loadLevel(1); beep(880,.2,"triangle",.15); }
+  } else if (state === "dead" || state === "gameover"){
+    retryLevel();
+  } else if (state === "victory"){
+    location.reload();
+  }
+});
+function selectKey(e){
+  if (e.key === "ArrowLeft" || e.key === "a"){ heroIdx = (heroIdx+2)%3; beep(500,.08,"square",.1); }
+  if (e.key === "ArrowRight" || e.key === "d"){ heroIdx = (heroIdx+1)%3; beep(600,.08,"square",.1); }
+  if (e.key === " " || e.key === "Enter"){ state = "play"; loadLevel(1); beep(880,.2,"triangle",.15); }
+}
+function retryLevel(){
+  if (state === "gameover"){ score = 0; state = "play"; loadLevel(1); }
+  else { state = "play"; loadLevel(level, true); hp = Math.max(hp, 2); }
+  startMusic();
+}
+
+// --- update ---
+function update(dt){
+  selT += dt;
+  if (state !== "play") { if (state === "dead") deadT += dt; if (state === "victory") winT += dt; return; }
+  if (paused) return;
+  bannerT = Math.max(0, bannerT - dt);
+  invT = Math.max(0, invT - dt);
+  jetpackT = Math.max(0, jetpackT - dt);
+
+  // hero movement
+  const acc = 2600, fr = .82;
+  if (left()) { hero.vx -= acc*dt; hero.face = -1; }
+  if (right()) { hero.vx += acc*dt; hero.face = 1; }
+  if (!left() && !right()) hero.vx *= fr;
+  hero.vx = Math.max(-MOVE, Math.min(MOVE, hero.vx));
+  // jetpack: hold jump to thrust
+  if (jetpackT > 0 && jumpHeld()){
+    hero.vy -= 3800*dt;
+    hero.vy = Math.max(hero.vy, -320);
+    if (Math.random() < .5) projectiles.push({x:hero.x+hero.w/2, y:hero.y+hero.h, vx:(Math.random()-.5)*40, vy:120, t:.3, type:"spark"});
+  }
+  if (jumpHeld() && hero.onGround && !hero._jlock){ hero.vy = -JUMP; hero.onGround = false; hero.jumps = 1; hero._jlock = true; beep(440,.1,"square",.1); }
+  else if (jumpHeld() && !hero.onGround && hero.jumps === 1 && !hero._jlock){ hero.vy = -DJUMP; hero.jumps = 2; hero._jlock = true; beep(660,.1,"square",.1); }
+  if (!jumpHeld()) hero._jlock = false;
+  hero.vy += GRAV*dt;
+  if (hero.vy > 900) hero.vy = 900;
+
+  const prevBottom = hero.y + hero.h;
+  hero.x += hero.vx*dt; hero.y += hero.vy*dt;
+  hero.onGround = false;
+  for (const p of plats){
+    if (!aabb(hero, p)) continue;
+    if (hero.vy >= 0 && prevBottom <= p.y + 14){
+      hero.y = p.y - hero.h;
+      if (p.t === 1){ hero.vy = -JUMP*1.05; hero.jumps = 1; beep(760,.12,"sine",.12); }
+      else { hero.vy = 0; hero.onGround = true; hero.jumps = 0; }
+    } else if (hero.vy < 0 && hero.y < p.y+p.h && prevBottom - hero.vy*dt >= p.y+p.h-8 && p.t === 2){
+      hero.y = p.y + p.h; hero.vy = 0;
+    }
+  }
+  if (hero.y > H + 80) die();
+  hero.x = Math.max(0, hero.x);
+  const L = LEVELS[level];
+  if (hero.x > worldEnd) hero.x = worldEnd;
+  hero.walk += Math.abs(hero.vx)*dt*.06;
+
+  // throw candy cane
+  if (keys["x"] && !hero._xlock && canes > 0){
+    canes--; hero._xlock = true;
+    projectiles.push({x:hero.x+hero.w/2, y:hero.y+20, vx:hero.face*520, vy:-60, t:1.4, type:"cane", spin:0});
+    beep(900,.09,"square",.12);
+  }
+  if (!keys["x"]) hero._xlock = false;
+
+  // projectiles
+  for (const pr of projectiles){
+    pr.t -= dt; pr.x += pr.vx*dt; pr.y += pr.vy*dt;
+    if (pr.type === "cane"){ pr.vy += 300*dt; pr.spin += dt*18; }
+    if (pr.type === "spark") pr.y += pr.vy*dt;
+  }
+  projectiles = projectiles.filter(p=>p.t > 0);
+
+  // coins
+  for (const c of coins){
+    if (!c.got && Math.hypot(c.x-(hero.x+hero.w/2), c.y-(hero.y+hero.h/2)) < 42){
+      c.got = true; score += 10; beep(1040+Math.random()*200,.07,"triangle",.1);
+    }
+  }
+  // hearts (hot cocoa)
+  for (const c of hearts){
+    if (!c.got && Math.hypot(c.x-(hero.x+hero.w/2), c.y-(hero.y+hero.h/2)) < 42){
+      c.got = true; hp = Math.min(maxHP, hp+2); beep(520,.2,"sine",.15); beep(780,.25,"sine",.12);
+    }
+  }
+  // jetpacks
+  for (const c of jetpacks){
+    if (!c.got && Math.hypot(c.x-(hero.x+hero.w/2), c.y-(hero.y+hero.h/2)) < 46){
+      c.got = true; jetpackT = 5; beep(300,.4,"sawtooth",.12);
+    }
+  }
+  // cane ammo
+  for (const c of canePicks){
+    if (!c.got && Math.hypot(c.x-(hero.x+hero.w/2), c.y-(hero.y+hero.h/2)) < 42){
+      c.got = true; canes += 3; score += 5; beep(880,.1,"square",.12); beep(1170,.12,"square",.1);
+    }
+  }
+  // DISCO BALL — 10 seconds of flashing lights + party mode
+  for (const c of discos){
+    if (!c.got && Math.hypot(c.x-(hero.x+hero.w/2), c.y-(hero.y+hero.h/2)) < 48){
+      c.got = true; discoT = 10; score += 50;
+      banner = "🪩 DISCO TIME! ENEMIES ARE DANCING!"; bannerT = 3;
+      startDiscoMusic();
+      for (let k=0;k<6;k++) beep(600+k*150,.1,"square",.1);
+    }
+  }
+  if (discoT > 0){
+    discoT -= dt;
+    if (discoT <= 0){ discoT = 0; startMusic(); }
+  }
+
+  // enemies (during disco they groove in place — no hurt, big style)
+  for (const e of enemies){
+    e.t += dt;
+    if (discoT > 0){ e.x += Math.sin(e.t*9)*30*dt; continue; }
+    e.x += e.dir * e.s * dt;
+    if (e.x > e.x0 + e.r) e.dir = -1;
+    if (e.x < e.x0 - e.r) e.dir = 1;
+    // cane hits
+    for (const pr of projectiles){
+      if (pr.type === "cane" && Math.hypot(pr.x-e.x, pr.y-(e.y-30)) < 46){
+        pr.t = 0; e.hp--; noiseBurst(.1,.12);
+        if (e.hp <= 0){ e.dead = true; score += 25; beep(200,.2,"sawtooth",.12); }
+      }
+    }
+    if (e.dead) continue;
+    // stomp / touch
+    const ex = e.x-24, ey = e.y-52, ew = 48, eh = 52;
+    if (aabb(hero, {x:ex,y:ey,w:ew,h:eh})){
+      if (hero.vy > 100 && hero.y+hero.h < ey + 34){
+        e.hp--; hero.vy = -JUMP*.8; hero.jumps = 1; noiseBurst(.1,.15);
+        if (e.hp <= 0){ e.dead = true; score += 25; }
+      } else hit(1);
+    }
+  }
+  enemies = enemies.filter(e=>!e.dead);
+
+  // hazards
+  for (const hz of hazards){
+    if (aabb(hero, {x:hz.x, y:hz.y, w:hz.w, h:hz.h})) hit(1);
+  }
+
+  // boss
+  if (boss && !boss.dead){
+    boss.t += dt; boss.hurtT = Math.max(0, boss.hurtT - dt);
+    boss.x += boss.vx * dt;
+    const bx0 = LEVELS[3].end - 520, bx1 = LEVELS[3].end + 160;
+    if (boss.x < bx0 || boss.x > bx1){ boss.vx *= -1; boss.x = Math.max(bx0, Math.min(bx1, boss.x)); }
+    if (Math.random() < dt*0.9){
+      const dx = (hero.x - boss.x) * 0.7;
+      bossProj.push({x:boss.x+boss.w/2, y:boss.y+30, vx:dx*1.1 + (Math.random()-.5)*120, vy:-260, t:2.2});
+      beep(220,.15,"sawtooth",.1);
+    }
+    // cane hits boss
+    for (const pr of projectiles){
+      if (pr.type === "cane" && Math.hypot(pr.x-(boss.x+boss.w/2), pr.y-(boss.y+boss.h/2)) < 70){
+        pr.t = 0; if (boss.hurtT <= 0){ boss.hp--; boss.hurtT = .5; noiseBurst(.15,.2); score += 30;
+          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); } }
+      }
+    }
+    // stomp boss
+    if (aabb(hero, boss)){
+      if (hero.vy > 100 && hero.y+hero.h < boss.y + 60){
+        hero.vy = -JUMP; if (boss.hurtT <= 0){ boss.hp -= 2; boss.hurtT = .6; noiseBurst(.2,.25);
+          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); } }
+      } else hit(1);
+    }
+    for (const p of bossProj){
+      p.t -= dt; p.vy += 900*dt; p.x += p.vx*dt; p.y += p.vy*dt;
+      if (Math.hypot(p.x-(hero.x+hero.w/2), p.y-(hero.y+hero.h/2)) < 36){ p.t = 0; hit(1); }
+    }
+    bossProj = bossProj.filter(p=>p.t > 0 && p.y < H+40);
+    if (boss.dead && !doorOpen){ doorOpen = true; banner = "PRESENTS RECOVERED! HEAD FOR THE DOOR!"; bannerT = 4; beep(660,.3,"triangle",.15); beep(880,.4,"triangle",.12); }
+  }
+
+  // door / level end — level 3 stays locked until GRUMBLES is beaten
+  if (level === 3){ doorOpen = !!(boss && boss.dead); }
+  else if (!doorOpen) doorOpen = true;
+  if (aabb(hero, door) && doorOpen){
+    if (level < 3){
+      score += 100; level++;
+      const keep = hp;
+      loadLevel(level, true); hp = keep;
+    } else {
+      state = "victory"; winT = 0; stopMusic();
+      beep(523,.2,"triangle",.15); beep(659,.2,"triangle",.15); beep(784,.3,"triangle",.15); beep(1047,.5,"triangle",.15);
+    }
+  }
+
+  // camera
+  const target = Math.max(0, Math.min(worldEnd - W, hero.x - W*0.4));
+  camX += (target - camX) * Math.min(1, dt*6);
+}
+
+// --- drawing helpers ---
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function outline(){ ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 3; ctx.stroke(); }
+
+// Hero drawing: mode mirrors the actual pencil drawings
+function drawHero(x, y, face, walk, idx){
+  ctx.save(); ctx.translate(x, y); ctx.scale(face, 1);
+  const bob = Math.sin(walk)*3;
+  if (idx === 0){ // FLOPPY the bunny
+    // feet (yellow duck feet)
+    ctx.fillStyle = "#f5e642";
+    rr(-16+Math.sin(walk)*4, 44, 18, 10, 4); ctx.fill(); ctx.strokeStyle="#4d8fbf"; ctx.lineWidth=2.5; ctx.stroke();
+    rr(2-Math.sin(walk)*4, 44, 18, 10, 4); ctx.fill(); ctx.stroke();
+    // body
+    ctx.fillStyle = "#fdf3e3";
+    ctx.beginPath(); ctx.ellipse(0, 22+bob*0.3, 22, 24, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 3; ctx.stroke();
+    // cheek spots
+    ctx.fillStyle = "#b48ad8"; ctx.beginPath(); ctx.arc(-9, 20+bob*0.3, 6, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#c96a6a"; ctx.beginPath(); ctx.arc(8, 22+bob*0.3, 6, 0, 7); ctx.fill(); ctx.stroke();
+    // head
+    ctx.fillStyle = "#fdf3e3";
+    ctx.beginPath(); ctx.arc(0, -6+bob, 18, 0, 7); ctx.fill(); ctx.stroke();
+    // ears
+    ctx.fillStyle = "#f5e0c8";
+    ctx.beginPath(); ctx.ellipse(-8, -30+bob, 7, 20, -0.25, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(8, -30+bob, 7, 20, 0.25, 0, 7); ctx.fill(); ctx.stroke();
+    // face
+    ctx.fillStyle = "#d84a3a";
+    ctx.beginPath(); ctx.ellipse(-6, -8+bob, 4, 6, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(6, -8+bob, 4, 6, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#f5e642"; ctx.beginPath(); ctx.arc(-6, -10+bob, 1.6, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(6, -10+bob, 1.6, 0, 7); ctx.fill();
+    ctx.fillStyle = "#e07b39"; ctx.beginPath(); ctx.arc(0, 0+bob, 3, 0, 7); ctx.fill();
+    // grin + teeth
+    ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 4+bob, 7, 0.15, Math.PI-0.15); ctx.stroke();
+    ctx.fillStyle = "#fff"; rr(-4, 5+bob, 3.5, 3, 1); ctx.fill(); rr(0.5, 5+bob, 3.5, 3, 1); ctx.fill();
+    // whiskers
+    ctx.beginPath(); ctx.moveTo(-12,0+bob); ctx.lineTo(-20,-2+bob); ctx.moveTo(-12,3+bob); ctx.lineTo(-20,5+bob);
+    ctx.moveTo(12,0+bob); ctx.lineTo(20,-2+bob); ctx.moveTo(12,3+bob); ctx.lineTo(20,5+bob); ctx.stroke();
+    // ornament string tail (behind)
+    const balls = [["#8bc34a",6],["#e07b39",5],["#4d8fbf",6],["#b48ad8",7]];
+    let sx = 20, sy = 30;
+    for (const [col, r] of balls){
+      sx += 7; sy -= 2;
+      ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(sx-7, sy+2+Math.sin(walk+sx)*2); ctx.lineTo(sx, sy+Math.sin(walk+sx)*2); ctx.stroke();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(sx, sy+Math.sin(walk+sx)*2, r*0.8, 0, 7); ctx.fill();
+    }
+  } else if (idx === 1){ // GRUMP JR
+    // ears/arms/feet
+    ctx.fillStyle = "#f0b8c8";
+    ctx.beginPath(); ctx.ellipse(-24, 8+bob, 9, 13, 0.4, 0, 7); ctx.fill(); ctx.strokeStyle="#4d6b8f"; ctx.lineWidth=2.5; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(24, 8+bob, 9, 13, -0.4, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(-12, 48-Math.sin(walk)*3, 11, 8, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(12, 48+Math.sin(walk)*3, 11, 8, 0, 0, 7); ctx.fill(); ctx.stroke();
+    // body
+    ctx.fillStyle = "#f2aebc";
+    ctx.beginPath(); ctx.arc(0, 22+bob*0.3, 24, 0, 7); ctx.fill(); ctx.strokeStyle="#4d6b8f"; ctx.lineWidth=3; ctx.stroke();
+    // eyebrow caps
+    ctx.fillStyle = "#c9b28a";
+    rr(-18, -14+bob, 14, 6, 2); ctx.fill(); ctx.stroke();
+    rr(4, -16+bob, 14, 6, 2); ctx.fill(); ctx.stroke();
+    // eye patches + green eyes
+    ctx.fillStyle = "#8f5a8f";
+    ctx.beginPath(); ctx.ellipse(-11, -6+bob, 8, 9, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(11, -8+bob, 8, 9, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#5da05d";
+    ctx.beginPath(); ctx.arc(-10, -5+bob, 4.5, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(12, -7+bob, 4.5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#f5e642"; ctx.beginPath(); ctx.arc(-10, -5+bob, 2, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(12, -7+bob, 2, 0, 7); ctx.fill();
+    // jagged frown
+    ctx.fillStyle = "#c9b28a"; ctx.beginPath(); ctx.moveTo(-14, 10+bob);
+    for (let i=0;i<6;i++) ctx.lineTo(-14+ (i+0.5)*4.7, 10 + (i%2?5:0) + bob);
+    ctx.lineTo(14, 8+bob); ctx.lineTo(-14, 8+bob); ctx.fill(); ctx.stroke();
+    // teardrop
+    ctx.fillStyle = "#4d9bb5";
+    ctx.beginPath(); ctx.moveTo(-22, -8+bob); ctx.quadraticCurveTo(-30, 4+bob, -22, 8+bob); ctx.quadraticCurveTo(-14, 4+bob, -22, -8+bob); ctx.fill(); ctx.stroke();
+    // belly dot
+    ctx.fillStyle = "#d84a3a"; ctx.beginPath(); ctx.arc(0, 34+bob*0.3, 3.5, 0, 7); ctx.fill();
+  } else { // PATCH the pumpkin scarecrow
+    // legs
+    ctx.fillStyle = "#b8453a";
+    rr(-14, 36, 11, 16, 2); ctx.fill(); ctx.strokeStyle="#7a3a2a"; ctx.lineWidth=2.5; ctx.stroke();
+    rr(4, 36, 11, 16, 2); ctx.fill(); ctx.stroke();
+    // arms: teal with purple quilted cuffs
+    ctx.fillStyle = "#3aa0b5";
+    rr(-34, 12+bob*0.5, 18, 9, 3); ctx.fill(); ctx.stroke();
+    rr(16, 12+bob*0.5, 18, 9, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#8f5a8f";
+    rr(-40, 11+bob*0.5, 8, 11, 2); ctx.fill(); ctx.stroke();
+    rr(32, 11+bob*0.5, 8, 11, 2); ctx.fill(); ctx.stroke();
+    // dress
+    ctx.fillStyle = "#b8453a";
+    ctx.beginPath(); ctx.moveTo(-15, 8); ctx.lineTo(-19, 40); ctx.lineTo(19, 40); ctx.lineTo(15, 8); ctx.fill(); ctx.strokeStyle="#7a3a2a"; ctx.lineWidth=2.5; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-16, 30); ctx.lineTo(16, 30); ctx.stroke();
+    // pumpkin head
+    ctx.fillStyle = "#e07b39";
+    ctx.beginPath(); ctx.ellipse(0, -8+bob, 17, 15, 0, 0, 7); ctx.fill(); ctx.strokeStyle="#a0522d"; ctx.stroke();
+    ctx.strokeStyle = "#a0522d"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0,-22+bob); ctx.quadraticCurveTo(4,-8+bob,0,6+bob); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-9,-19+bob); ctx.quadraticCurveTo(-12,-8+bob,-9,3+bob); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(9,-19+bob); ctx.quadraticCurveTo(12,-8+bob,9,3+bob); ctx.stroke();
+    // stem
+    ctx.fillStyle = "#8bc34a"; rr(-3, -30+bob, 6, 10, 2); ctx.fill(); ctx.strokeStyle="#5a8a3a"; ctx.stroke();
+    // triangle eyes
+    ctx.fillStyle = "#f5e642";
+    ctx.beginPath(); ctx.moveTo(-10,-12+bob); ctx.lineTo(-3,-12+bob); ctx.lineTo(-6.5,-5+bob); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(3,-12+bob); ctx.lineTo(10,-12+bob); ctx.lineTo(6.5,-5+bob); ctx.fill();
+    // smile
+    ctx.strokeStyle = "#7a4a2a"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0+bob, 7, 0.2, Math.PI-0.2); ctx.stroke();
+  }
+  // jetpack
+  if (jetpackT > 0){
+    ctx.fillStyle = "#8a9aa8"; rr(-30, 8, 12, 26, 4); ctx.fill(); ctx.strokeStyle="#5a6a78"; ctx.stroke();
+    ctx.fillStyle = Math.random()<.5 ? "#ffb347" : "#ff6a4d";
+    ctx.beginPath(); ctx.arc(-24, 38+Math.random()*6, 4+Math.random()*3, 0, 7); ctx.fill();
+  }
+  if (invT > 0 && Math.floor(invT*10)%2===0){ ctx.globalAlpha = .4; }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function drawEnemy(e){
+  ctx.save(); ctx.translate(e.x, e.y);
+  const w = Math.sin(e.t*8);
+  if (e.type === 0){ // snowball kid (rolling grump snowball)
+    ctx.fillStyle = "#e8f4ff"; ctx.beginPath(); ctx.arc(0, -26, 26, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#9fc8e8"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#6a8aa8";
+    ctx.beginPath(); ctx.arc(-8+w*2, -30, 3, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(8+w*2, -30, 3, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -20, 6, 0.2, Math.PI-0.2); ctx.stroke();
+    ctx.fillStyle = "#c0392b"; rr(-12, -56, 24, 7, 3); ctx.fill(); // tiny hat
+  } else if (e.type === 1){ // ice sprite
+    ctx.fillStyle = "#a8e8ff"; ctx.strokeStyle = "#5ab8d8"; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let i=0;i<6;i++){ const a = i*Math.PI/3 + e.t; ctx.lineTo(Math.cos(a)*22, -28+Math.sin(a)*22); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#2a5a7a"; ctx.beginPath(); ctx.arc(-6, -30, 2.5, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(6, -30, 2.5, 0, 7); ctx.fill();
+  } else if (e.type === 2){ // seagull
+    ctx.fillStyle = "#f0f0f0"; ctx.beginPath(); ctx.ellipse(0, -28, 22, 14, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#8a9aa8"; ctx.lineWidth = 2.5; ctx.stroke();
+    const flap = Math.sin(e.t*14)*10;
+    ctx.beginPath(); ctx.moveTo(-6,-32); ctx.quadraticCurveTo(-18,-40-flap,-30,-28-flap); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(6,-32); ctx.quadraticCurveTo(18,-40-flap,30,-28-flap); ctx.stroke();
+    ctx.fillStyle = "#e07b39"; ctx.beginPath(); ctx.arc(-22+w*2, -30, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(-24+w*2, -32, 1.8, 0, 7); ctx.fill();
+  } else if (e.type === 3){ // rogue toy soldier
+    ctx.fillStyle = "#4a7c3f"; rr(-12, -46, 24, 22, 4); ctx.fill(); ctx.strokeStyle="#2a5a1f"; ctx.stroke();
+    ctx.fillStyle = "#e8b8a0"; ctx.beginPath(); ctx.arc(0, -52, 9, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#c0392b"; rr(-10, -64, 20, 6, 2); ctx.fill();
+    ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(-3+w*2, -53, 1.8, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(4+w*2, -53, 1.8, 0, 7); ctx.fill();
+    ctx.fillStyle = "#8a6a4a"; rr(8, -40, 6, 18, 2); ctx.fill(); // rifle
+  } else { // type 4: wind-up elf
+    ctx.fillStyle = "#e8d44a"; ctx.beginPath(); ctx.arc(0, -30, 20, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#a8902a"; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = "#c0392b";
+    ctx.beginPath(); ctx.moveTo(-14,-44); ctx.lineTo(-4,-58); ctx.lineTo(-1,-44); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(14,-44); ctx.lineTo(4,-58); ctx.lineTo(1,-44); ctx.fill();
+    ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(-6+w*3, -32, 2.5, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(6+w*3, -32, 2.5, 0, 7); ctx.fill();
+    // wind-up key
+    ctx.save(); ctx.rotate(e.t*6); ctx.fillStyle = "#8a8a8a"; rr(18, -34, 12, 6, 2); ctx.fill(); ctx.restore();
+  }
+  if (discoT > 0){ // party shades!
+    ctx.fillStyle = "#111";
+    rr(-13, -36, 26, 7, 3); ctx.fill();
+    ctx.fillStyle = "#f5e642"; ctx.fillRect(-9, -34, 5, 3); ctx.fillRect(4, -34, 5, 3);
+  }
+  ctx.restore();
+}
+
+function drawBoss(){
+  if (!boss) return;
+  ctx.save(); ctx.translate(boss.x+boss.w/2, boss.y+boss.h);
+  const s = 3.2, bob = Math.sin(boss.t*4)*4;
+  ctx.scale(1, 1);
+  if (boss.hurtT > 0 && Math.floor(boss.hurtT*12)%2===0) ctx.globalAlpha = .5;
+  // feet
+  ctx.fillStyle = "#e8a0b4";
+  ctx.beginPath(); ctx.ellipse(-s*4, -4, s*3.6, s*2.4, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(s*4, -4, s*3.6, s*2.4, 0, 0, 7); ctx.fill();
+  // body
+  ctx.fillStyle = "#f2aebc";
+  ctx.beginPath(); ctx.arc(0, -s*7+bob, s*7.4, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#4d6b8f"; ctx.lineWidth = 4; ctx.stroke();
+  // eyebrow caps
+  ctx.fillStyle = "#c9b28a";
+  rr(-s*5.6, -s*9.4+bob, s*4.4, s*1.9, 3); ctx.fill(); ctx.stroke();
+  rr(s*1.2, -s*10+bob, s*4.4, s*1.9, 3); ctx.fill(); ctx.stroke();
+  // eyes
+  ctx.fillStyle = "#8f5a8f";
+  ctx.beginPath(); ctx.ellipse(-s*3.4, -s*7.6+bob, s*2.5, s*2.8, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(s*3.4, -s*8.2+bob, s*2.5, s*2.8, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#5da05d";
+  ctx.beginPath(); ctx.arc(-s*3.1, -s*7.4+bob, s*1.4, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(s*3.7, -s*8+bob, s*1.4, 0, 7); ctx.fill();
+  ctx.fillStyle = "#f5e642";
+  ctx.beginPath(); ctx.arc(-s*3.1, -s*7.4+bob, s*.6, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(s*3.7, -s*8+bob, s*.6, 0, 7); ctx.fill();
+  // jagged frown
+  ctx.fillStyle = "#c9b28a"; ctx.beginPath(); ctx.moveTo(-s*4.4, -s*4.4+bob);
+  for (let i=0;i<7;i++) ctx.lineTo(-s*4.4 + (i+0.5)*s*1.35, -s*4.4 + (i%2?s*1.5:0) + bob);
+  ctx.lineTo(s*4.4, -s*4.9+bob); ctx.lineTo(-s*4.4, -s*4.9+bob); ctx.fill(); ctx.stroke();
+  // teardrop
+  ctx.fillStyle = "#4d9bb5";
+  ctx.beginPath(); ctx.moveTo(-s*6.8, -s*9+bob); ctx.quadraticCurveTo(-s*9.4, -s*5.6+bob, -s*6.8, -s*4.4+bob); ctx.quadraticCurveTo(-s*4.2, -s*5.6+bob, -s*6.8, -s*9+bob); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.globalAlpha = 1;
+  // HP bar
+  ctx.fillStyle = "#0008"; rr(boss.x-10, boss.y-34, boss.w+20, 16, 8); ctx.fill();
+  ctx.fillStyle = "#e05a5a"; rr(boss.x-6, boss.y-30, (boss.w+12)*Math.max(0,boss.hp)/8, 8, 4); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 11px Courier New"; ctx.textAlign = "center";
+  ctx.fillText("GRUMBLES", boss.x+boss.w/2, boss.y-38); ctx.textAlign = "left";
+}
+
+function drawBackground(){
+  const t = Date.now()/1000;
+  if (level === 1){ // NORTH POLE: aurora night, stars, aurora bands
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, "#0a1430"); g.addColorStop(.6, "#173a5e"); g.addColorStop(1, "#3a6a8a");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    for (let i=0;i<3;i++){
+      ctx.fillStyle = ["rgba(80,220,160,.12)","rgba(120,180,255,.10)","rgba(180,120,255,.08)"][i];
+      ctx.beginPath(); ctx.moveTo(0, 90+i*36);
+      for (let x=0;x<=W;x+=40) ctx.lineTo(x, 90+i*36 + Math.sin(x*.01 + t*.6 + i*2)*26);
+      ctx.lineTo(W,0); ctx.lineTo(0,0); ctx.fill();
+    }
+    ctx.fillStyle = "#fff";
+    for (let i=0;i<50;i++){ const sx=(i*197)%W, sy=(i*89)%200; ctx.globalAlpha=.3+.5*Math.abs(Math.sin(t+i)); ctx.fillRect(sx,sy,2,2); }
+    ctx.globalAlpha = 1;
+    // igloos on ground
+    for (const p of plats){ if (p.t===0 && p.w>340){
+      ctx.fillStyle = "#d8ecf8"; ctx.strokeStyle = "#8ab8d8"; ctx.lineWidth = 2;
+      const ix = p.x + p.w/2 - camX*0 + 60;
+      ctx.beginPath(); ctx.arc(Math.max(40, Math.min(W-40, p.x+p.w/2 - camX + 100 - W/2 + W/2)) , 0, 0, 0, 7); ctx.closePath();
+    }}
+    // distant trees
+    for (let x=0;x<W+80;x+=80){
+      const baseY = 512 - ((x+camX*0.5)%160)/160*0;
+      ctx.fillStyle = "#1d4a38";
+      ctx.beginPath(); ctx.moveTo(x, 460); ctx.lineTo(x+24, 400); ctx.lineTo(x+48, 460); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x+6, 430); ctx.lineTo(x+24, 380); ctx.lineTo(x+42, 430); ctx.fill();
+    }
+  } else if (level === 2){ // GIG HARBOR: rainy dusk, Mt Rainier, boats
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, "#2a3a54"); g.addColorStop(.5, "#4a5a74"); g.addColorStop(1, "#6a7a8a");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    // mountain
+    ctx.fillStyle = "#8a9ab0";
+    ctx.beginPath(); ctx.moveTo(W*.55, 220); ctx.lineTo(W*.72, 60); ctx.lineTo(W*.9, 220); ctx.fill();
+    ctx.fillStyle = "#e8f0f8";
+    ctx.beginPath(); ctx.moveTo(W*.68, 100); ctx.lineTo(W*.72, 60); ctx.lineTo(W*.76, 100);
+    ctx.lineTo(W*.73, 92); ctx.lineTo(W*.70, 104); ctx.fill();
+    // water strip
+    ctx.fillStyle = "#3a5a74"; ctx.fillRect(0, 470, W, 70);
+    for (let i=0;i<5;i++){
+      const bx = ((i*260 - camX*.6) % (W+300) + W+300) % (W+300) - 150;
+      ctx.fillStyle = "#c0392b"; rr(bx, 440, 70, 22, 6); ctx.fill();
+      ctx.fillStyle = "#eee"; ctx.fillRect(bx+30, 415, 4, 28);
+      ctx.fillStyle = "#f5e642"; ctx.beginPath(); ctx.moveTo(bx+32, 415); ctx.lineTo(bx+52, 428); ctx.lineTo(bx+32, 428); ctx.fill();
+    }
+    // rain
+    ctx.strokeStyle = "rgba(180,210,240,.4)"; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const r of rain){ ctx.moveTo(r.x, r.y); ctx.lineTo(r.x-3, r.y+11); }
+    ctx.stroke();
+  } else { // WORKSHOP: warm interior, shelves, garlands
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, "#3a2418"); g.addColorStop(1, "#6a4a30");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    for (let i=0;i<6;i++){
+      const shx = ((i*220 - camX*.4)%(W+240)+W+240)%(W+240)-120;
+      ctx.fillStyle = "#5a3a24"; ctx.fillRect(shx, 140+i%2*60, 180, 10);
+      ctx.fillStyle = "#c0392b"; rr(shx+14, 112+i%2*60, 22, 28, 4); ctx.fill();
+      ctx.fillStyle = "#4a7c3f"; rr(shx+50, 118+i%2*60, 26, 22, 4); ctx.fill();
+      ctx.fillStyle = "#f5e642"; rr(shx+90, 114+i%2*60, 18, 26, 4); ctx.fill();
+      ctx.fillStyle = "#3aa0b5"; rr(shx+124, 120+i%2*60, 24, 20, 4); ctx.fill();
+    }
+    // garland
+    ctx.strokeStyle = "#2a5a2a"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(0, 30);
+    for (let x=0;x<=W;x+=40) ctx.lineTo(x, 30 + Math.sin(x*.03)*14);
+    ctx.stroke();
+    for (let x=20;x<W;x+=60){
+      ctx.fillStyle = ["#c0392b","#f5e642","#3aa0b5"][Math.floor(x/60)%3];
+      ctx.beginPath(); ctx.arc(x, 30 + Math.sin(x*.03)*14 + 10, 5, 0, 7); ctx.fill();
+    }
+    // warm glow embers
+    for (const e of embers){ ctx.fillStyle = "rgba(255,200,100,.5)"; ctx.fillRect(e.x, e.y, 2, 2); }
+  }
+  // foreground snow for level 1
+  if (level === 1){
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    for (const s of snow){ ctx.beginPath(); ctx.arc(s.x, s.y, s.s, 0, 7); ctx.fill(); }
+  }
+}
+
+function drawWorld(){
+  const L = LEVELS[level];
+  for (const p of plats){
+    const x = p.x - camX; if (x + p.w < -40 || x > W+40) continue;
+    if (p.t === 0){
+      if (level === 2){ // dock planks
+        ctx.fillStyle = "#8a6a4a"; ctx.fillRect(x, p.y, p.w, p.h);
+        ctx.strokeStyle = "#6a4a2a"; ctx.lineWidth = 2;
+        for (let px=x; px<x+p.w; px+=34){ ctx.beginPath(); ctx.moveTo(px, p.y); ctx.lineTo(px, p.y+p.h); ctx.stroke(); }
+      } else if (level === 3){ // workshop floor
+        ctx.fillStyle = "#7a5a3a"; ctx.fillRect(x, p.y, p.w, p.h);
+        ctx.strokeStyle = "#5a3a1a"; for (let px=x;px<x+p.w;px+=28){ ctx.beginPath(); ctx.moveTo(px,p.y); ctx.lineTo(px,p.y+p.h); ctx.stroke(); }
+      } else { // snow ground
+        ctx.fillStyle = "#eef6fc"; ctx.fillRect(x, p.y, p.w, p.h);
+        ctx.fillStyle = "#fff"; ctx.fillRect(x, p.y, p.w, 8);
+        ctx.strokeStyle = "#b8d8ec"; ctx.lineWidth = 1;
+        ctx.strokeRect(x, p.y, p.w, p.h);
+      }
+    } else if (p.t === 1){ // bouncy ice / spring plank
+      ctx.fillStyle = level===3 ? "#c8a8e8" : "#a8e8ff"; rr(x, p.y, p.w, p.h, 6); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff8"; ctx.fillRect(x+6, p.y+4, p.w-12, 4);
+    } else if (p.t === 2){ // gift blocks
+      ctx.fillStyle = level===3 ? "#c0392b" : "#3aa0b5"; rr(x, p.y, p.w, p.h, 4); ctx.fill();
+      ctx.fillStyle = "#f5e642"; ctx.fillRect(x+p.w/2-4, p.y, 8, p.h); ctx.fillRect(x, p.y+p.h/2-4, p.w, 8);
+    }
+  }
+  // hazards: icicles / rusty nails / toy nails
+  for (const hz of hazards){
+    const x = hz.x - camX;
+    ctx.fillStyle = level===2 ? "#8a6a4a" : "#bfe8ff";
+    for (let i=0;i<4;i++){
+      ctx.beginPath(); ctx.moveTo(x+i*10, hz.y); ctx.lineTo(x+i*10+5, hz.y+hz.h+6); ctx.lineTo(x+i*10+10, hz.y); ctx.fill();
+    }
+  }
+  // coins = presents
+  for (const c of coins){
+    if (c.got) continue;
+    const x = c.x - camX, yy = c.y + Math.sin(Date.now()/300 + c.ph)*5;
+    ctx.fillStyle = ["#c0392b","#3aa0b5","#4a7c3f","#8f5a8f"][Math.floor(c.ph)%4];
+    rr(x-11, yy-9, 22, 18, 3); ctx.fill();
+    ctx.fillStyle = "#f5e642"; ctx.fillRect(x-2, yy-9, 4, 18); ctx.fillRect(x-11, yy-2, 22, 4);
+  }
+  // hearts = hot cocoa
+  for (const c of hearts){
+    if (c.got) continue;
+    const x = c.x - camX, yy = c.y + Math.sin(Date.now()/250)*4;
+    ctx.fillStyle = "#fff"; rr(x-10, yy-14, 20, 24, 3); ctx.fill();
+    ctx.fillStyle = "#8a4a2a"; rr(x-8, yy-6, 16, 14, 2); ctx.fill();
+    ctx.fillStyle = "#eee"; ctx.fillRect(x-8, yy-9, 16, 3);
+    ctx.strokeStyle = "#8a4a2a"; ctx.beginPath(); ctx.arc(x+14, yy-2, 4, -.6, 1.2); ctx.stroke();
+  }
+  // jetpacks
+  for (const c of jetpacks){
+    if (c.got) continue;
+    const x = c.x - camX, yy = c.y + Math.sin(Date.now()/280)*5;
+    ctx.fillStyle = "#8a9aa8"; rr(x-9, yy-16, 18, 30, 5); ctx.fill();
+    ctx.fillStyle = "#5a6a78"; ctx.fillRect(x-9, yy-4, 18, 3); ctx.fillRect(x-9, yy+6, 18, 3);
+    ctx.fillStyle = "#ff6a4d"; ctx.beginPath(); ctx.moveTo(x-5, yy+14); ctx.lineTo(x, yy+24+Math.random()*5); ctx.lineTo(x+5, yy+14); ctx.fill();
+  }
+  // disco ball pickup
+  for (const c of discos){
+    if (c.got) continue;
+    const x = c.x - camX, yy = c.y + Math.sin(Date.now()/260)*5;
+    ctx.strokeStyle = "#c8c8d8"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, yy-26); ctx.lineTo(x, yy-14); ctx.stroke();
+    ctx.fillStyle = "#b8c4d8"; ctx.beginPath(); ctx.arc(x, yy, 13, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.7)";
+    for (let fx=-8; fx<=8; fx+=4) ctx.fillRect(x+fx, yy-6+((fx*7)%10), 3, 3);
+    // sparkle rays
+    ctx.strokeStyle = "rgba(255,255,180," + (0.3+0.3*Math.sin(Date.now()/150)) + ")";
+    ctx.lineWidth = 2;
+    for (let a=0;a<6;a++){
+      const an = a*Math.PI/3 + Date.now()/600;
+      ctx.beginPath(); ctx.moveTo(x+Math.cos(an)*15, yy+Math.sin(an)*15); ctx.lineTo(x+Math.cos(an)*24, yy+Math.sin(an)*24); ctx.stroke();
+    }
+  }
+  // candy cane pickups
+  for (const c of canePicks){
+    if (c.got) continue;
+    const x = c.x - camX, yy = c.y + Math.sin(Date.now()/260 + c.x)*5;
+    ctx.strokeStyle = "#e05a5a"; ctx.lineWidth = 5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(x, yy+12); ctx.lineTo(x, yy-4); ctx.arc(x+5, yy-4, 5, Math.PI, 0); ctx.stroke();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, yy+10); ctx.lineTo(x, yy+2); ctx.stroke();
+    ctx.lineCap = "butt";
+  }
+  // enemies
+  for (const e of enemies){ ctx.save(); ctx.translate(-camX, 0); drawEnemy(e); ctx.restore(); }
+  // projectiles
+  for (const pr of projectiles){
+    const x = pr.x - camX;
+    if (pr.type === "cane"){
+      ctx.save(); ctx.translate(x, pr.y); ctx.rotate(pr.spin);
+      ctx.strokeStyle = "#e05a5a"; ctx.lineWidth = 4; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(0, -4); ctx.arc(3, -4, 3.5, Math.PI, 0); ctx.stroke();
+      ctx.lineCap = "butt"; ctx.restore();
+    } else {
+      ctx.fillStyle = "#ff6a4d"; ctx.beginPath(); ctx.arc(x, pr.y, 3, 0, 7); ctx.fill();
+    }
+  }
+  for (const p of bossProj){
+    const x = p.x - camX;
+    ctx.fillStyle = "#4d9bb5";
+    ctx.beginPath(); ctx.moveTo(x, p.y-10); ctx.quadraticCurveTo(x-7, p.y+2, x, p.y+8); ctx.quadraticCurveTo(x+7, p.y+2, x, p.y-10); ctx.fill();
+  }
+  // boss
+  if (boss && !boss.dead){ ctx.save(); ctx.translate(-camX, 0); drawBoss(); ctx.restore(); }
+  // door
+  {
+    const x = door.x - camX;
+    ctx.fillStyle = doorOpen ? "#f5e642" : "#6a4a2a";
+    rr(x, door.y, door.w, door.h, 8); ctx.fill();
+    ctx.strokeStyle = "#3a2a1a"; ctx.lineWidth = 3; ctx.stroke();
+    if (doorOpen){
+      ctx.fillStyle = "#fff"; ctx.font = "bold 13px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("NEXT", x+door.w/2, door.y+door.h/2); ctx.textAlign = "left";
+      // wreath
+      ctx.strokeStyle = "#2a7a2a"; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(x+door.w/2, door.y+34, 12, 0, 7); ctx.stroke();
+      ctx.fillStyle = "#c0392b"; ctx.beginPath(); ctx.arc(x+door.w/2, door.y+46, 4, 0, 7); ctx.fill();
+    } else {
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("LOCKED", x+door.w/2, door.y+door.h/2); ctx.textAlign = "left";
+    }
+  }
+}
+
+function drawSelect(){
+  const t = Date.now()/1000;
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, "#0a1430"); g.addColorStop(1, "#1d4a6e");
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = "#fff";
+  for (const s of snow){ ctx.beginPath(); ctx.arc(s.x, (s.y + Date.now()/40*s.v)%H, s.s, 0, 7); ctx.fill(); }
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f5e642"; ctx.font = "bold 42px Courier New";
+  ctx.fillText("VINTER GAMES", W/2, 70);
+  ctx.fillStyle = "#a8d8ff"; ctx.font = "20px Courier New";
+  ctx.fillText("Grumbles the Grump stole Santa's presents!", W/2, 104);
+  ctx.font = "bold 22px Courier New"; ctx.fillStyle = "#fff";
+  ctx.fillText("CHOOSE YOUR HERO", W/2, 130);
+  const faces = [0,1,2];
+  for (let i=0;i<3;i++){
+    const c = cards[i], sel = i === heroIdx;
+    ctx.fillStyle = sel ? "rgba(245,230,102,.18)" : "rgba(255,255,255,.07)";
+    rr(c.x, c.y, c.w, c.h, 14); ctx.fill();
+    ctx.strokeStyle = sel ? "#f5e642" : "rgba(255,255,255,.3)"; ctx.lineWidth = sel?4:2; ctx.stroke();
+    if (sel){ ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 3;
+      rr(c.x-6, c.y-6, c.w+12, c.h+12, 16); ctx.stroke(); }
+    const img = heroImgs[i];
+    if (img.complete && img.naturalWidth){
+      // crop-to-fill the card's art window
+      const iw = c.w-28, ih = 150, sc = Math.max(iw/img.naturalWidth, ih/img.naturalHeight);
+      const sw = iw/sc, sh = ih/sc;
+      ctx.save(); ctx.beginPath(); ctx.rect(c.x+14, c.y+14, iw, ih); ctx.clip();
+      ctx.drawImage(img, c.x+14 + (iw - img.naturalWidth*sc)/2, c.y+14 + (ih - img.naturalHeight*sc)/2, img.naturalWidth*sc, img.naturalHeight*sc);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2;
+      ctx.strokeRect(c.x+14, c.y+14, iw, ih);
+    } else {
+      ctx.save(); ctx.translate(c.x+c.w/2 - 24, c.y+120); ctx.scale(2.2, 2.2);
+      drawHero(0, 0, 1, t*3 + i, i);
+      ctx.restore();
+    }
+    ctx.fillStyle = "#fff"; ctx.font = "bold 18px Courier New";
+    ctx.fillText(HEROES[i].name, c.x+c.w/2, c.y+196);
+    ctx.fillStyle = "#a8d8ff"; ctx.font = "12px Courier New";
+    wrapText(HEROES[i].blurb, c.x+c.w/2, c.y+220, c.w-20, 15);
+    // tiny in-game sprite preview
+    ctx.save(); ctx.translate(c.x+c.w/2 - 20, c.y+246); ctx.scale(1.1, 1.1);
+    drawHero(0, 0, 1, t*3 + i, i);
+    ctx.restore();
+  }
+  ctx.fillStyle = "#f5e642"; ctx.font = "bold 20px Courier New";
+  ctx.fillText("TAP YOUR HERO, THEN TAP  ▶  TO START", W/2, 478);
+  ctx.fillStyle = "#a8d8ff"; ctx.font = "14px Courier New";
+  ctx.fillText("(or ← → to pick, SPACE to start)", W/2, 502);
+  ctx.textAlign = "left";
+}
+function wrapText(text, x, y, maxW, lh){
+  const words = text.split(" "); let line = "", yy = y;
+  for (const w of words){
+    if (ctx.measureText(line + w).width > maxW){ ctx.fillText(line, x, yy); line = w + " "; yy += lh; }
+    else line += w + " ";
+  }
+  ctx.fillText(line, x, yy);
+}
+
+function draw(){
+  const t = Date.now()/1000;
+  if (state === "select"){ drawSelect(); return; }
+  drawBackground();
+  drawWorld();
+  // hero
+  drawHero(hero.x - camX, hero.y, hero.face, hero.walk, heroIdx);
+  // DISCO OVERLAY — flashing color washes + light beams
+  if (discoT > 0){
+    const beat = Math.floor(Date.now()/130) % 4;
+    const cols = ["rgba(255,60,120,.22)","rgba(60,120,255,.22)","rgba(80,255,120,.22)","rgba(255,220,60,.22)"];
+    ctx.fillStyle = cols[beat]; ctx.fillRect(0,0,W,H);
+    for (let b=0;b<5;b++){
+      const bx = (b*220 + (Date.now()/7)%220) % (W+200) - 100;
+      ctx.fillStyle = cols[(b+beat)%4];
+      ctx.beginPath(); ctx.moveTo(bx, -20); ctx.lineTo(bx+70, -20); ctx.lineTo(bx+150, H); ctx.lineTo(bx+30, H); ctx.fill();
+    }
+    ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New"; ctx.textAlign = "center";
+    ctx.fillText("🪩 " + discoT.toFixed(1), W/2, 40); ctx.textAlign = "left";
+  }
+  // HUD
+  const hud = document.getElementById("hud");
+  hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(hp) + "🤍".repeat(maxHP-hp) + " &nbsp; 🍬×" + canes + (jetpackT>0 ? " &nbsp; 🚀"+jetpackT.toFixed(1)+"s" : "") + " &nbsp; ⭐" + score + " &nbsp; <span style='color:#8fd'>L" + level + " " + LEVELS[level].name + "</span>";
+  // banner
+  if (bannerT > 0){
+    ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, H/2-56, W, 96);
+    ctx.fillStyle = "#f5e642"; ctx.font = "bold 30px Courier New"; ctx.textAlign = "center";
+    ctx.fillText(banner, W/2, H/2-10);
+    ctx.fillStyle = "#fff"; ctx.font = "17px Courier New";
+    ctx.fillText(LEVELS[level].sub, W/2, H/2+22);
+    ctx.textAlign = "left";
+  }
+  if (paused){
+    ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 40px Courier New"; ctx.textAlign = "center";
+    ctx.fillText("PAUSED", W/2, H/2); ctx.font = "16px Courier New";
+    ctx.fillText("press P to resume", W/2, H/2+40); ctx.textAlign = "left";
+  }
+  if (state === "dead"){
+    ctx.fillStyle = "rgba(0,0,0,.65)"; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = "#e05a5a"; ctx.font = "bold 40px Courier New"; ctx.textAlign = "center";
+    ctx.fillText(deadT < 1 ? "OH SNOW!" : "OH SNOW! TRY AGAIN", W/2, H/2-20);
+    ctx.fillStyle = "#fff"; ctx.font = "18px Courier New";
+    ctx.fillText("tap screen / press SPACE to retry", W/2, H/2+30);
+    ctx.textAlign = "left";
+  }
+  if (state === "victory"){
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, "#0a1430"); g.addColorStop(1, "#2a5a3e");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = "#fff";
+    for (const s of snow){ ctx.beginPath(); ctx.arc(s.x, (s.y + winT*40*s.v)%H, s.s, 0, 7); ctx.fill(); }
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f5e642"; ctx.font = "bold 40px Courier New";
+    ctx.fillText("🎄 VINTER GAMES CHAMPION! 🎄", W/2, H/2-60);
+    ctx.fillStyle = "#fff"; ctx.font = "22px Courier New";
+    ctx.fillText(HEROES[heroIdx].name + " brought the presents home!", W/2, H/2-10);
+    ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
+    ctx.fillText("Final score: " + score, W/2, H/2+30);
+    ctx.fillText("tap / SPACE to play again", W/2, H/2+64);
+    // celebrating heroes
+    ctx.save(); ctx.translate(W/2-80, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
+    ctx.save(); ctx.translate(W/2+60, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
+    ctx.textAlign = "left";
+  }
+}
+
+// --- main loop ---
+let last = Date.now();
+function loop(){
+  const now = Date.now(), dt = Math.min(.033, (now-last)/1000); last = now;
+  // ambient weather motion even when paused-ish states
+  for (const s of snow){ s.y += s.v; if (s.y > H) { s.y = -4; s.x = Math.random()*W; } }
+  for (const r of rain){ r.y += r.v; if (r.y > H) { r.y = -10; r.x = Math.random()*W; } }
+  for (const e of embers){ e.y -= e.v; if (e.y < 0){ e.y = H; e.x = Math.random()*W; } }
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
