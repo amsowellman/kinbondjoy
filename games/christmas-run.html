@@ -345,8 +345,7 @@ cvs.addEventListener("pointerdown", e=>{
     for (let i=0;i<cards.length;i++){
       const c = cards[i];
       if (mx>=c.x && mx<=c.x+c.w && my>=c.y && my<=c.y+c.h){
-        if (heroIdx === i){ state = "play"; loadLevel(1); beep(880,.2,"triangle",.15); } // tap hero again = start
-        else { heroIdx = i; beep(660+i*120,.12,"square",.12); }
+        heroIdx = i; beep(660+i*120,.12,"square",.12); // tap always just selects
       }
     }
     if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){
@@ -1116,7 +1115,7 @@ function drawSelect(){
       ctx.restore();
     }
     ctx.fillStyle = "#fff"; ctx.font = "bold 18px Courier New";
-    ctx.fillText(HEROES[i].name, c.x+c.w/2, c.y+196);
+    ctx.fillText(HEROES[i].name + (i === heroIdx ? " ✓" : ""), c.x+c.w/2, c.y+196);
     ctx.fillStyle = "#a8d8ff"; ctx.font = "12px Courier New";
     wrapText(HEROES[i].blurb, c.x+c.w/2, c.y+220, c.w-20, 15);
     // tiny in-game sprite preview
@@ -1132,7 +1131,7 @@ function drawSelect(){
   ctx.fillStyle = "#fff"; ctx.font = "bold 24px Courier New"; ctx.textAlign = "center";
   ctx.fillText("▶  START!", W/2, START_BTN.y + 37);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
-  ctx.fillText("tap a hero to pick — tap again or START to begin", W/2, 524);
+  ctx.fillText("tap a hero to pick, then hit START", W/2, 524);
   ctx.fillText("(keys: ← → + SPACE  •  gamepad: D-pad + A)", W/2, 524 + 18);
   ctx.textAlign = "left";
 }
