@@ -18,6 +18,9 @@
   @media (orientation:portrait) and (pointer:coarse){ #rotate{display:block;} }
   @media (pointer:coarse){ #pad{display:flex;} #keysHint{display:none;} #touchHint{display:inline;} }
   #touchHint{display:none;}
+  #cut{display:none;position:fixed;inset:0;background:#000;z-index:20;}
+  #cut video{width:100%;height:100%;object-fit:contain;}
+  #cutSkip{position:fixed;bottom:26px;right:26px;z-index:21;display:none;font-size:16px;padding:8px 20px;border-radius:999px;border:1px solid #fff6;background:rgba(0,0,0,.45);color:#fff;cursor:pointer;}
 </style>
 </head>
 <body>
@@ -27,6 +30,8 @@
 </div>
 <div id="hint"><span id="keysHint">Arrows / A-D / gamepad move &nbsp;•&nbsp; Space / W / Up / gamepad A = jump (double-jump!) &nbsp;•&nbsp; X / gamepad X = throw candy cane &nbsp;•&nbsp; P = pause &nbsp;•&nbsp; M = mute</span><span id="touchHint">Use the buttons to move, jump (double-jump!) &amp; throw candy canes • tap screen to retry</span></div>
 <div id="rotate">🔄 Rotate to landscape to save Christmas 🎄</div>
+<div id="cut"><video id="cutv" playsinline></video></div>
+<button id="cutSkip">Skip ▶</button>
 <div id="pad">
   <div class="grp">
     <div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
@@ -78,18 +83,26 @@ function noiseBurst(dur=0.2, vol=0.2){
 // L1: Jingle Bells (bouncy) | L2: cozy harbor waltz | L3: Deck-the-Halls hustle
 const mf = m => 440 * Math.pow(2, (m - 69) / 12);
 const MUSIC = {
-  1: { step: 270, wave: "triangle", vol: .07, notes: [
+  1: { step: 270, wave: "triangle", vol: .07,
+    bass: [36,36,43,43,36,36,41,43], bassEvery: 2,
+    chords: [[60,64,67],[59,62,67],[57,60,65],[59,62,67]], chordEvery: 16, notes: [
     [76,.25],[76,.25],[76,.5],[76,.25],[76,.25],[76,.5],[76,.25],[79,.25],[72,.5],[72,.25],[74,.25],[76,.5],
     [77,.25],[77,.25],[77,.25],[77,.25],[76,.5],[76,.25],[76,.25],[74,.25],[74,.25],[72,.5],[79,.5] ] },
-  2: { step: 400, wave: "sine", vol: .08, notes: [
+  2: { step: 400, wave: "sine", vol: .08,
+    bass: [36,43,36,45,43,38,36,43], bassEvery: 2,
+    chords: [[60,64,67],[57,60,64],[53,57,60],[55,59,62]], chordEvery: 16, notes: [
     [55,.5],[60,.5],[64,.5],[67,1],[69,.5],[67,.5],[64,.5],[60,1],
     [62,.5],[65,.5],[69,.5],[71,1],[67,.5],[64,.5],[60,.5],[55,1] ] },
-  3: { step: 250, wave: "triangle", vol: .07, notes: [ // frosty peak romp
+  3: { step: 250, wave: "triangle", vol: .07,
+    bass: [36,36,43,43,45,45,43,43], bassEvery: 2,
+    chords: [[60,64,67],[57,60,64],[55,59,62],[59,62,67]], chordEvery: 16, notes: [ // frosty peak romp
     [72,.5],[72,.25],[74,.25],[76,.5],[74,.25],[72,.25],[69,.5],[72,.5],
     [67,.5],[69,.25],[71,.25],[72,.5],[71,.25],[69,.25],[67,.5],[64,.5],
     [72,.5],[72,.25],[74,.25],[76,.5],[74,.25],[72,.25],[69,.5],[72,.5],
     [74,.5],[76,.25],[79,.25],[81,.5],[79,.5],[76,.5] ] },
-  4: { step: 235, wave: "square", vol: .055, notes: [
+  4: { step: 235, wave: "square", vol: .055,
+    bass: [36,43,36,41,43,36,43,43], bassEvery: 2,
+    chords: [[60,64,67],[55,59,62],[57,60,65],[59,62,67]], chordEvery: 16, notes: [
     [79,.5],[76,.25],[76,.25],[79,.5],[76,.25],[76,.25],[79,.25],[74,.25],[72,.5],[69,.5],
     [72,.5],[74,.25],[76,.25],[72,.5],[76,.5],[79,.5],[76,.25],[76,.25],[74,.5],[72,.5] ] },
 };
@@ -110,9 +123,19 @@ function startMusic(){
   let i = 0;
   musicTimer = setInterval(()=>{
     if (paused) return;
-    const [m, d] = M.notes[i % M.notes.length]; i++;
+    const step = i; i++;
+    const [m, d] = M.notes[step % M.notes.length];
     playNote(mf(m), d, M.wave, M.vol);
-    if (i % 4 === 2) beep(1319, .07, "sine", .04); // sleigh bell shimmer
+    if (M.bass && step % M.bassEvery === 0) playNote(mf(M.bass[Math.floor(step/M.bassEvery) % M.bass.length]), .28, "sawtooth", .085);
+    if (M.chords && step % M.chordEvery === 0){
+      const triad = M.chords[Math.floor(step/M.chordEvery) % M.chords.length];
+      for (const n of triad) playNote(mf(n), M.chordEvery*M.step/1000*1.05, "sine", .022);
+    }
+    // sleigh percussion
+    noiseBurst(.018, .028);                                   // jingle hats
+    if (step % 4 === 0) beep(75, .09, "sine", .13);           // soft kick
+    if (step % 8 === 4) noiseBurst(.06, .05);                 // brush snare
+    if (step % 4 === 2) beep(1319, .07, "sine", .04);         // bell shimmer
   }, M.step);
 }
 function startDiscoMusic(){
@@ -128,6 +151,43 @@ function startDiscoMusic(){
   }, 145);
 }
 function stopMusic(){ if (musicTimer){ clearInterval(musicTimer); musicTimer = null; } }
+// --- voice lines (ElevenLabs via Venice) ---
+const voiceCache = {};
+function speak(name){
+  if (muted || state === "cut") return;
+  try {
+    let a = voiceCache[name];
+    if (!a){ a = new Audio("audio/vo-" + name + ".mp3"); a.preload = "auto"; voiceCache[name] = a; }
+    if (a.paused || a.ended){ a.currentTime = 0; a.volume = .9; a.play().catch(()=>{}); }
+  } catch(e){}
+}
+// --- cutscenes (grok-imagine via Venice) ---
+const cutEl = document.getElementById("cut"), cutV = document.getElementById("cutv"), cutSkip = document.getElementById("cutSkip");
+function startCutscene(n, next){
+  state = "cut"; cutNext = next; stopMusic();
+  cutEl.style.display = "block"; cutSkip.style.display = "block";
+  cutV.src = "audio/cutscene-" + n + ".mp4";
+  cutV.muted = muted;
+  cutV.play().catch(()=>{ endCutscene(); });
+}
+cutV.addEventListener("ended", ()=>endCutscene());
+cutSkip.addEventListener("click", endCutscene);
+cutSkip.addEventListener("touchstart", e=>{ e.preventDefault(); endCutscene(); }, {passive:false});
+function endCutscene(){
+  if (state !== "cut") return;
+  try { cutV.pause(); } catch(e){}
+  cutV.src = ""; cutEl.style.display = "none"; cutSkip.style.display = "none";
+  if (cutNext === "victory"){
+    state = "victory"; winT = 0;
+    speak("victory");
+  } else {
+    state = "play";
+    loadLevel(cutNext, true);
+    startMusic();
+    speak("intro-l" + cutNext);
+  }
+  cutNext = null;
+}
 
 // --- input ---
 const keys = {};
@@ -135,6 +195,7 @@ addEventListener("keydown", e=>{
   if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
   keys[e.key.toLowerCase()] = true;
   if (e.key.toLowerCase() === "m") toggleMute();
+  if (state === "select" && !window._selSpoke){ window._selSpoke = true; setTimeout(()=>speak("select"), 300); }
   if (e.key.toLowerCase() === "p" && state === "play") paused = !paused;
   if (state === "select") selectKey(e);
   if ((state === "dead" || state === "gameover") && (e.key === " " || e.key === "Enter")) retryLevel();
@@ -155,7 +216,7 @@ bindBtn("bL","arrowleft"); bindBtn("bR","arrowright");
 bindBtn("bJ"," "); bindBtn("bS","x");
 document.getElementById("bP").addEventListener("touchstart", e=>{ e.preventDefault(); if (state==="play") paused = !paused; }, {passive:false});
 document.getElementById("bP").addEventListener("mousedown", ()=>{ if (state==="play") paused = !paused; });
-function toggleMute(){ muted = !muted; if (muted) stopMusic(); else if (state === "play") startMusic(); }
+function toggleMute(){ muted = !muted; if (muted) stopMusic(); else if (state === "play") startMusic(); try { cutV.muted = muted; } catch(e){} }
 function left(){ return keys["arrowleft"] || keys["a"] || GP.l; }
 function right(){ return keys["arrowright"] || keys["d"] || GP.r; }
 function jumpHeld(){ return keys[" "] || keys["w"] || keys["arrowup"] || GP.jump; }
@@ -173,7 +234,8 @@ function pollGamepad(){
       GP.throwB = !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[3]&&g.buttons[3].pressed) || !!(g.buttons[5]&&g.buttons[5].pressed);
       const a = GP.jump, start = !!(g.buttons[9] && g.buttons[9].pressed);
       if ((a || start) && !GP.aPrev){
-        if (state === "select"){ state = "play"; loadLevel(1); beep(880,.2,"triangle",.15); }
+        if (state === "cut") endCutscene();
+        else if (state === "select"){ state = "play"; loadLevel(1); beep(880,.2,"triangle",.15); }
         else if (state === "dead" || state === "gameover") retryLevel();
         else if (state === "victory") location.reload();
       }
@@ -206,7 +268,8 @@ const heroImgs = [1,2,3].map(n=>{
 });
 
 // --- game state ---
-let state = "select"; // select | play | dead | gameover | victory
+let state = "select"; // select | play | dead | gameover | victory | cut
+let cutNext = null;
 let selT = 0, deadT = 0, winT = 0;
 let score = 0, hp = 5, maxHP = 5, canes = 3;
 let level = 1, hero = { x:100, y:400, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0 };
@@ -351,6 +414,8 @@ cvs.addEventListener("pointerdown", e=>{
     if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){
       state = "play"; loadLevel(1); beep(880,.2,"triangle",.15);
     }
+  } else if (state === "cut"){
+    endCutscene();
   } else if (state === "dead" || state === "gameover"){
     retryLevel();
   } else if (state === "victory"){
@@ -459,6 +524,7 @@ function update(dt){
     if (!c.got && Math.hypot(c.x-(hero.x+hero.w/2), c.y-(hero.y+hero.h/2)) < 48){
       c.got = true; discoT = 10; score += 50;
       banner = "🪩 DISCO TIME! ENEMIES ARE DANCING!"; bannerT = 3;
+      speak("disco");
       startDiscoMusic();
       for (let k=0;k<6;k++) beep(600+k*150,.1,"square",.1);
     }
@@ -501,6 +567,7 @@ function update(dt){
 
   // boss
   if (boss && !boss.dead){
+    if (!boss.introDone && boss.x - camX < W - 160){ boss.introDone = true; speak(boss.skin === "santa" ? "santa-intro" : "grump-intro"); }
     boss.t += dt; boss.hurtT = Math.max(0, boss.hurtT - dt);
     boss.x += boss.vx * dt;
     if (boss.x < boss.minX || boss.x > boss.maxX){ boss.vx *= -1; boss.x = Math.max(boss.minX, Math.min(boss.maxX, boss.x)); }
@@ -514,14 +581,14 @@ function update(dt){
     for (const pr of projectiles){
       if (pr.type === "cane" && Math.hypot(pr.x-(boss.x+boss.w/2), pr.y-(boss.y+boss.h/2)) < 70){
         pr.t = 0; if (boss.hurtT <= 0){ boss.hp--; boss.hurtT = .5; noiseBurst(.15,.2); score += 30;
-          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); } }
+          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : "grump-lose"); } }
       }
     }
     // stomp boss
     if (aabb(hero, boss)){
       if (hero.vy > 100 && hero.y+hero.h < boss.y + 60){
         hero.vy = -JUMP; if (boss.hurtT <= 0){ boss.hp -= 2; boss.hurtT = .6; noiseBurst(.2,.25);
-          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); } }
+          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : "grump-lose"); } }
       } else hit(1);
     }
     for (const p of bossProj){
@@ -538,12 +605,10 @@ function update(dt){
   else if (!doorOpen) doorOpen = true;
   if (aabb(hero, door) && doorOpen){
     if (level < 4){
-      score += 100; level++;
-      const keep = hp;
-      loadLevel(level, true); hp = keep;
+      score += 100;
+      startCutscene(level, level + 1);
     } else {
-      state = "victory"; winT = 0; stopMusic();
-      beep(523,.2,"triangle",.15); beep(659,.2,"triangle",.15); beep(784,.3,"triangle",.15); beep(1047,.5,"triangle",.15);
+      startCutscene(4, "victory");
     }
   }
 
