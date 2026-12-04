@@ -153,6 +153,7 @@ function startDiscoMusic(){
 function stopMusic(){ if (musicTimer){ clearInterval(musicTimer); musicTimer = null; } }
 // --- voice lines (ElevenLabs via Venice) ---
 const voiceCache = {};
+function vib(ms){ try { if (navigator.vibrate) navigator.vibrate(ms); } catch(e){} }
 function speak(name){
   if (muted || state === "cut") return;
   try {
@@ -180,7 +181,10 @@ function endCutscene(){
   cutEl.style.display = "none"; cutSkip.style.display = "none";
   if (cutNext === "victory"){
     state = "victory"; winT = 0;
+    if (score > (bestScores[heroIdx]||0)){ bestScores[heroIdx] = score; newBest = true; saveProgress(); } else newBest = false;
     speak("victory");
+  } else if (cutNext === "resume"){
+    state = "play"; startMusic();
   } else {
     state = "play";
     loadLevel(cutNext, true);
@@ -198,12 +202,30 @@ addEventListener("keydown", e=>{
   if (state === "select" && !window._selSpoke){ window._selSpoke = true; setTimeout(()=>{ if (state === "select") speak("select"); }, 300); }
   if (e.key.toLowerCase() === "p" && state === "play"){ paused = !paused; pausedSel = 0; return; }
   if (paused && state === "play"){
-    if (e.key === "ArrowUp" || e.key === "w"){ pausedSel = (pausedSel+3)%4; }
-    else if (e.key === "ArrowDown" || e.key === "s"){ pausedSel = (pausedSel+1)%4; }
-    else if (e.key === " " || e.key === "Enter") pauseAction(pausedSel);
+    if (pauseSub === "cuts"){
+      const n = cutItems().length + 1; // + BACK
+      if (e.key === "ArrowUp" || e.key === "w"){ pauseSel2 = (pauseSel2+n-1)%n; }
+      else if (e.key === "ArrowDown" || e.key === "s"){ pauseSel2 = (pauseSel2+1)%n; }
+      else if (e.key === " " || e.key === "Enter"){
+        if (pauseSel2 >= cutItems().length){ pauseSub = null; pauseSel2 = 0; }
+        else { paused = false; const it = cutItems()[pauseSel2]; startCutscene(it.k, "resume"); }
+      }
+      else if (e.key === "Escape" || e.key === "Backspace"){ pauseSub = null; pauseSel2 = 0; }
+    } else {
+      if (e.key === "ArrowUp" || e.key === "w"){ pausedSel = (pausedSel+PAUSE_ITEMS.length-1)%PAUSE_ITEMS.length; }
+      else if (e.key === "ArrowDown" || e.key === "s"){ pausedSel = (pausedSel+1)%PAUSE_ITEMS.length; }
+      else if (e.key === " " || e.key === "Enter") pauseAction(pausedSel);
+    }
     return;
   }
   if (state === "select") selectKey(e);
+  else if (state === "levelsel"){
+    if (["ArrowLeft","ArrowUp","a","w"].includes(e.key) && selLevel > 1){ selLevel--; beep(500,.07,"square",.08); }
+    if (["ArrowRight","ArrowDown","d","s"].includes(e.key) && selLevel < unlockedLevel){ selLevel++; beep(600,.07,"square",.08); }
+    if (e.key === " " || e.key === "Enter") startGame();
+    if (e.key === "Escape" || e.key === "Backspace"){ state = "select"; }
+    return;
+  }
   if ((state === "dead" || state === "gameover") && (e.key === " " || e.key === "Enter")) retryLevel();
   if (state === "victory" && (e.key === " " || e.key === "Enter")) location.reload();
 });
@@ -243,13 +265,23 @@ function pollGamepad(){
       const du = !!(g.buttons[12] && g.buttons[12].pressed) || (g.axes[1]||0) < -0.5;
       const dd = !!(g.buttons[13] && g.buttons[13].pressed) || (g.axes[1]||0) > 0.5;
       if (paused && state === "play"){
-        if (du && !GP.uPrev) pausedSel = (pausedSel+3)%4;
-        if (dd && !GP.dPrev) pausedSel = (pausedSel+1)%4;
-        if (confirmEdge) pauseAction(pausedSel);
-        else if (start && !GP.startPrev) paused = false;
+        if (pauseSub === "cuts"){
+          const n = cutItems().length + 1;
+          if (du && !GP.uPrev) pauseSel2 = (pauseSel2+n-1)%n;
+          if (dd && !GP.dPrev) pauseSel2 = (pauseSel2+1)%n;
+          if (confirmEdge){
+            if (pauseSel2 >= cutItems().length){ pauseSub = null; pauseSel2 = 0; }
+            else { paused = false; const it = cutItems()[pauseSel2]; startCutscene(it.k, "resume"); }
+          }
+        } else {
+          if (du && !GP.uPrev) pausedSel = (pausedSel+PAUSE_ITEMS.length-1)%PAUSE_ITEMS.length;
+          if (dd && !GP.dPrev) pausedSel = (pausedSel+1)%PAUSE_ITEMS.length;
+          if (confirmEdge) pauseAction(pausedSel);
+          else if (start && !GP.startPrev) paused = false;
+        }
       } else if (confirmEdge){
         if (state === "cut") endCutscene();
-        else if (state === "select") startGame();
+        else if (state === "select"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); }
         else if (state === "dead" || state === "gameover") retryLevel();
         else if (state === "victory") location.reload();
       }
@@ -257,6 +289,14 @@ function pollGamepad(){
       if (start && !GP.startPrev && state === "play" && !paused){ paused = true; pausedSel = 0; }
       GP.startPrev = start;
       GP.uPrev = du; GP.dPrev = dd;
+      if (state === "levelsel"){
+        if ((GP.l && !GP.lPrev) || (du && !GP.uPrev)){ if (selLevel > 1){ selLevel--; beep(500,.07,"square",.08); } }
+        if ((GP.r && !GP.rPrev) || (dd && !GP.dPrev)){ if (selLevel < unlockedLevel){ selLevel++; beep(600,.07,"square",.08); } }
+        if (confirmEdge) startGame();
+        const xb = !!(g.buttons[2] && g.buttons[2].pressed);
+        if (xb && !GP.xPrev){ state = "select"; }
+        GP.xPrev = xb;
+      }
       if (state === "select"){
         if (GP.l && !GP.lPrev){ heroIdx = (heroIdx+2)%3; beep(500,.08,"square",.1); }
         if (GP.r && !GP.rPrev){ heroIdx = (heroIdx+1)%3; beep(600,.08,"square",.1); }
@@ -278,23 +318,47 @@ const HEROES = [
 ];
 let heroIdx = 0;
 
+// --- persistent storage (safe if localStorage is blocked) ---
+function storeGet(key, def){
+  try { const v = localStorage.getItem("vg_" + key); return v === null ? def : JSON.parse(v); } catch(e){ return def; }
+}
+function storeSet(key, val){ try { localStorage.setItem("vg_" + key, JSON.stringify(val)); } catch(e){} }
+let bestScores = storeGet("best", [0,0,0]);        // best score per hero
+let unlockedLevel = storeGet("unlocked", 1);        // highest level beaten (1..4)
+let easyMode = storeGet("easy", false);             // easy mode toggle
+let bestPresents = storeGet("bestPresents", [0,0,0,0]); // best hidden-present count per level
+let selLevel = 1;                                    // level chosen on the level-select screen
+let checkpoint = null, hiddenPresents = [], hiddenGot = 0;
+let shakeT = 0;                                      // boss ground-pound screen shake
+function saveProgress(){ storeSet("best", bestScores); storeSet("unlocked", unlockedLevel); storeSet("easy", easyMode); storeSet("bestPresents", bestPresents); }
+
 // --- game state ---
-let state = "select"; // select | play | dead | gameover | victory | cut
+let state = "select"; // select | levelsel | play | dead | gameover | victory | cut
 let cutNext = null, pausedSel = 0;
-const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO"];
+let lastSafe = { x: 80, y: 400 }; // last grounded position (easy-mode pit rescue)
+let newBest = false;
+const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES"];
+let pauseSub = null, pauseSel2 = 0; // submenu: replay cutscenes
+function cutItems(){ // cutscene k shows the trip from level k; reachable once level k+1 (or victory, k=4) is unlocked
+  const items = [];
+  for (let k=1;k<=4;k++) if (unlockedLevel >= k+1) items.push({ k, label: "🎬 CUTSCENE " + k + " — " + LEVEL_NAMES[k-1] + " → " + (k<4 ? LEVEL_NAMES[k] : "VICTORY") });
+  return items;
+}
 function startGame(){
   score = 0; hp = maxHP; canes = 3;
-  state = "play"; loadLevel(1);
+  maxHP = easyMode ? 8 : 5; hp = maxHP;
+  state = "play"; loadLevel(selLevel);
   beep(880,.2,"triangle",.15);
 }
 function pauseAction(i){
-  if (i === 0){ paused = false; }
-  else if (i === 1){ paused = false; hp = maxHP; loadLevel(level, true); }
-  else if (i === 2){ paused = false; startGame(); }
+  if (i === 0){ paused = false; pauseSub = null; }
+  else if (i === 1){ paused = false; pauseSub = null; hp = maxHP; loadLevel(level, true); }
+  else if (i === 2){ paused = false; pauseSub = null; score = 0; canes = 3; maxHP = easyMode ? 8 : 5; hp = maxHP; state = "play"; loadLevel(1); }
   else if (i === 3){
-    paused = false; stopMusic(); state = "select"; selT = 0;
+    paused = false; stopMusic(); state = "select"; selT = 0; pauseSub = null;
     window._selSpoke = false;
   }
+  else if (i === 4){ pauseSub = "cuts"; pauseSel2 = 0; }
 }
 let selT = 0, deadT = 0, winT = 0;
 let score = 0, hp = 5, maxHP = 5, canes = 3;
@@ -327,6 +391,7 @@ const LEVELS = {
   canePicks:[[700,300],[2200,250],[3900,300],[4600,200]],
   hearts:[[1600,380],[3300,350],[4800,300]],
   jetpacks:[[2650,280]],
+  hidden:[[520,230],[1250,190],[2760,230],[4450,250],[5540,150]],
  },
  2: { name:"GIG HARBOR, WASHINGTON", sub:"Watch out — those docks are SLIPPERY!", end:5450,
   plats:[
@@ -345,6 +410,7 @@ const LEVELS = {
   canePicks:[[1000,300],[2500,250],[4200,280]],
   hearts:[[1800,380],[3600,350]],
   jetpacks:[[3080,320],[4700,180]],
+  hidden:[[420,280],[940,200],[1810,250],[3310,250],[5350,150]],
  },
  3: { name:"FROSTBITE PEAKS", sub:"Yeti country! SILLY SANTA awaits at the summit!", end:5400,
   plats:[
@@ -363,6 +429,7 @@ const LEVELS = {
   canePicks:[[800,300],[2100,280],[3400,300],[4400,300],[5100,320]],
   hearts:[[1300,380],[3100,350],[4500,350]],
   jetpacks:[[2460,320],[3900,300]],
+  hidden:[[520,250],[1450,250],[2600,300],[3700,250],[5320,160]],
   boss:{ x:5150, y:352, w:120, h:148, hp:8, skin:"santa", name:"SILLY SANTA" },
  },
  4: { name:"SANTA'S WORKSHOP", sub:"Get the presents back from GRUMBLES!", end:5500, boss:{ x:5250, y:352, w:120, h:148, hp:8, skin:"grump", name:"GRUMBLES" },
@@ -378,6 +445,7 @@ const LEVELS = {
   canePicks:[[800,300],[2100,280],[3400,300],[4400,300],[4700,300]],
   hearts:[[1300,380],[3100,350],[4500,350]],
   jetpacks:[[3600,300]],
+  hidden:[[520,250],[1500,250],[2700,250],[3700,250],[5560,160]],
  },
 };
 
@@ -387,7 +455,7 @@ function loadLevel(n, keepHP){
   plats = L.plats.map(p=>({x:p[0],y:p[1],w:p[2],h:p[3],t:p[4]}));
   coins = L.coins.map(c=>({x:c[0],y:c[1],got:false,ph:Math.random()*6}));
   hazards = (L.hazards||[]).map(h=>({x:h[0],y:h[1],w:40,h:38}));
-  enemies = L.enemies.map(e=>({...e, x0:e.x, dir:1, t:Math.random()*6, hp:e.hp||1}));
+  enemies = L.enemies.map(e=>({ ...e, x0:e.x, dir:1, t:Math.random()*6, hp:e.hp||1, s: easyMode ? Math.round(e.s*0.7) : e.s }));
   hearts = (L.hearts||[]).map(c=>({x:c[0],y:c[1],got:false}));
   discos = (L.discos||[[Math.round(L.end*0.45),300]]).map(c=>({x:c[0],y:c[1],got:false}));
   discoT = 0;
@@ -399,8 +467,22 @@ function loadLevel(n, keepHP){
   for (const p of plats) if (p.t !== 3 && door.x + door.w/2 >= p.x && door.x + door.w/2 <= p.x + p.w) dp = p;
   if (dp) door.y = dp.y - door.h;
   worldEnd = door.x + door.w + 120;
+  // midpoint checkpoint: a small tree seated on a platform near 50% of the level
+  checkpoint = null;
+  {
+    const cx0 = Math.round(L.end * 0.5);
+    for (const p of plats){
+      if (p.t !== 3 && cx0 >= p.x && cx0 <= p.x + p.w){
+        const cx = Math.max(p.x + 40, Math.min(p.x + p.w - 40, cx0));
+        checkpoint = { x: cx, y: p.y, active: false };
+        break;
+      }
+    }
+  }
+  hiddenPresents = (L.hidden||[]).map(c=>({ x:c[0], y:c[1], got:false, ph:Math.random()*6 }));
+  hiddenGot = 0;
   if (L.boss){
-    boss = { x:L.boss.x, y:L.boss.y, w:L.boss.w, h:L.boss.h, vx:-120, hp:L.boss.hp, hpMax:L.boss.hp, skin:L.boss.skin||"grump", name:L.boss.name||"BOSS", t:0, hurtT:0, dead:false, minX:0, maxX:99999 };
+    boss = { x:L.boss.x, y:L.boss.y, w:L.boss.w, h:L.boss.h, vx:-120, hp:L.boss.hp, hpMax:L.boss.hp, skin:L.boss.skin||"grump", name:L.boss.name||"BOSS", t:0, hurtT:0, dead:false, minX:0, maxX:99999, baseY:L.boss.y, vy:0, jumping:false, poundT:0, phase2:false };
     for (const p of plats) if (p.t !== 3 && L.boss.x >= p.x && L.boss.x <= p.x+p.w){ boss.minX = p.x+50; boss.maxX = p.x+p.w-160; }
   }
   else boss = null;
@@ -414,16 +496,74 @@ function loadLevel(n, keepHP){
 }
 function aabb(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 function pauseRects(){
-  return PAUSE_ITEMS.map((_,i)=>({ x: W/2-170, y: 140+i*62, w: 340, h: 48 }));
+  return PAUSE_ITEMS.map((_,i)=>({ x: W/2-170, y: 130+i*56, w: 340, h: 48 }));
+}
+function cutRects(){ return cutItems().map((_,i)=>({ x: W/2-230, y: 130+i*56, w: 460, h: 48 })); }
+// --- level select screen ---
+const LEVEL_NAMES = ["NORTH POLE","GIG HARBOR","FROSTBITE PEAKS","SANTA'S WORKSHOP"];
+function levelRects(){
+  return [0,1,2,3].map(i=>({ x: W/2-330 + (i%2)*340, y: 150 + Math.floor(i/2)*120, w: 300, h: 100 }));
+}
+const BACK_BTN = { x: 40, y: 480, w: 180, h: 44 };
+function drawLevelSel(){
+  const t = Date.now()/1000;
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, "#0a1430"); g.addColorStop(1, "#1d4a6e");
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = "rgba(255,255,255,.7)";
+  for (const s2 of snow){ ctx.beginPath(); ctx.arc(s2.x, (s2.y + Date.now()/40*s2.v)%H, s2.s, 0, 7); ctx.fill(); }
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New";
+  ctx.fillText("CHOOSE LEVEL", W/2, 80);
+  const rects = levelRects();
+  for (let i=0;i<4;i++){
+    const r = rects[i], locked = i+1 > unlockedLevel, sel = selLevel === i+1;
+    ctx.fillStyle = locked ? "rgba(255,255,255,.05)" : (sel ? "rgba(245,230,102,.18)" : "rgba(255,255,255,.08)");
+    rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
+    ctx.strokeStyle = locked ? "rgba(255,255,255,.2)" : (sel ? "#f5e642" : "rgba(255,255,255,.35)");
+    ctx.lineWidth = sel && !locked ? 4 : 2; ctx.stroke();
+    ctx.fillStyle = locked ? "rgba(255,255,255,.35)" : "#fff";
+    ctx.font = "bold 22px Courier New";
+    ctx.fillText((locked ? "🔒 " : "") + "LEVEL " + (i+1), r.x+r.w/2, r.y+42);
+    ctx.font = "15px Courier New"; ctx.fillStyle = locked ? "rgba(255,255,255,.3)" : "#a8d8ff";
+    ctx.fillText(locked ? "LOCKED" : LEVEL_NAMES[i], r.x+r.w/2, r.y+70);
+    if (!locked){
+      ctx.fillStyle = "#f5e642"; ctx.font = "12px Courier New";
+      ctx.fillText("🎁 best " + (bestPresents[i]||0) + "/5", r.x+r.w/2, r.y+90);
+    }
+  }
+  ctx.fillStyle = "rgba(255,255,255,.15)"; rr(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h, 10); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 18px Courier New";
+  ctx.fillText("◀ BACK", BACK_BTN.x+BACK_BTN.w/2, BACK_BTN.y+29);
+  ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
+  ctx.fillText("arrows + SPACE • gamepad D-pad + A", W/2, 500);
+  ctx.textAlign = "left";
 }
 function hit(dmg){
   if (invT > 0) return;
-  hp -= dmg; invT = 1.2; noiseBurst(.15,.18);
+  hp -= dmg; invT = 1.2; noiseBurst(.15,.18); vib(15);
   beep(180,.25,"sawtooth",.15);
-  if (hp <= 0){ hp = 0; state = "dead"; deadT = 0; stopMusic(); }
+  if (hp <= 0){ hp = 0; die(); }
 }
 function die(){
+  // checkpoint respawn: keep pickups, reset enemies + boss, full health
+  if (checkpoint && checkpoint.active && state === "play"){
+    hp = maxHP; hero.x = checkpoint.x - 20; hero.y = checkpoint.y - hero.h - 4;
+    hero.vx = 0; hero.vy = 0; hero.jumps = 0; invT = 2;
+    const L = LEVELS[level];
+    enemies = L.enemies.map(e=>({ ...e, x0:e.x, dir:1, t:Math.random()*6, hp:e.hp||1, s: easyMode ? Math.round(e.s*0.7) : e.s }));
+    if (L.boss){
+      boss = { x:L.boss.x, y:L.boss.y, w:L.boss.w, h:L.boss.h, vx:-120, hp:L.boss.hp, hpMax:L.boss.hp, skin:L.boss.skin||"grump", name:L.boss.name||"BOSS", t:0, hurtT:0, dead:false, minX:0, maxX:99999, introDone:true, baseY:L.boss.y, vy:0, jumping:false, poundT:0, lol:0, phase2:false };
+      for (const p of plats) if (p.t !== 3 && L.boss.x >= p.x && L.boss.x <= p.x+p.w){ boss.minX = p.x+50; boss.maxX = p.x+p.w-160; }
+    }
+    projectiles = []; bossProj = [];
+    banner = "CHECKPOINT RESPAWN!"; bannerT = 2;
+    beep(660,.15,"triangle",.12); beep(880,.2,"triangle",.1);
+    return;
+  }
   state = "dead"; deadT = 0; stopMusic(); noiseBurst(.3,.25);
+  if (score > (bestScores[heroIdx]||0)){ bestScores[heroIdx] = score; newBest = true; saveProgress(); } else newBest = false;
 }
 
 // --- character select ---
@@ -440,16 +580,42 @@ cvs.addEventListener("pointerdown", e=>{
         heroIdx = i; beep(660+i*120,.12,"square",.12); // tap always just selects
       }
     }
+    if (mx>=W-250 && mx<=W-40 && my>=24 && my<=64){ // easy toggle
+      easyMode = !easyMode; saveProgress(); beep(easyMode?740:440,.12,"square",.12);
+    }
     if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){
-      startGame();
+      state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12);
     }
   } else if (state === "cut"){
     endCutscene();
-  } else if (paused){
-    const rects = pauseRects();
-    for (let i=0;i<rects.length;i++){
+  } else if (state === "levelsel"){
+    const rects = levelRects();
+    for (let i=0;i<4;i++){
       const r = rects[i];
-      if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h) pauseAction(i);
+      if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h && i+1 <= unlockedLevel){
+        selLevel = i+1; beep(700+i*60,.1,"square",.1); startGame();
+      }
+    }
+    if (mx>=BACK_BTN.x && mx<=BACK_BTN.x+BACK_BTN.w && my>=BACK_BTN.y && my<=BACK_BTN.y+BACK_BTN.h){
+      state = "select"; beep(300,.1,"square",.08);
+    }
+  } else if (paused){
+    if (pauseSub === "cuts"){
+      const items = cutItems(), rects = cutRects();
+      for (let i=0;i<items.length;i++){
+        const r = rects[i];
+        if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h){
+          paused = false; startCutscene(items[i].k, "resume");
+        }
+      }
+      const br = { x: W/2-170, y: 130 + items.length*56 + 10, w: 340, h: 48 };
+      if (mx>=br.x && mx<=br.x+br.w && my>=br.y && my<=br.y+br.h){ pauseSub = null; pauseSel2 = 0; }
+    } else {
+      const rects = pauseRects();
+      for (let i=0;i<rects.length;i++){
+        const r = rects[i];
+        if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h) pauseAction(i);
+      }
     }
   } else if (state === "dead" || state === "gameover"){
     retryLevel();
@@ -460,7 +626,7 @@ cvs.addEventListener("pointerdown", e=>{
 function selectKey(e){
   if (e.key === "ArrowLeft" || e.key === "a"){ heroIdx = (heroIdx+2)%3; beep(500,.08,"square",.1); }
   if (e.key === "ArrowRight" || e.key === "d"){ heroIdx = (heroIdx+1)%3; beep(600,.08,"square",.1); }
-  if (e.key === " " || e.key === "Enter") startGame();
+  if (e.key === " " || e.key === "Enter"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); }
 }
 function retryLevel(){
   if (state === "gameover"){ score = 0; state = "play"; loadLevel(1); }
@@ -474,13 +640,17 @@ function update(dt){
   if (state !== "play") { if (state === "dead") deadT += dt; if (state === "victory") winT += dt; return; }
   if (paused) return;
   bannerT = Math.max(0, bannerT - dt);
+  shakeT = Math.max(0, shakeT - dt);
   invT = Math.max(0, invT - dt);
   jetpackT = Math.max(0, jetpackT - dt);
 
-  // hero movement
+  // hero movement (stunned after a boss ground pound: no control)
   const acc = 2600, fr = .82;
-  if (left()) { hero.vx -= acc*dt; hero.face = -1; }
-  if (right()) { hero.vx += acc*dt; hero.face = 1; }
+  if (hero.stunT > 0){ hero.stunT -= dt; }
+  else {
+    if (left()) { hero.vx -= acc*dt; hero.face = -1; }
+    if (right()) { hero.vx += acc*dt; hero.face = 1; }
+  }
   if (!left() && !right()) hero.vx *= fr;
   hero.vx = Math.max(-MOVE, Math.min(MOVE, hero.vx));
   // jetpack: hold jump to thrust
@@ -508,11 +678,18 @@ function update(dt){
       hero.y = p.y + p.h; hero.vy = 0;
     }
   }
-  if (hero.y > H + 80) die();
+  if (hero.y > H + 80){
+    if (easyMode && state === "play"){
+      hp -= 1; invT = 1.2; beep(180,.25,"sawtooth",.15);
+      if (hp <= 0){ hp = 0; die(); }
+      else { hero.x = lastSafe.x; hero.y = lastSafe.y - 4; hero.vy = 0; hero.vx = 0; hero.jumps = 0; banner = "OUCH! WATCH THE PIT!"; bannerT = 1.5; }
+    } else die();
+  }
   hero.x = Math.max(0, hero.x);
   const L = LEVELS[level];
   if (hero.x > worldEnd) hero.x = worldEnd;
   hero.walk += Math.abs(hero.vx)*dt*.06;
+  if (hero.onGround) lastSafe = { x: hero.x, y: hero.y };
 
   // throw candy cane
   if ((keys["x"] || GP.throwB) && !hero._xlock && canes > 0){
@@ -553,6 +730,21 @@ function update(dt){
       c.got = true; canes += 3; score += 5; beep(880,.1,"square",.12); beep(1170,.12,"square",.1);
     }
   }
+  // midpoint checkpoint tree
+  if (checkpoint && !checkpoint.active){
+    if (Math.abs(hero.x + hero.w/2 - checkpoint.x) < 42 && Math.abs((hero.y+hero.h) - checkpoint.y) < 60){
+      checkpoint.active = true; banner = "CHECKPOINT REACHED!"; bannerT = 2;
+      beep(880,.12,"triangle",.12); beep(1175,.2,"triangle",.1); vib(20);
+    }
+  }
+  // hidden presents (5 per level, faint until you get close)
+  for (const hp2 of hiddenPresents){
+    if (!hp2.got && Math.hypot(hp2.x-(hero.x+hero.w/2), hp2.y-(hero.y+hero.h/2)) < 42){
+      hp2.got = true; hiddenGot++; score += 100;
+      beep(1320,.1,"triangle",.12); vib(15);
+      if (hiddenGot === 5){ score += 500; banner = "ALL 5 HIDDEN PRESENTS! +500"; bannerT = 3; beep(660,.15,"triangle",.12); beep(880,.15,"triangle",.12); beep(1100,.25,"triangle",.12); }
+    }
+  }
   // DISCO BALL — 10 seconds of flashing lights + party mode
   for (const c of discos){
     if (!c.got && Math.hypot(c.x-(hero.x+hero.w/2), c.y-(hero.y+hero.h/2)) < 48){
@@ -587,7 +779,7 @@ function update(dt){
     const ex = e.x-24, ey = e.y-52, ew = 48, eh = 52;
     if (aabb(hero, {x:ex,y:ey,w:ew,h:eh})){
       if (hero.vy > 100 && hero.y+hero.h < ey + 34){
-        e.hp--; hero.vy = -JUMP*.8; hero.jumps = 1; noiseBurst(.1,.15);
+        e.hp--; hero.vy = -JUMP*.8; hero.jumps = 1; noiseBurst(.1,.15); vib(20);
         if (e.hp <= 0){ e.dead = true; score += 25; }
       } else hit(1);
     }
@@ -602,10 +794,29 @@ function update(dt){
   // boss
   if (boss && !boss.dead){
     if (!boss.introDone && boss.x - camX < W - 160){ boss.introDone = true; speak(boss.skin === "santa" ? "santa-intro" : "grump-intro"); }
+    // PHASE 2 at half health: faster, throw-happier, ground pounds
+    if (!boss.phase2 && boss.hp <= boss.hpMax/2){
+      boss.phase2 = true; boss.hurtT = 1;
+      banner = boss.skin === "santa" ? "SILLY SANTA IS GIGGLING MAD!" : "GRUMBLES IS FURIOUS!"; bannerT = 3;
+      boss.vx *= (easyMode ? 1.2 : 1.4); vib(40); beep(150,.4,"sawtooth",.15);
+    }
     boss.t += dt; boss.hurtT = Math.max(0, boss.hurtT - dt);
     boss.x += boss.vx * dt;
     if (boss.x < boss.minX || boss.x > boss.maxX){ boss.vx *= -1; boss.x = Math.max(boss.minX, Math.min(boss.maxX, boss.x)); }
-    if (Math.random() < dt*0.9){
+    // phase-2 ground pound: leap up, slam down, shake + stun a standing hero
+    if (boss.phase2){
+      boss.poundT += dt;
+      if (!boss.jumping && boss.poundT > (easyMode ? 5 : 3.5)){ boss.jumping = true; boss.vy = -650; boss.poundT = 0; beep(200,.2,"square",.12); }
+    }
+    if (boss.jumping){
+      boss.vy += 1900*dt; boss.y += boss.vy*dt;
+      if (boss.y >= boss.baseY && boss.vy > 0){
+        boss.y = boss.baseY; boss.jumping = false;
+        shakeT = 0.6; noiseBurst(.25,.25); beep(70,.3,"sine",.2); vib(50);
+        if (hero.onGround && Math.abs((hero.x+hero.w/2)-(boss.x+boss.w/2)) < 420) hero.stunT = easyMode ? 0.6 : 1.0;
+      }
+    }
+    if (Math.random() < dt*(boss.phase2 ? 1.8 : 0.9)){
       const dx = (hero.x - boss.x) * 0.7;
       bossProj.push({x:boss.x+boss.w/2, y:boss.y+30, vx:dx*1.1 + (Math.random()-.5)*120, vy:-260, t:2.2, skin:boss.skin});
       beep(boss.skin === "santa" ? 330 : 220, .15, "sawtooth", .1);
@@ -614,14 +825,14 @@ function update(dt){
     // cane hits boss
     for (const pr of projectiles){
       if (pr.type === "cane" && Math.hypot(pr.x-(boss.x+boss.w/2), pr.y-(boss.y+boss.h/2)) < 70){
-        pr.t = 0; if (boss.hurtT <= 0){ boss.hp--; boss.hurtT = .5; noiseBurst(.15,.2); score += 30;
+        pr.t = 0; if (boss.hurtT <= 0){ boss.hp--; boss.hurtT = .5; noiseBurst(.15,.2); score += 30; vib(30);
           if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : "grump-lose"); } }
       }
     }
     // stomp boss
     if (aabb(hero, boss)){
       if (hero.vy > 100 && hero.y+hero.h < boss.y + 60){
-        hero.vy = -JUMP; if (boss.hurtT <= 0){ boss.hp -= 2; boss.hurtT = .6; noiseBurst(.2,.25);
+        hero.vy = -JUMP; if (boss.hurtT <= 0){ boss.hp -= 2; boss.hurtT = .6; noiseBurst(.2,.25); vib(30);
           if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : "grump-lose"); } }
       } else hit(1);
     }
@@ -639,10 +850,13 @@ function update(dt){
   if (boss && !boss.dead) doorOpen = false;
   else if (!doorOpen) doorOpen = true;
   if (aabb(hero, door) && doorOpen){
+    if (hiddenGot > (bestPresents[level-1]||0)){ bestPresents[level-1] = hiddenGot; saveProgress(); }
     if (level < 4){
       score += 100;
+      unlockedLevel = Math.max(unlockedLevel, level + 1); saveProgress();
       startCutscene(level, level + 1);
     } else {
+      unlockedLevel = 4; saveProgress();
       startCutscene(4, "victory");
     }
   }
@@ -1157,6 +1371,40 @@ function drawWorld(){
   }
   // boss
   if (boss && !boss.dead){ ctx.save(); ctx.translate(-camX, 0); drawBoss(); ctx.restore(); }
+  // checkpoint tree
+  if (checkpoint){
+    const x = checkpoint.x - camX;
+    if (x > -60 && x < W+60){
+      ctx.fillStyle = "#7a4a2a"; ctx.fillRect(x-5, checkpoint.y-16, 10, 16);
+      for (let tI=0;tI<3;tI++){
+        const w = 34 - tI*9, yTop = checkpoint.y - 16 - tI*16;
+        ctx.fillStyle = checkpoint.active ? "#2a8a3a" : "#1d5a2a";
+        ctx.beginPath(); ctx.moveTo(x-w/2, yTop); ctx.lineTo(x, yTop-18); ctx.lineTo(x+w/2, yTop); ctx.fill();
+      }
+      ctx.fillStyle = checkpoint.active ? "#f5e642" : "rgba(245,230,102,.4)";
+      ctx.beginPath(); ctx.arc(x, checkpoint.y-74, 4, 0, 7); ctx.fill();
+      if (checkpoint.active){
+        const lights = ["#e05a5a","#f5e642","#3aa0b5","#8f5a8f","#5ad05a"];
+        for (let li=0; li<5; li++){
+          ctx.fillStyle = lights[li];
+          ctx.beginPath(); ctx.arc(x-12+li*6, checkpoint.y-30-(li%2)*14, 2.5, 0, 7); ctx.fill();
+        }
+      }
+    }
+  }
+  // hidden presents
+  for (const hp2 of hiddenPresents){
+    if (hp2.got) continue;
+    const x = hp2.x - camX;
+    if (x < -40 || x > W+40) continue;
+    const near = Math.hypot(hp2.x-(hero.x+hero.w/2), hp2.y-(hero.y+hero.h/2)) < 300;
+    ctx.globalAlpha = near ? 1 : 0.35;
+    const yy = hp2.y + Math.sin(Date.now()/300 + hp2.ph)*4;
+    ctx.fillStyle = "#8f5a8f"; rr(x-9, yy-8, 18, 16, 3); ctx.fill();
+    ctx.fillStyle = "#f5e642"; ctx.fillRect(x-2, yy-8, 4, 16); ctx.fillRect(x-9, yy-2, 18, 4);
+    if (near && Math.random() < .3){ ctx.fillStyle = "#fff"; ctx.fillRect(x-14+Math.random()*28, yy-12+Math.random()*24, 2, 2); }
+    ctx.globalAlpha = 1;
+  }
   // door
   {
     const x = door.x - camX;
@@ -1202,6 +1450,8 @@ function drawSelect(){
     ctx.restore();
     ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New";
     ctx.fillText(H2.name + (sel ? " ✓" : ""), c.x+c.w/2, c.y + 246);
+    ctx.fillStyle = "#f5e642"; ctx.font = "13px Courier New";
+    ctx.fillText("Best: " + (bestScores[i]||0), c.x+c.w/2, c.y + 270);
   }
   // big visible START button (works for touch)
   const hot = selT % 1 < .6;
@@ -1210,6 +1460,12 @@ function drawSelect(){
   ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 24px Courier New"; ctx.textAlign = "center";
   ctx.fillText("▶  START!", W/2, START_BTN.y + 37);
+  // easy-mode toggle (top right)
+  ctx.fillStyle = easyMode ? "rgba(90,160,220,.85)" : "rgba(255,255,255,.15)";
+  rr(W-250, 24, 210, 40, 10); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 16px Courier New";
+  ctx.fillText(easyMode ? "MODE: EASY ❤️x8" : "MODE: NORMAL ❤️x5", W-145, 50);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.textAlign = "left";
@@ -1226,10 +1482,21 @@ function wrapText(text, x, y, maxW, lh){
 function draw(){
   const t = Date.now()/1000;
   if (state === "select"){ drawSelect(); return; }
+  if (state === "levelsel"){ drawLevelSel(); return; }
+  ctx.save();
+  if (shakeT > 0) ctx.translate((Math.random()-.5)*10, (Math.random()-.5)*10);
   drawBackground();
   drawWorld();
   // hero
   drawHero(hero.x - camX, hero.y, hero.face, hero.walk, heroIdx);
+  if (hero.stunT > 0){ // dizzy stars
+    for (let si=0; si<3; si++){
+      const a = Date.now()/200 + si*2.1;
+      ctx.fillStyle = "#f5e642";
+      ctx.beginPath(); ctx.arc(hero.x - camX + hero.w/2 + Math.cos(a)*14, hero.y - 10 + Math.sin(a)*4, 3, 0, 7); ctx.fill();
+    }
+  }
+  ctx.restore();
   // DISCO OVERLAY — flashing color washes + light beams
   if (discoT > 0){
     const beat = Math.floor(Date.now()/130) % 4;
@@ -1245,7 +1512,7 @@ function draw(){
   }
   // HUD
   const hud = document.getElementById("hud");
-  hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(hp) + "🤍".repeat(maxHP-hp) + " &nbsp; 🍬×" + canes + (jetpackT>0 ? " &nbsp; 🚀"+jetpackT.toFixed(1)+"s" : "") + " &nbsp; ⭐" + score + " &nbsp; <span style='color:#8fd'>L" + level + " " + LEVELS[level].name + "</span>";
+  hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "🤍".repeat(Math.max(0,maxHP-hp)) + " &nbsp; 🍬×" + canes + (jetpackT>0 ? " &nbsp; 🚀"+jetpackT.toFixed(1)+"s" : "") + " &nbsp; ⭐" + score + " &nbsp; 🎁" + hiddenGot + "/5 &nbsp; <span style='color:#8fd'>L" + level + " " + LEVELS[level].name + "</span>";
   // banner
   if (bannerT > 0){
     ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, H/2-56, W, 96);
@@ -1258,17 +1525,37 @@ function draw(){
   if (paused){
     ctx.fillStyle = "rgba(4,16,32,.82)"; ctx.fillRect(0,0,W,H);
     ctx.fillStyle = "#f5e642"; ctx.font = "bold 38px Courier New"; ctx.textAlign = "center";
-    ctx.fillText("PAUSED", W/2, 108); ctx.textAlign = "left";
-    for (let i=0;i<PAUSE_ITEMS.length;i++){
-      const r = pauseRects()[i];
-      ctx.fillStyle = i === pausedSel ? "rgba(245,230,102,.22)" : "rgba(255,255,255,.08)";
-      rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
-      ctx.strokeStyle = i === pausedSel ? "#f5e642" : "rgba(255,255,255,.35)"; ctx.lineWidth = i === pausedSel ? 4 : 2; ctx.stroke();
+    ctx.fillText(pauseSub === "cuts" ? "REPLAY CUTSCENES" : "PAUSED", W/2, 108); ctx.textAlign = "left";
+    if (pauseSub === "cuts"){
+      const items = cutItems(), rects = cutRects();
+      for (let i=0;i<items.length;i++){
+        const r = rects[i];
+        ctx.fillStyle = i === pauseSel2 ? "rgba(245,230,102,.22)" : "rgba(255,255,255,.08)";
+        rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
+        ctx.strokeStyle = i === pauseSel2 ? "#f5e642" : "rgba(255,255,255,.35)"; ctx.lineWidth = i === pauseSel2 ? 4 : 2; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
+        ctx.fillText(items[i].label, W/2, r.y + 30); ctx.textAlign = "left";
+      }
+      const br = { x: W/2-170, y: 130 + items.length*56 + 10, w: 340, h: 48 };
+      ctx.fillStyle = pauseSel2 === items.length ? "rgba(245,230,102,.22)" : "rgba(255,255,255,.08)";
+      rr(br.x, br.y, br.w, br.h, 12); ctx.fill();
+      ctx.strokeStyle = pauseSel2 === items.length ? "#f5e642" : "rgba(255,255,255,.35)"; ctx.lineWidth = pauseSel2 === items.length ? 4 : 2; ctx.stroke();
       ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New"; ctx.textAlign = "center";
-      ctx.fillText(PAUSE_ITEMS[i], W/2, r.y + 31); ctx.textAlign = "left";
+      ctx.fillText("◀ BACK", W/2, br.y + 31); ctx.textAlign = "left";
+      ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("tap a cutscene • ESC / BACK to return", W/2, 500); ctx.textAlign = "left";
+    } else {
+      for (let i=0;i<PAUSE_ITEMS.length;i++){
+        const r = pauseRects()[i];
+        ctx.fillStyle = i === pausedSel ? "rgba(245,230,102,.22)" : "rgba(255,255,255,.08)";
+        rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
+        ctx.strokeStyle = i === pausedSel ? "#f5e642" : "rgba(255,255,255,.35)"; ctx.lineWidth = i === pausedSel ? 4 : 2; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New"; ctx.textAlign = "center";
+        ctx.fillText(PAUSE_ITEMS[i], W/2, r.y + 31); ctx.textAlign = "left";
+      }
+      ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("tap an option • arrows + SPACE • gamepad D-pad + A", W/2, 500); ctx.textAlign = "left";
     }
-    ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New"; ctx.textAlign = "center";
-    ctx.fillText("tap an option • arrows + SPACE • gamepad D-pad + A", W/2, 500); ctx.textAlign = "left";
   }
   if (state === "dead"){
     ctx.fillStyle = "rgba(0,0,0,.65)"; ctx.fillRect(0,0,W,H);
@@ -1276,6 +1563,9 @@ function draw(){
     ctx.fillText(deadT < 1 ? "OH SNOW!" : "OH SNOW! TRY AGAIN", W/2, H/2-20);
     ctx.fillStyle = "#fff"; ctx.font = "18px Courier New";
     ctx.fillText("tap screen / press SPACE to retry", W/2, H/2+30);
+    ctx.fillStyle = newBest && Math.floor(deadT*3)%2===0 ? "#f5e642" : "#a8d8ff";
+    ctx.font = "bold 15px Courier New";
+    ctx.fillText(newBest ? "⭐ NEW BEST! ⭐" : "Best: " + (bestScores[heroIdx]||0), W/2, H/2+56);
     ctx.textAlign = "left";
   }
   if (state === "victory"){
@@ -1291,7 +1581,11 @@ function draw(){
     ctx.fillText(HEROES[heroIdx].name + " brought the presents home!", W/2, H/2-10);
     ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
     ctx.fillText("Final score: " + score, W/2, H/2+30);
-    ctx.fillText("tap / SPACE to play again", W/2, H/2+64);
+    ctx.fillStyle = newBest && Math.floor(winT*3)%2===0 ? "#fff" : "#f5e642";
+    ctx.font = "bold 17px Courier New";
+    ctx.fillText(newBest ? "⭐ NEW BEST! ⭐" : "Best: " + (bestScores[heroIdx]||0), W/2, H/2+54);
+    ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
+    ctx.fillText("tap / SPACE to play again", W/2, H/2+80);
     // celebrating heroes
     ctx.save(); ctx.translate(W/2-80, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
     ctx.save(); ctx.translate(W/2+60, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
