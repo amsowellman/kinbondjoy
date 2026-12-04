@@ -262,6 +262,12 @@ addEventListener("keydown", e=>{
     if (e.key === "Escape" || e.key === "Enter" || e.key === " ") state = "select";
     return;
   }
+  else if (state === "wish"){
+    if (e.key === "Escape"){
+      if (wishReturn === "pause"){ state = "play"; paused = true; } else state = wishReturn;
+    }
+    return;
+  }
   else if (state === "levelsel"){
     if (["ArrowLeft","ArrowUp","a","w"].includes(e.key) && selLevel > 1){ selLevel--; beep(500,.07,"square",.08); }
     if (["ArrowRight","ArrowDown","d","s"].includes(e.key) && selLevel < unlockedLevel){ selLevel++; beep(600,.07,"square",.08); }
@@ -386,6 +392,24 @@ let lemonT = 0, peaceT = 0, eggT = 0;                // timed effects (carry ove
 let elfMode = false;                                 // elf hat: until hit
 let weaponIdx = 0;                                   // 0 = candy canes, 1 = roll tide, 2 = lightning
 const WEAPON_ICONS = ["🍬","🌊","⚡"];
+// --- player feedback & wishes (marketing-friendly, zero personal info in the game) ---
+// Paste an anonymous Google Form link here (create a form -> responses email you + land in a Drive
+// Sheet automatically; the form URL reveals nothing about you). Empty = local wish wall only.
+const FEEDBACK_URL = "";
+const QUICK_WISHES = ["🎄 MORE LEVELS!", "🐾 NEW HEROES!", "🎮 MORE POWER-UPS!", "😈 A HARDER BOSS!"];
+let wishFlash = 0, lastWish = "", wishReturn = "select";
+function openFeedback(){
+  if (FEEDBACK_URL){
+    try { window.open(FEEDBACK_URL + (FEEDBACK_URL.includes("?") ? "&" : "?") + "score=" + score + "&hero=" + encodeURIComponent(HEROES[heroIdx].name) + "&level=" + level, "_blank"); } catch(e){}
+  } else { state = "wish"; }
+}
+function addQuickWish(txt){
+  const wishes = storeGet("wishes", []);
+  wishes.unshift({ w: txt, t: Date.now(), s: score });
+  storeSet("wishes", wishes.slice(0,50));
+  lastWish = txt; wishFlash = 3; beep(880,.12,"triangle",.12); beep(1175,.18,"triangle",.1); vib(25);
+}
+function wishCount(){ return storeGet("wishes", []).length; }
 // --- codeword save + leaderboard (saved on the website via localStorage; remote hook optional) ---
 let saveCode = "", codeEntry = "", codeMsg = "", codeCursor = 0, remoteBoard = null;
 const LEADERBOARD_URL = ""; // paste a free shared-endpoint URL (e.g. dreamlo/jsonbin) to sync scores across all users
@@ -440,7 +464,7 @@ let state = "select"; // select | levelsel | play | dead | gameover | victory | 
 let cutNext = null, pausedSel = 0;
 let lastSafe = { x: 80, y: 400 }; // last grounded position (easy-mode pit rescue)
 let newBest = false;
-const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES", "💾 SAVE CODE"];
+const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES", "💾 SAVE CODE", "💡 IDEAS & WISHES"];
 let pauseSub = null, pauseSel2 = 0; // submenu: replay cutscenes
 function cutItems(){ // cutscene k shows the trip from level k; reachable once level k+1 (or victory, k=4) is unlocked
   const items = [];
@@ -463,6 +487,7 @@ function pauseAction(i){
   }
   else if (i === 4){ pauseSub = "cuts"; pauseSel2 = 0; }
   else if (i === 5){ saveCode = generateSaveCode(); pauseSub = "code"; }
+  else if (i === 6){ wishReturn = "pause"; state = "wish"; } // run stays paused underneath
 }
 let selT = 0, deadT = 0, winT = 0;
 let score = 0, hp = 5, maxHP = 5, canes = 3;
@@ -617,6 +642,47 @@ const BACK_BTN = { x: 40, y: 480, w: 180, h: 44 };
 const CODE_KEYS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".split("");
 function codeKeyRects(){
   return CODE_KEYS.map((k,i)=>({ x: W/2-252 + (i%6)*84, y: 128 + Math.floor(i/6)*58, w: 76, h: 50 }));
+}
+const WISH_BTNS = QUICK_WISHES.map((_,i)=>({ x: W/2-280, y: 150+i*72, w: 560, h: 58 }));
+function drawWishScreen(){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, "#2a1440"); g.addColorStop(1, "#14405a");
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = "rgba(255,255,255,.6)";
+  for (const s2 of snow){ ctx.beginPath(); ctx.arc(s2.x, (s2.y + Date.now()/40*s2.v)%H, s2.s, 0, 7); ctx.fill(); }
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New";
+  ctx.fillText("🌟 THE WISH WALL 🌟", W/2, 64);
+  ctx.fillStyle = "#a8d8ff"; ctx.font = "16px Courier New";
+  ctx.fillText("Player ideas become real game magic — wishes get BUILT!", W/2, 94);
+  for (let i=0;i<QUICK_WISHES.length;i++){
+    const r = WISH_BTNS[i];
+    ctx.fillStyle = "rgba(255,255,255,.12)"; rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
+    ctx.strokeStyle = "rgba(245,230,102,.6)"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New";
+    ctx.fillText("💫 " + QUICK_WISHES[i], W/2, r.y + 36);
+  }
+  if (wishFlash > 0){
+    ctx.fillStyle = Math.floor(wishFlash*4)%2===0 ? "#f5e642" : "#fff";
+    ctx.font = "bold 22px Courier New";
+    ctx.fillText("✨ WISH RECEIVED! ✨", W/2, 470);
+  }
+  if (FEEDBACK_URL){
+    ctx.fillStyle = "#4a9c3f"; rr(W/2-280, 470, 560, 50, 12); ctx.fill();
+    ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 18px Courier New";
+    ctx.fillText("✍️  WRITE A FULL IDEA (opens the idea form)", W/2, 501);
+  } else {
+    ctx.fillStyle = "#a8d8ff"; ctx.font = "14px Courier New";
+    ctx.fillText("🤔 got a BIG idea? full idea mailbox coming soon — quick wishes count too!", W/2, 490);
+  }
+  ctx.fillStyle = "rgba(255,255,255,.15)"; rr(40, 480, 180, 44, 10); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 18px Courier New";
+  ctx.fillText("◀ BACK", 130, 508);
+  ctx.fillStyle = "#7fb6d9"; ctx.font = "13px Courier New";
+  ctx.fillText(wishCount() + " wishes made on this device so far", W/2, 530);
+  ctx.textAlign = "left";
 }
 function drawBoardScreen(){
   const g = ctx.createLinearGradient(0,0,0,H);
@@ -777,6 +843,9 @@ cvs.addEventListener("pointerdown", e=>{
     if (mx>=220 && mx<=390 && my>=488 && my<=530){ // leaderboard
       remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1);
     }
+    if (mx>=400 && mx<=570 && my>=488 && my<=530){ // wish wall
+      wishReturn = "select"; state = "wish"; beep(880,.08,"triangle",.1);
+    }
     if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){
       state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12);
     }
@@ -793,6 +862,16 @@ cvs.addEventListener("pointerdown", e=>{
     const dr = { x: W/2-252, y: 128 + 6*58 + 8, w: 160, h: 50 }, or_ = { x: W/2+92, y: dr.y, w: 160, h: 50 };
     if (mx>=dr.x && mx<=dr.x+dr.w && my>=dr.y && my<=dr.y+dr.h){ codeEntry = codeEntry.slice(0,-1); }
     if (mx>=or_.x && mx<=or_.x+or_.w && my>=or_.y && my<=or_.y+or_.h) submitCodeEntry();
+  } else if (state === "wish"){
+    for (let i=0;i<QUICK_WISHES.length;i++){
+      const r = WISH_BTNS[i];
+      if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h) addQuickWish(QUICK_WISHES[i]);
+    }
+    if (FEEDBACK_URL && mx>=W/2-280 && mx<=W/2+280 && my>=470 && my<=520) openFeedback();
+    if (mx>=40 && mx<=220 && my>=480 && my<=524){
+      if (wishReturn === "pause"){ state = "play"; paused = true; }
+      else state = wishReturn;
+    }
   } else if (state === "board"){
     if (mx>=W/2-90 && mx<=W/2+90 && my>=486 && my<=530){ state = "select"; }
   } else if (state === "levelsel"){
@@ -830,7 +909,8 @@ cvs.addEventListener("pointerdown", e=>{
   } else if (state === "dead" || state === "gameover"){
     retryLevel();
   } else if (state === "victory"){
-    location.reload();
+    if (mx>=W/2-300 && mx<=W/2+300 && my>=H/2+96 && my<=H/2+142){ openFeedback(); if (state === "wish") wishReturn = "victory"; }
+    else location.reload();
   }
 });
 function selectKey(e){
@@ -1870,6 +1950,9 @@ function drawSelect(){
   ctx.fillStyle = "rgba(255,255,255,.12)"; rr(220, 488, 170, 42, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.fillText("🏆 BOARD", 305, 515);
+  ctx.fillStyle = "rgba(245,230,102,.25)"; rr(400, 488, 170, 42, 10); ctx.fill();
+  ctx.strokeStyle = "rgba(245,230,102,.7)"; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.fillText("💡 WISHES", 485, 515);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.textAlign = "left";
@@ -1889,6 +1972,7 @@ function draw(){
   if (state === "levelsel"){ drawLevelSel(); return; }
   if (state === "codescr"){ drawCodeScreen(); return; }
   if (state === "board"){ drawBoardScreen(); return; }
+  if (state === "wish"){ drawWishScreen(); return; }
   ctx.save();
   if (shakeT > 0) ctx.translate((Math.random()-.5)*10, (Math.random()-.5)*10);
   drawBackground();
@@ -2025,6 +2109,11 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     ctx.fillText(newBest ? "⭐ NEW BEST! ⭐" : "Best: " + (bestScores[heroIdx]||0), W/2, H/2+54);
     ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
     ctx.fillText("tap / SPACE to play again  •  🏆 on the title screen", W/2, H/2+80);
+    // feedback + marketing call-to-action
+    ctx.fillStyle = "#4a9c3f"; rr(W/2-300, H/2+96, 600, 46, 12); ctx.fill();
+    ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 17px Courier New";
+    ctx.fillText("💬 GOT IDEAS? TELL US — WISHES GET BUILT!", W/2, H/2+126);
     // celebrating heroes
     ctx.save(); ctx.translate(W/2-150, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
     ctx.save(); ctx.translate(W/2-15, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,1); ctx.restore();
