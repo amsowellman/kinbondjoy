@@ -1956,8 +1956,9 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
     ctx.fillText("tap / SPACE to play again  •  🏆 on the title screen", W/2, H/2+80);
     // celebrating heroes
-    ctx.save(); ctx.translate(W/2-80, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
-    ctx.save(); ctx.translate(W/2+60, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
+    ctx.save(); ctx.translate(W/2-150, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
+    ctx.save(); ctx.translate(W/2-15, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,1); ctx.restore();
+    ctx.save(); ctx.translate(W/2+120, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
     ctx.textAlign = "left";
   }
 }
