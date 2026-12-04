@@ -2135,6 +2135,8 @@ let last = Date.now();
 function loop(){
   const now = Date.now(), dt = Math.min(.033, (now-last)/1000); last = now;
   pollGamepad();
+  // touch controls only appear during actual gameplay (not on menus)
+  try { document.getElementById('pad').style.display = (state === 'play') ? '' : 'none'; } catch(e){}
   // ambient weather motion even when paused-ish states
   for (const s of snow){ s.y += s.v; if (s.y > H) { s.y = -4; s.x = Math.random()*W; } }
   for (const r of rain){ r.y += r.v; if (r.y > H) { r.y = -10; r.x = Math.random()*W; } }
