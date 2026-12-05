@@ -198,7 +198,7 @@ function explodeBall(x, y){
   }
   if (boss && !boss.dead && Math.hypot((boss.x+boss.w/2)-x, (boss.y+boss.h/2)-y) < 160 && boss.hurtT <= 0){
     boss.hp -= 2; boss.hurtT = .6; score += 30; vib(30);
-    if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); }
+    if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : boss.skin === "girty" ? "girty-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); }
   }
 }
 function cycleWeapon(){
@@ -498,10 +498,10 @@ function submitScore(nameOverride){
 // --- arcade initials entry (Josh 2026-12-04): runs after death/victory when score > 0 ---
 let iniNext = "dead", iniStr = "", iniCur = 0;
 const INI_GRID = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["<", "OK"]);
-const INI_SKIP = { x: W/2-90, y: 452, w: 180, h: 44 };
-function iniCellRect(i){ const col = i % 7, row = Math.floor(i / 7); return { x: W/2-231+col*66, y: 178+row*58, w: 60, h: 52 }; }
+const INI_SKIP = { x: W/2-90, y: 434, w: 180, h: 44 };
+function iniCellRect(i){ const col = i % 7, row = Math.floor(i / 7); return { x: W/2-231+col*66, y: 208+row*54, w: 60, h: 48 }; }
 function startInitials(next){
-  iniNext = next; iniStr = String(storeGet("initials", "AAA")).slice(0,3) || "AAA"; iniCur = 0;
+  iniNext = next; iniStr = ""; iniCur = 0;
   state = "initials";
 }
 function iniSelect(i){
@@ -635,7 +635,7 @@ const LEVELS = {
   hidden:[[420,280],[940,200],[1810,250],[3310,250],[5350,150]],
   powerups:[[760,300,"B"],[1700,300,"L"],[3050,340,"R"],[4650,250,"E"],[5350,120,"T"]],
  },
- 3: { name:"FROSTBITE PEAKS", sub:"Yeti country! SILLY SANTA awaits at the summit!", end:5400,
+ 3: { name:"FROSTBITE PEAKS", sub:"Yeti country! GIRTY awaits at the summit!", end:5400,
   plats:[
    [0,500,460,40,0],[600,500,360,40,0],[1060,460,150,24,1],[1320,500,340,40,0],
    [1780,430,150,24,1],[2040,500,300,40,0],[2460,460,130,24,0],[2700,500,320,40,0],
@@ -654,9 +654,9 @@ const LEVELS = {
   jetpacks:[[2460,320],[3900,300]],
   hidden:[[520,250],[1450,250],[2600,300],[3700,250],[5320,160]],
   powerups:[[760,300,"F"],[2000,300,"L"],[3400,340,"P"],[4700,300,"B"],[5300,180,"T"]],
-  boss:{ x:5150, y:352, w:120, h:148, hp:8, skin:"santa", name:"SILLY SANTA" },
+  boss:{ x:5150, y:352, w:120, h:148, hp:8, skin:"girty", name:"GIRTY" },
  },
- 4: { name:"SANTA'S WORKSHOP", sub:"Get the presents back from GRUMBLES!", end:5500, boss:{ x:5250, y:352, w:120, h:148, hp:8, skin:"krampus", name:"KRAMPUS" },
+ 4: { name:"SANTA'S WORKSHOP", sub:"Get the presents back from KRAMPUS!", end:5500, boss:{ x:5250, y:352, w:120, h:148, hp:8, skin:"krampus", name:"KRAMPUS" },
   plats:[
    [0,500,460,40,0],[600,500,360,40,0],[1080,470,140,24,1],[1340,500,340,40,0],
    [1820,460,150,24,0],[2080,500,320,40,0],[2540,470,150,24,1],[2820,500,320,40,0],
@@ -1243,21 +1243,31 @@ function update(dt){
   }
   { let w=0; for (let i=0;i<enemies.length;i++){ const e=enemies[i]; if (!e.dead) enemies[w++]=e; } enemies.length=w; }
 
-  // hazards
+  // hazards: hurt on touch, and BLOCK ground movement — jump over them! (Josh 2026-12-04)
   for (const hz of hazards){
-    if (aabb(hero, {x:hz.x, y:hz.y, w:hz.w, h:hz.h})) hit(1);
+    const hb = { x:hz.x, y:hz.y, w:hz.w, h:hz.h };
+    if (!aabb(hero, hb)) continue;
+    const prevBottom = hero.y + hero.h - hero.vy*dt;
+    if (prevBottom > hz.y + 8){
+      // walked into the spike wall: stop, no passing
+      if ((hero.x + hero.w/2) < (hz.x + hz.w/2)) hero.x = hz.x - hero.w - 1;
+      else hero.x = hz.x + hz.w + 1;
+      hero.vx = 0;
+    } else {
+      hit(1); // dropped onto the spikes from above
+    }
   }
 
   // boss
   if (boss && !boss.dead){
     if (!boss.introDone && boss.x - camX < W - 160){
       boss.introDone = true;
-      speak(boss.skin === "santa" ? "santa-intro" : (boss.skin === "krampus" ? "krampus-intro" : "grump-intro"));
+      speak(boss.skin === "santa" ? "santa-intro" : boss.skin === "girty" ? "girty-intro" : (boss.skin === "krampus" ? "krampus-intro" : "grump-intro"));
     }
     // PHASE 2 at half health: faster, throw-happier, ground pounds
     if (!boss.phase2 && boss.hp <= boss.hpMax/2){
       boss.phase2 = true; boss.hurtT = 1;
-      banner = boss.skin === "santa" ? "SILLY SANTA IS GIGGLING MAD!" : (boss.skin === "krampus" ? "KRAMPUS IS FURIOUS!" : "GRUMBLES IS FURIOUS!"); bannerT = 3;
+      banner = boss.skin === "santa" ? "SILLY SANTA IS GIGGLING MAD!" : (boss.skin === "krampus" ? "KRAMPUS IS FURIOUS!" : boss.skin === "girty" ? "GIRTY IS FURIOUS!" : "GRUMBLES IS FURIOUS!"); bannerT = 3;
       boss.vx *= (easyMode ? 1.2 : 1.4); vib(40); beep(150,.4,"sawtooth",.15);
     }
     boss.t += dt; boss.hurtT = Math.max(0, boss.hurtT - dt);
@@ -1277,10 +1287,17 @@ function update(dt){
       }
     }
     if (Math.random() < dt*(boss.phase2 ? 1.8 : 0.9)){
-      const dx = (hero.x - boss.x) * 0.7;
-      bossProj.push({x:boss.x+boss.w/2, y:boss.y+30, vx:dx*1.1 + (Math.random()-.5)*120, vy:-260, t:2.2, skin:boss.skin});
-      beep(boss.skin === "santa" ? 330 : 220, .15, "sawtooth", .1);
-      if (boss.skin === "santa") boss.lol = 1.2;
+      if (boss.skin === "girty"){
+        // GIRTY pushes a rolling tidal wave along the ground — jump it!
+        const dir = (hero.x + hero.w/2) < (boss.x + boss.w/2) ? -1 : 1;
+        bossProj.push({x:boss.x+boss.w/2 + dir*50, y:468, vx:dir*(250+Math.random()*90), vy:0, t:4.5, skin:"girty", wave:true});
+        noiseBurst(.2,.12); beep(160,.25,"sine",.12);
+      } else {
+        const dx = (hero.x - boss.x) * 0.7;
+        bossProj.push({x:boss.x+boss.w/2, y:boss.y+30, vx:dx*1.1 + (Math.random()-.5)*120, vy:-260, t:2.2, skin:boss.skin});
+        beep(boss.skin === "santa" ? 330 : 220, .15, "sawtooth", .1);
+        if (boss.skin === "santa") boss.lol = 1.2;
+      }
     }
     // cane hits boss
     for (const pr of projectiles){
@@ -1288,18 +1305,19 @@ function update(dt){
       if (bossHit){
         if (pr.type !== "wave") pr.t = 0;
         if (boss.hurtT <= 0){ boss.hp--; boss.hurtT = .5; noiseBurst(.15,.2); score += 30; vib(30);
-          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); } }
+          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : boss.skin === "girty" ? "girty-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); } }
       }
     }
     // stomp boss
     if (aabb(hero, boss)){
       if (hero.vy > 100 && hero.y+hero.h < boss.y + 60){
         hero.vy = -JUMP; if (boss.hurtT <= 0){ boss.hp -= 2; boss.hurtT = .6; noiseBurst(.2,.25); vib(30);
-          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); } }
+          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : boss.skin === "girty" ? "girty-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); } }
       } else hit(1);
     }
     for (const p of bossProj){
-      p.t -= dt; p.vy += 900*dt; p.x += p.vx*dt; p.y += p.vy*dt;
+      if (p.wave){ p.t -= dt; p.x += p.vx*dt; p.y = 468 + Math.sin(p.x*0.04)*3; }
+      else { p.t -= dt; p.vy += 900*dt; p.x += p.vx*dt; p.y += p.vy*dt; }
       if (Math.hypot(p.x-(hero.x+hero.w/2), p.y-(hero.y+hero.h/2)) < 36){ p.t = 0; hit(1); }
     }
     if (boss.dead) bossProj.length = 0;
@@ -1530,13 +1548,23 @@ function drawEnemy(e){
   ctx.restore();
 }
 
+const GIRTY_IMG = new Image(); GIRTY_IMG.src = "girty.png";
 function drawBoss(){
   if (!boss) return;
   ctx.save(); ctx.translate(boss.x+boss.w/2, boss.y+boss.h);
   const s = 3.2, bob = Math.sin(boss.t*4)*4;
   ctx.scale(1, 1);
   if (boss.hurtT > 0 && Math.floor(boss.hurtT*12)%2===0) ctx.globalAlpha = .5;
-  if (boss.skin === "santa"){ // ===== SILLY SANTA =====
+  if (boss.skin === "girty"){ // ===== GIRTY THE OCTOPUS =====
+    const gb = Math.sin(boss.t*3)*6, squish = 1 + Math.sin(boss.t*3)*.04;
+    if (GIRTY_IMG.complete && GIRTY_IMG.naturalWidth){
+      const dw = 230*squish, dh = 230*GIRTY_IMG.naturalHeight/GIRTY_IMG.naturalWidth;
+      ctx.drawImage(GIRTY_IMG, -dw/2, -dh+8+gb, dw, dh);
+    } else {
+      ctx.fillStyle = "#8a4aa8";
+      ctx.beginPath(); ctx.ellipse(0, -40, 70, 55, 0, 0, 7); ctx.fill();
+    }
+  } else if (boss.skin === "santa"){ // ===== SILLY SANTA =====
     const giggle = (boss.lol||0) > 0 ? Math.sin(boss.t*30)*3 : 0;
     ctx.fillStyle = "#8a2a1a";
     rr(-s*3, -s*2, s*2.4, s*2.4, 4); ctx.fill(); ctx.strokeStyle="#5a1a0e"; ctx.lineWidth=3; ctx.stroke();
@@ -1825,12 +1853,12 @@ function drawWorld(){
       ctx.fillStyle = "#f5e642"; ctx.fillRect(x+p.w/2-4, p.y, 8, p.h); ctx.fillRect(x, p.y+p.h/2-4, p.w, 8);
     }
   }
-  // hazards: icicles / rusty nails / toy nails
+  // hazards: icicles / rusty nails / toy nails — points UP (Josh 2026-12-04)
   for (const hz of hazards){
     const x = hz.x - camX;
     ctx.fillStyle = level===2 ? "#8a6a4a" : "#bfe8ff";
     for (let i=0;i<4;i++){
-      ctx.beginPath(); ctx.moveTo(x+i*10, hz.y); ctx.lineTo(x+i*10+5, hz.y+hz.h+6); ctx.lineTo(x+i*10+10, hz.y); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x+i*10, hz.y+hz.h); ctx.lineTo(x+i*10+5, hz.y-6); ctx.lineTo(x+i*10+10, hz.y+hz.h); ctx.fill();
     }
   }
   // coins = presents
@@ -1939,7 +1967,19 @@ function drawWorld(){
   }
   for (const p of bossProj){
     const x = p.x - camX;
-    if (p.skin === "santa"){
+    if (p.skin === "girty"){
+      // rolling tidal wave sweeping the ground
+      ctx.fillStyle = "rgba(70,150,220,.8)";
+      ctx.beginPath();
+      ctx.moveTo(x-36, 502);
+      ctx.quadraticCurveTo(x-32, 468, x-8, 462);
+      ctx.quadraticCurveTo(x+4, 460, x+2, 472);
+      ctx.quadraticCurveTo(x+28, 474, x+34, 502);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ctx.beginPath(); ctx.arc(x-6, 466, 4, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x+6, 470, 3, 0, 7); ctx.fill();
+    } else if (p.skin === "santa"){
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, p.y, 7, 0, 7); ctx.fill();
       ctx.strokeStyle = "#9fc8e8"; ctx.lineWidth = 2; ctx.stroke();
     } else {
@@ -2195,10 +2235,11 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     // entered initials
     const shown = (iniStr + "_".repeat(3 - iniStr.length)).split("");
     for (let i=0;i<3;i++){
-      ctx.fillStyle = "rgba(255,255,255,.1)"; rr(W/2-114+i*80, 152, 68, 54, 8); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.1)"; rr(W/2-114+i*80, 142, 68, 54, 8); ctx.fill();
       ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New";
-      ctx.fillText(shown[i], W/2-80+i*80, 192);
+      ctx.fillStyle = shown[i] === "_" ? "rgba(255,255,255,.35)" : "#f5e642";
+      ctx.font = "bold 34px Courier New";
+      ctx.fillText(shown[i], W/2-80+i*80, 182);
     }
     // letter grid
     for (let i=0;i<INI_GRID.length;i++){
