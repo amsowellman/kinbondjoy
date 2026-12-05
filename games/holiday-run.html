@@ -401,7 +401,7 @@ let unlockedLevel = storeGet("unlocked", 1);        // highest level beaten (1..
 let easyMode = storeGet("easy", false);             // easy mode toggle
 let hardMode = storeGet("hard", false);             // hard mode: 2 hearts, no checkpoints, x2 board score (Josh 2026-12-04)
 function maxHPFor(){ return easyMode ? 8 : hardMode ? 2 : 5; }
-function diffMult(){ return easyMode ? 0.5 : hardMode ? 2 : 1; }
+function diffMult(){ return easyMode ? 1 : hardMode ? 3 : 2; } // Josh 2026-12-04: EASY x1, NORMAL x2, HARD x3
 function diffTag(){ return easyMode ? " (E)" : hardMode ? " (H)" : ""; }
 let bestPresents = storeGet("bestPresents", [0,0,0,0]); // best hidden-present count per level
 let selLevel = 1;                                    // level chosen on the level-select screen
@@ -449,7 +449,7 @@ function fetchRemoteScores(){
   } catch(e){}
 }
 function submitScore(nameOverride){
-  // Board score is difficulty-weighted (Josh 2026-12-04): HARD x2, EASY x0.5.
+  // Board score is difficulty-weighted (Josh 2026-12-04): EASY x1, NORMAL x2, HARD x3.
   const entry = { n: nameOverride || (HEROES[heroIdx].name + diffTag()),
                   s: Math.round(score * diffMult()),
                   d: easyMode ? "E" : hardMode ? "H" : "N", l: level };
@@ -2004,7 +2004,7 @@ function drawSelect(){
   rr(W-250, 24, 210, 40, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 16px Courier New";
-  ctx.fillText(easyMode ? "MODE: EASY ❤️x8" : hardMode ? "MODE: HARD ❤️x2 ×2" : "MODE: NORMAL ❤️x5", W-145, 50);
+  ctx.fillText(easyMode ? "MODE: EASY ❤️x8 ×1" : hardMode ? "MODE: HARD ❤️x2 ×3" : "MODE: NORMAL ❤️x5 ×2", W-145, 50);
   // codeword restore + leaderboard buttons (bottom left)
   ctx.fillStyle = "rgba(255,255,255,.12)"; rr(40, 488, 170, 42, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.stroke();
