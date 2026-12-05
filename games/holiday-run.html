@@ -615,7 +615,7 @@ const LEVELS = {
   hidden:[[520,230],[1250,190],[2760,230],[4450,250],[5540,150]],
   powerups:[[900,320,"L"],[2000,300,"P"],[3300,340,"R"],[4900,300,"E"],[5300,140,"T"]],
  },
- 2: { name:"GIG HARBOR, WASHINGTON", sub:"Watch out — those docks are SLIPPERY!", end:5450,
+ 2: { name:"GIG HARBOR, WASHINGTON", sub:"Watch out — those docks are SLIPPERY! GIRTY lurks at the end!", boss:{ x:5250, y:112, w:120, h:148, hp:8, skin:"girty", name:"GIRTY" }, end:5450,
   plats:[
    [0,500,420,40,0],[560,500,380,40,0],[1080,500,300,40,0],
    [640,380,140,24,1],[900,320,140,24,1],[1240,300,140,24,0],
@@ -635,7 +635,7 @@ const LEVELS = {
   hidden:[[420,280],[940,200],[1810,250],[3310,250],[5350,150]],
   powerups:[[760,300,"B"],[1700,300,"L"],[3050,340,"R"],[4650,250,"E"],[5350,120,"T"]],
  },
- 3: { name:"FROSTBITE PEAKS", sub:"Yeti country! GIRTY awaits at the summit!", end:5400,
+ 3: { name:"FROSTBITE PEAKS", sub:"Yeti country! The summit awaits!", end:5400,
   plats:[
    [0,500,460,40,0],[600,500,360,40,0],[1060,460,150,24,1],[1320,500,340,40,0],
    [1780,430,150,24,1],[2040,500,300,40,0],[2460,460,130,24,0],[2700,500,320,40,0],
@@ -654,8 +654,7 @@ const LEVELS = {
   jetpacks:[[2460,320],[3900,300]],
   hidden:[[520,250],[1450,250],[2600,300],[3700,250],[5320,160]],
   powerups:[[760,300,"F"],[2000,300,"L"],[3400,340,"P"],[4700,300,"B"],[5300,180,"T"]],
-  boss:{ x:5150, y:352, w:120, h:148, hp:8, skin:"girty", name:"GIRTY" },
- },
+  },
  4: { name:"SANTA'S WORKSHOP", sub:"Get the presents back from KRAMPUS!", end:5500, boss:{ x:5250, y:352, w:120, h:148, hp:8, skin:"krampus", name:"KRAMPUS" },
   plats:[
    [0,500,460,40,0],[600,500,360,40,0],[1080,470,140,24,1],[1340,500,340,40,0],
@@ -914,8 +913,8 @@ function die(){
 }
 
 // --- character select ---
-const cards = HEROES.map((h,i)=>({x:120+i*260, y:140, w:200, h:280}));
-const START_BTN = { x: W/2-150, y: 442, w: 300, h: 56 };
+const cards = HEROES.map((h,i)=>({x:120+i*260, y:140, w:200, h:240}));
+const START_BTN = { x: W/2-150, y: 404, w: 300, h: 56 };
 cvs.addEventListener("pointerdown", e=>{
   ensureAudio();
   const r = cvs.getBoundingClientRect();
@@ -1290,7 +1289,7 @@ function update(dt){
       if (boss.skin === "girty"){
         // GIRTY pushes a rolling tidal wave along the ground — jump it!
         const dir = (hero.x + hero.w/2) < (boss.x + boss.w/2) ? -1 : 1;
-        bossProj.push({x:boss.x+boss.w/2 + dir*50, y:468, vx:dir*(250+Math.random()*90), vy:0, t:4.5, skin:"girty", wave:true});
+        bossProj.push({x:boss.x+boss.w/2 + dir*50, y:boss.y+boss.h-30, vx:dir*(250+Math.random()*90), vy:0, t:4.5, skin:"girty", wave:true, gy:boss.y+boss.h-30});
         noiseBurst(.2,.12); beep(160,.25,"sine",.12);
       } else {
         const dx = (hero.x - boss.x) * 0.7;
@@ -1316,7 +1315,7 @@ function update(dt){
       } else hit(1);
     }
     for (const p of bossProj){
-      if (p.wave){ p.t -= dt; p.x += p.vx*dt; p.y = 468 + Math.sin(p.x*0.04)*3; }
+      if (p.wave){ p.t -= dt; p.x += p.vx*dt; p.y = p.gy + Math.sin(p.x*0.04)*3; }
       else { p.t -= dt; p.vy += 900*dt; p.x += p.vx*dt; p.y += p.vy*dt; }
       if (Math.hypot(p.x-(hero.x+hero.w/2), p.y-(hero.y+hero.h/2)) < 36){ p.t = 0; hit(1); }
     }
@@ -1326,7 +1325,7 @@ function update(dt){
     if (boss.dead && !doorOpen){ doorOpen = true; banner = boss.skin === "santa" ? "HO HO... OK, YOU WIN! HO HO HO!" : "PRESENTS RECOVERED! HEAD FOR THE DOOR!"; bannerT = 4; beep(660,.3,"triangle",.15); beep(880,.4,"triangle",.12); }
   }
 
-  // door / level end — level 3 stays locked until GRUMBLES is beaten
+  // door / level end — a live boss keeps the door locked until beaten
   if (boss && !boss.dead) doorOpen = false;
   else if (!doorOpen) doorOpen = true;
   if (aabb(hero, door) && doorOpen){
@@ -1968,17 +1967,18 @@ function drawWorld(){
   for (const p of bossProj){
     const x = p.x - camX;
     if (p.skin === "girty"){
-      // rolling tidal wave sweeping the ground
+      // rolling tidal wave sweeping the dock/ground
+      const b = p.gy + 32;
       ctx.fillStyle = "rgba(70,150,220,.8)";
       ctx.beginPath();
-      ctx.moveTo(x-36, 502);
-      ctx.quadraticCurveTo(x-32, 468, x-8, 462);
-      ctx.quadraticCurveTo(x+4, 460, x+2, 472);
-      ctx.quadraticCurveTo(x+28, 474, x+34, 502);
+      ctx.moveTo(x-36, b);
+      ctx.quadraticCurveTo(x-32, b-34, x-8, b-40);
+      ctx.quadraticCurveTo(x+4, b-42, x+2, b-30);
+      ctx.quadraticCurveTo(x+28, b-28, x+34, b);
       ctx.closePath(); ctx.fill();
       ctx.fillStyle = "rgba(255,255,255,.85)";
-      ctx.beginPath(); ctx.arc(x-6, 466, 4, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(x+6, 470, 3, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x-6, b-36, 4, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x+6, b-32, 3, 0, 7); ctx.fill();
     } else if (p.skin === "santa"){
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, p.y, 7, 0, 7); ctx.fill();
       ctx.strokeStyle = "#9fc8e8"; ctx.lineWidth = 2; ctx.stroke();
@@ -2062,14 +2062,14 @@ function drawSelect(){
     ctx.strokeStyle = sel ? "#f5e642" : "rgba(255,255,255,.3)"; ctx.lineWidth = sel?4:2; ctx.stroke();
     // big digital character, gently bouncing
     const hop = sel ? Math.abs(Math.sin(t*4))*8 : 0;
-    ctx.save(); ctx.translate(c.x + c.w/2 + H2.poseDx, c.y + 168 - hop);
+    ctx.save(); ctx.translate(c.x + c.w/2 + H2.poseDx, c.y + 148 - hop);
     ctx.scale(H2.poseScale, H2.poseScale);
     drawHero(0, 0, 1, t*3 + i, i);
     ctx.restore();
     ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New";
-    ctx.fillText(H2.name + (sel ? " ✓" : ""), c.x+c.w/2, c.y + 246);
+    ctx.fillText(H2.name + (sel ? " ✓" : ""), c.x+c.w/2, c.y + 214);
     ctx.fillStyle = "#f5e642"; ctx.font = "13px Courier New";
-    ctx.fillText("Best: " + (bestScores[i]||0), c.x+c.w/2, c.y + 270);
+    ctx.fillText("Best: " + (bestScores[i]||0), c.x+c.w/2, c.y + 236);
   }
   // big visible START button (works for touch)
   const hot = selT % 1 < .6;
