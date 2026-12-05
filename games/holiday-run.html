@@ -431,14 +431,21 @@ function addQuickWish(txt){
   lastWish = txt; wishFlash = 3; beep(880,.12,"triangle",.12); beep(1175,.18,"triangle",.1); vib(25);
 }
 function wishCount(){ return storeGet("wishes", []).length; }
-// --- codeword save + leaderboard (saved on the website via localStorage; remote hook optional) ---
+// --- codeword save + leaderboard (shared board: Google Apps Script + Sheets, deployed 2026-12-04) ---
 let saveCode = "", codeEntry = "", codeMsg = "", codeCursor = 0, remoteBoard = null;
-const LEADERBOARD_URL = ""; // paste a free shared-endpoint URL (e.g. dreamlo/jsonbin) to sync scores across all users
-function pushRemoteScore(entry){ if (!LEADERBOARD_URL) return; try { fetch(LEADERBOARD_URL, { method:"POST", body: JSON.stringify(entry) }).catch(()=>{}); } catch(e){} }
+const SCORE_API = "https://script.google.com/macros/s/AKfycbz--xhSM_ylB9A1500q9xwtuAYX0xmcemcNifG5_rXAb-PFn0252n1Yt2hPW1mcro8w/exec"; // Google Sheet-backed, HTTPS+CORS ok
+function pushRemoteScore(entry){
+  if (!SCORE_API || !entry.s) return;
+  const u = SCORE_API + "?action=submit&n=" + encodeURIComponent(entry.n) + "&s=" + entry.s +
+            "&l=" + (entry.l || 1) + "&d=" + (entry.d || "N") + "&hero=" + encodeURIComponent(HEROES[heroIdx].name);
+  try { fetch(u).catch(()=>{}); } catch(e){}
+}
 function fetchRemoteScores(){
-  if (!LEADERBOARD_URL) return;
+  if (!SCORE_API) return;
   try {
-    fetch(LEADERBOARD_URL).then(r=>r.json()).then(d=>{ remoteBoard = Array.isArray(d) ? d : null; }).catch(()=>{});
+    fetch(SCORE_API + "?action=top").then(r=>r.json()).then(d=>{
+      remoteBoard = (d && d.ok && Array.isArray(d.rows)) ? d.rows : null;
+    }).catch(()=>{});
   } catch(e){}
 }
 function submitScore(nameOverride){
@@ -739,7 +746,7 @@ function drawBoardScreen(){
   ctx.fillStyle = "#f5e642"; ctx.font = "bold 32px Courier New";
   ctx.fillText("🏆 HIGH SCORES", W/2, 64);
   const local = storeGet("board", []);
-  const rows = LEADERBOARD_URL && remoteBoard ? remoteBoard.slice(0,10) : local.slice(0,10);
+  const rows = remoteBoard && remoteBoard.length ? remoteBoard.slice(0,10) : local.slice(0,10);
   if (!rows.length){
     ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
     ctx.fillText("No scores yet — go set one!", W/2, 160);
@@ -754,7 +761,7 @@ function drawBoardScreen(){
     ctx.fillText(String(rows[i].s), W/2+300, y);
   }
   ctx.textAlign = "center"; ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
-  if (!LEADERBOARD_URL) ctx.fillText("scores saved on this device — connect a shared board URL to link all players", W/2, 500);
+  ctx.fillText("🌍 global board — scores sync across all devices", W/2, 500);
   ctx.fillStyle = "rgba(255,255,255,.15)"; rr(W/2-90, 486, 180, 44, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 18px Courier New";
