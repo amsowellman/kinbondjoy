@@ -208,7 +208,7 @@ function endCutscene(){
   if (cutNext === "victory"){
     state = "victory"; winT = 0;
     if (score > (bestScores[heroIdx]||0)){ bestScores[heroIdx] = score; newBest = true; saveProgress(); } else newBest = false;
-    if (score > 0) submitScore();
+    if (score > 0) startInitials("victory");
     speak("victory");
   } else if (cutNext === "resume"){
     state = "play"; startMusic();
@@ -275,6 +275,16 @@ addEventListener("keydown", e=>{
     if (e.key === "Escape" || e.key === "Backspace"){ state = "select"; }
     return;
   }
+  else if (state === "initials"){
+    if (["ArrowLeft","a"].includes(e.key)) iniCur = (iniCur+INI_GRID.length-1)%INI_GRID.length;
+    else if (["ArrowRight","d"].includes(e.key)) iniCur = (iniCur+1)%INI_GRID.length;
+    else if (["ArrowUp","w"].includes(e.key)) iniCur = (iniCur+INI_GRID.length-7)%INI_GRID.length;
+    else if (["ArrowDown","s"].includes(e.key)) iniCur = (iniCur+7)%INI_GRID.length;
+    else if (e.key === " " || e.key === "Enter") iniSelect(iniCur);
+    else if (e.key === "Backspace") iniStr = iniStr.slice(0,-1);
+    else if (e.key === "Escape") confirmInitials(); // hurry: submit what's there (or last initials)
+    return;
+  }
   if ((state === "dead" || state === "gameover") && (e.key === " " || e.key === "Enter")) retryLevel();
   if (state === "victory" && (e.key === " " || e.key === "Enter")) location.reload();
 });
@@ -335,8 +345,15 @@ function pollGamepad(){
       } else if (confirmEdge){
         if (state === "cut") endCutscene();
         else if (state === "select"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); }
+        else if (state === "initials") iniSelect(iniCur);
         else if (state === "dead" || state === "gameover") retryLevel();
         else if (state === "victory") location.reload();
+      }
+      if (state === "initials"){
+        if (GP.l && !GP.lPrev) iniCur = (iniCur+INI_GRID.length-1)%INI_GRID.length;
+        else if (GP.r && !GP.rPrev) iniCur = (iniCur+1)%INI_GRID.length;
+        else if (du && !GP.uPrev) iniCur = (iniCur+INI_GRID.length-7)%INI_GRID.length;
+        else if (dd && !GP.dPrev) iniCur = (iniCur+7)%INI_GRID.length;
       }
       GP.aPrev = a || start;
       if (start && !GP.startPrev && state === "play" && !paused){ paused = true; pausedSel = 0; }
@@ -382,6 +399,10 @@ function storeSet(key, val){ try { localStorage.setItem("vg_" + key, JSON.string
 let bestScores = storeGet("best", [0,0,0]);        // best score per hero
 let unlockedLevel = storeGet("unlocked", 1);        // highest level beaten (1..4)
 let easyMode = storeGet("easy", false);             // easy mode toggle
+let hardMode = storeGet("hard", false);             // hard mode: 2 hearts, no checkpoints, x2 board score (Josh 2026-12-04)
+function maxHPFor(){ return easyMode ? 8 : hardMode ? 2 : 5; }
+function diffMult(){ return easyMode ? 0.5 : hardMode ? 2 : 1; }
+function diffTag(){ return easyMode ? " (E)" : hardMode ? " (H)" : ""; }
 let bestPresents = storeGet("bestPresents", [0,0,0,0]); // best hidden-present count per level
 let selLevel = 1;                                    // level chosen on the level-select screen
 let checkpoint = null, hiddenPresents = [], hiddenGot = 0, powerups = [];
@@ -420,16 +441,40 @@ function fetchRemoteScores(){
     fetch(LEADERBOARD_URL).then(r=>r.json()).then(d=>{ remoteBoard = Array.isArray(d) ? d : null; }).catch(()=>{});
   } catch(e){}
 }
-function submitScore(){
-  const entry = { n: HEROES[heroIdx].name + (easyMode ? " (E)" : ""), s: score };
+function submitScore(nameOverride){
+  // Board score is difficulty-weighted (Josh 2026-12-04): HARD x2, EASY x0.5.
+  const entry = { n: nameOverride || (HEROES[heroIdx].name + diffTag()),
+                  s: Math.round(score * diffMult()),
+                  d: easyMode ? "E" : hardMode ? "H" : "N", l: level };
   const board = storeGet("board", []);
   board.push(entry); board.sort((a,b)=>b.s-a.s);
   storeSet("board", board.slice(0,10));
   pushRemoteScore(entry);
 }
+// --- arcade initials entry (Josh 2026-12-04): runs after death/victory when score > 0 ---
+let iniNext = "dead", iniStr = "", iniCur = 0;
+const INI_GRID = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["<", "OK"]);
+const INI_SKIP = { x: W/2-90, y: 452, w: 180, h: 44 };
+function iniCellRect(i){ const col = i % 7, row = Math.floor(i / 7); return { x: W/2-231+col*66, y: 178+row*58, w: 60, h: 52 }; }
+function startInitials(next){
+  iniNext = next; iniStr = String(storeGet("initials", "AAA")).slice(0,3) || "AAA"; iniCur = 0;
+  state = "initials";
+}
+function iniSelect(i){
+  const c = INI_GRID[i]; if (!c) return;
+  if (c === "<"){ iniStr = iniStr.slice(0,-1); beep(300,.06,"square",.08); }
+  else if (c === "OK"){ confirmInitials(); return; }
+  else if (iniStr.length < 3){ iniStr += c; beep(600,.06,"square",.08); }
+}
+function confirmInitials(){
+  if (iniStr.length === 0) iniStr = String(storeGet("initials", "AAA")).slice(0,3) || "AAA";
+  storeSet("initials", iniStr);
+  submitScore((iniStr + " " + HEROES[heroIdx].name + diffTag()).slice(0,18));
+  state = iniNext; if (iniNext === "dead") deadT = 0; else winT = 0;
+}
 function makeSaveSnapshot(){
   return { level, score, hp, maxHP, canes, waves, bolts, roses, lemonT, peaceT, eggT, elfMode, weaponIdx,
-           heroIdx, easyMode, unlockedLevel, hiddenGot, v: 1 };
+           heroIdx, easyMode, hardMode, unlockedLevel, hiddenGot, v: 1 };
 }
 function generateSaveCode(){
   saveCode = Array.from({length:6}, ()=> "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random()*32)]).join("");
@@ -445,7 +490,8 @@ function applySaveCode(code){
   unlockedLevel = Math.max(unlockedLevel, d.unlockedLevel || 1, d.level || 1);
   heroIdx = d.heroIdx || 0;
   easyMode = !!d.easyMode;
-  maxHP = easyMode ? 8 : 5;
+  hardMode = !!d.hardMode;
+  maxHP = maxHPFor();
   hp = d.hp || maxHP; score = d.score || 0;
   canes = d.canes || 0; waves = d.waves || 0; bolts = d.bolts || 0; roses = d.roses || 0;
   lemonT = d.lemonT || 0; peaceT = d.peaceT || 0; eggT = d.eggT || 0; elfMode = !!d.elfMode;
@@ -457,7 +503,7 @@ function applySaveCode(code){
   startMusic();
   return true;
 }
-function saveProgress(){ storeSet("best", bestScores); storeSet("unlocked", unlockedLevel); storeSet("easy", easyMode); storeSet("bestPresents", bestPresents); }
+function saveProgress(){ storeSet("best", bestScores); storeSet("unlocked", unlockedLevel); storeSet("easy", easyMode); storeSet("hard", hardMode); storeSet("bestPresents", bestPresents); }
 
 // --- game state ---
 let state = "select"; // select | levelsel | play | dead | gameover | victory | cut
@@ -473,14 +519,14 @@ function cutItems(){ // cutscene k shows the trip from level k; reachable once l
 }
 function startGame(){
   score = 0; hp = maxHP; canes = 3;
-  maxHP = easyMode ? 8 : 5; hp = maxHP;
+  maxHP = maxHPFor(); hp = maxHP;
   state = "play"; loadLevel(selLevel);
   beep(880,.2,"triangle",.15);
 }
 function pauseAction(i){
   if (i === 0){ paused = false; pauseSub = null; }
   else if (i === 1){ paused = false; pauseSub = null; hp = maxHP; loadLevel(level, true); }
-  else if (i === 2){ paused = false; pauseSub = null; score = 0; canes = 3; maxHP = easyMode ? 8 : 5; hp = maxHP; state = "play"; loadLevel(1); }
+  else if (i === 2){ paused = false; pauseSub = null; score = 0; canes = 3; maxHP = maxHPFor(); hp = maxHP; state = "play"; loadLevel(1); }
   else if (i === 3){
     paused = false; stopMusic(); state = "select"; selT = 0; pauseSub = null;
     window._selSpoke = false;
@@ -601,8 +647,9 @@ function loadLevel(n, keepHP){
   if (dp) door.y = dp.y - door.h;
   worldEnd = door.x + door.w + 40; // small margin past the door, no dead space to wander into
   // midpoint checkpoint: a small tree seated on a platform near 50% of the level
+  // HARD mode: no checkpoints at all — death restarts the level from the beginning
   checkpoint = null;
-  {
+  if (!hardMode){
     const cx0 = Math.round(L.end * 0.5);
     for (const p of plats){
       if (p.t !== 3 && cx0 >= p.x && cx0 <= p.x + p.w){
@@ -800,8 +847,8 @@ function hit(dmg){
   if (hp <= 0){ hp = 0; die(); }
 }
 function die(){
-  // checkpoint respawn: keep pickups, reset enemies + boss, full health
-  if (checkpoint && checkpoint.active && state === "play"){
+  // checkpoint respawn: keep pickups, reset enemies + boss, full health (skipped in HARD)
+  if (checkpoint && checkpoint.active && state === "play" && !hardMode){
     hp = maxHP; hero.x = checkpoint.x - 20; hero.y = checkpoint.y - hero.h - 4;
     hero.vx = 0; hero.vy = 0; hero.jumps = 0; invT = 2;
     const L = LEVELS[level];
@@ -817,7 +864,7 @@ function die(){
   }
   state = "dead"; deadT = 0; stopMusic(); noiseBurst(.3,.25);
   if (score > (bestScores[heroIdx]||0)){ bestScores[heroIdx] = score; newBest = true; saveProgress(); } else newBest = false;
-  if (score > 0) submitScore();
+  if (score > 0) startInitials("dead");
 }
 
 // --- character select ---
@@ -834,8 +881,11 @@ cvs.addEventListener("pointerdown", e=>{
         heroIdx = i; beep(660+i*120,.12,"square",.12); // tap always just selects
       }
     }
-    if (mx>=W-250 && mx<=W-40 && my>=24 && my<=64){ // easy toggle
-      easyMode = !easyMode; saveProgress(); beep(easyMode?740:440,.12,"square",.12);
+    if (mx>=W-250 && mx<=W-40 && my>=24 && my<=64){ // difficulty toggle: NORMAL → EASY → HARD → NORMAL
+      if (easyMode){ easyMode = false; hardMode = true; }
+      else if (hardMode){ hardMode = false; }
+      else { easyMode = true; }
+      saveProgress(); beep(easyMode?740:hardMode?300:440,.12,"square",.12);
     }
     if (mx>=40 && mx<=210 && my>=488 && my<=530){ // codeword entry
       codeEntry = ""; codeMsg = ""; codeCursor = 0; state = "codescr"; beep(600,.08,"square",.1);
@@ -906,6 +956,12 @@ cvs.addEventListener("pointerdown", e=>{
         if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h) pauseAction(i);
       }
     }
+  } else if (state === "initials"){
+    for (let i=0;i<INI_GRID.length;i++){
+      const r = iniCellRect(i);
+      if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h){ iniCur = i; iniSelect(i); }
+    }
+    if (mx>=INI_SKIP.x && mx<=INI_SKIP.x+INI_SKIP.w && my>=INI_SKIP.y && my<=INI_SKIP.y+INI_SKIP.h) confirmInitials();
   } else if (state === "dead" || state === "gameover"){
     retryLevel();
   } else if (state === "victory"){
@@ -1937,11 +1993,11 @@ function drawSelect(){
   ctx.fillStyle = "#fff"; ctx.font = "bold 24px Courier New"; ctx.textAlign = "center";
   ctx.fillText("▶  START!", W/2, START_BTN.y + 37);
   // easy-mode toggle (top right)
-  ctx.fillStyle = easyMode ? "rgba(90,160,220,.85)" : "rgba(255,255,255,.15)";
+  ctx.fillStyle = easyMode ? "rgba(90,160,220,.85)" : hardMode ? "rgba(200,70,70,.9)" : "rgba(255,255,255,.15)";
   rr(W-250, 24, 210, 40, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 16px Courier New";
-  ctx.fillText(easyMode ? "MODE: EASY ❤️x8" : "MODE: NORMAL ❤️x5", W-145, 50);
+  ctx.fillText(easyMode ? "MODE: EASY ❤️x8" : hardMode ? "MODE: HARD ❤️x2 ×2" : "MODE: NORMAL ❤️x5", W-145, 50);
   // codeword restore + leaderboard buttons (bottom left)
   ctx.fillStyle = "rgba(255,255,255,.12)"; rr(40, 488, 170, 42, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.stroke();
@@ -2080,6 +2136,40 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
       ctx.fillText("tap an option • arrows + SPACE • gamepad D-pad + A", W/2, 500); ctx.textAlign = "left";
     }
   }
+  if (state === "initials"){
+    ctx.fillStyle = "rgba(0,0,0,.8)"; ctx.fillRect(0,0,W,H);
+    ctx.textAlign = "center";
+    ctx.fillStyle = iniNext === "victory" ? "#f5e642" : "#e05a5a"; ctx.font = "bold 34px Courier New";
+    ctx.fillText(iniNext === "victory" ? "🎉 CHAMPION!" : "GAME OVER", W/2, 72);
+    ctx.fillStyle = "#a8d8ff"; ctx.font = "bold 18px Courier New";
+    const wS = Math.round(score * diffMult());
+    ctx.fillText("SCORE " + score + (wS !== score ? "  →  " + wS + " on board" : ""), W/2, 104);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 17px Courier New";
+    ctx.fillText("ENTER YOUR INITIALS:", W/2, 142);
+    // entered initials
+    const shown = (iniStr + "_".repeat(3 - iniStr.length)).split("");
+    for (let i=0;i<3;i++){
+      ctx.fillStyle = "rgba(255,255,255,.1)"; rr(W/2-114+i*80, 152, 68, 54, 8); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New";
+      ctx.fillText(shown[i], W/2-80+i*80, 192);
+    }
+    // letter grid
+    for (let i=0;i<INI_GRID.length;i++){
+      const r = iniCellRect(i), sel = i === iniCur;
+      ctx.fillStyle = sel ? "rgba(245,230,66,.85)" : "rgba(255,255,255,.12)"; rr(r.x, r.y, r.w, r.h, 8); ctx.fill();
+      ctx.strokeStyle = sel ? "#fff" : "rgba(255,255,255,.35)"; ctx.lineWidth = sel ? 3 : 1; ctx.stroke();
+      ctx.fillStyle = sel ? "#1a1a2e" : "#fff"; ctx.font = "bold 22px Courier New";
+      ctx.fillText(INI_GRID[i] === "<" ? "⌫" : INI_GRID[i], r.x + r.w/2, r.y + 34);
+    }
+    ctx.fillStyle = "rgba(255,255,255,.15)"; rr(INI_SKIP.x, INI_SKIP.y, INI_SKIP.w, INI_SKIP.h, 10); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 16px Courier New";
+    ctx.fillText("SKIP ▶", W/2, INI_SKIP.y + 29);
+    ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
+    ctx.fillText("tap letters • arrows + ENTER • ESC = skip", W/2, INI_SKIP.y + 62);
+    ctx.textAlign = "left";
+  }
   if (state === "dead"){
     ctx.fillStyle = "rgba(0,0,0,.65)"; ctx.fillRect(0,0,W,H);
     ctx.fillStyle = "#e05a5a"; ctx.font = "bold 40px Courier New"; ctx.textAlign = "center";
@@ -2103,7 +2193,8 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     ctx.fillStyle = "#fff"; ctx.font = "22px Courier New";
     ctx.fillText(HEROES[heroIdx].name + " brought the presents home!", W/2, H/2-10);
     ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
-    ctx.fillText("Final score: " + score, W/2, H/2+30);
+    const wS = Math.round(score * diffMult());
+    ctx.fillText("Final score: " + score + (wS !== score ? "  →  " + wS + " on the board" : ""), W/2, H/2+30);
     ctx.fillStyle = newBest && Math.floor(winT*3)%2===0 ? "#fff" : "#f5e642";
     ctx.font = "bold 17px Courier New";
     ctx.fillText(newBest ? "⭐ NEW BEST! ⭐" : "Best: " + (bestScores[heroIdx]||0), W/2, H/2+54);
