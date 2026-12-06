@@ -513,6 +513,7 @@ function iniSelect(i){
   else if (iniStr.length < 3){ iniStr += c; beep(600,.06,"square",.08); }
 }
 function confirmInitials(){
+  if (state !== "initials") return; // guard: double-fire (touch + click, or key + tap) must not double-submit
   if (iniStr.length === 0) iniStr = String(storeGet("initials", "AAA")).slice(0,3) || "AAA";
   storeSet("initials", iniStr);
   submitScore((iniStr + " " + HEROES[heroIdx].name + diffTag()).slice(0,18));
