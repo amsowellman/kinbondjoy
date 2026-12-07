@@ -1117,7 +1117,10 @@ function update(dt){
   }
   hero.x = Math.max(0, hero.x);
   const L = LEVELS[level];
-  if (hero.x > worldEnd) hero.x = worldEnd;
+  // stop at the locked door instead of drifting past it — walking right past a locked
+  // door let the hero slide off the right edge of the screen (Josh 2026-12-06: "drifts out of the scene")
+  const maxX = (boss && !boss.dead) ? door.x - 8 : Math.min(worldEnd - 24, door.x + door.w);
+  if (hero.x > maxX){ hero.x = maxX; if (hero.vx > 0) hero.vx = 0; }
   hero.walk += Math.abs(hero.vx)*dt*.06;
   if (hero.onGround){
     for (const p of plats){
@@ -1408,27 +1411,45 @@ function drawHero(x, y, face, walk, idx){
   ctx.save(); ctx.translate(x, y); ctx.scale(face, 1);
   if (invT > 0 && Math.floor(invT*10)%2===0) ctx.globalAlpha = .35; // hurt blink
   const bob = Math.sin(walk)*3;
-  if (idx === 0){ // FLOPPY the bunny — now with his rainbow butterfly wings everywhere (the family's picture, Josh 2026-12-06)
-    const flap = 1 + Math.sin(walk*2.2)*.12;
-    const wg = ctx.createLinearGradient(-52,-30,-4,44);
-    wg.addColorStop(0,"#e05a5a"); wg.addColorStop(.2,"#e0913a"); wg.addColorStop(.4,"#f5e642"); wg.addColorStop(.6,"#8bc34a"); wg.addColorStop(.8,"#4d9bd5"); wg.addColorStop(1,"#b48ad8");
-    // upper wing (behind the body)
-    ctx.save(); ctx.translate(-8, -2+bob); ctx.rotate(-.5); ctx.globalAlpha = .93;
-    ctx.fillStyle = wg;
-    ctx.beginPath(); ctx.ellipse(-20*flap, -12, 24*flap, 13, 0, 0, 7); ctx.fill();
-    ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.2;
-    for (let vv=-2; vv<=2; vv++){ ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(-36*flap, vv*5); ctx.stroke(); }
-    ctx.restore();
-    // lower wing
-    ctx.save(); ctx.translate(-8, 20+bob); ctx.rotate(.45); ctx.globalAlpha = .93;
-    ctx.fillStyle = wg;
-    ctx.beginPath(); ctx.ellipse(-16*flap, 6, 19*flap, 11, 0, 0, 7); ctx.fill();
-    ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.2;
-    for (let vv=-1; vv<=1; vv++){ ctx.beginPath(); ctx.moveTo(-3, 2); ctx.lineTo(-30*flap, 2+vv*6); ctx.stroke(); }
-    ctx.restore();
-    ctx.globalAlpha = 1;
+  if (idx === 0){ // FLOPPY the bunny — rainbow butterfly wings per the family's reference (Josh 2026-12-06)
+    const flap = 1 + Math.sin(walk*2.2)*.08;
+    const BANDS = ["#e0403a","#e08a2a","#f5e642","#4aa84a","#3a7ac8","#7a4ab0"];
+    // rainbow-banded wings, mirrored on both sides like the craft: red at the top through purple at the bottom,
+    // scalloped dark outline, attached at the shoulders
+    function wing(side){
+      ctx.save();
+      ctx.translate(side*10, 0);   // anchor at the shoulder
+      ctx.scale(side*flap, 1);     // mirror + gentle flap
+      // upper wing
+      ctx.beginPath();
+      ctx.moveTo(2, 16);
+      ctx.quadraticCurveTo(20, 8, 30, -6);
+      ctx.quadraticCurveTo(38, -18, 34, -27);
+      ctx.quadraticCurveTo(27, -21, 22, -13);
+      ctx.quadraticCurveTo(15, -5, 10, 6);
+      ctx.quadraticCurveTo(6, 12, 2, 16);
+      ctx.closePath();
+      ctx.save(); ctx.clip();
+      for (let b=0;b<6;b++){ ctx.fillStyle = BANDS[b]; ctx.fillRect(-60, -27+b*7.2, 120, 8); }
+      ctx.restore();
+      ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 2.2; ctx.stroke();
+      // lower wing
+      ctx.beginPath();
+      ctx.moveTo(2, 28);
+      ctx.quadraticCurveTo(20, 32, 28, 42);
+      ctx.quadraticCurveTo(33, 50, 26, 52);
+      ctx.quadraticCurveTo(18, 48, 14, 40);
+      ctx.quadraticCurveTo(8, 34, 4, 32);
+      ctx.quadraticCurveTo(0, 30, 2, 28);
+      ctx.closePath();
+      ctx.save(); ctx.clip();
+      for (let b=0;b<6;b++){ ctx.fillStyle = BANDS[b]; ctx.fillRect(-60, 27+b*4.4, 120, 5.2); }
+      ctx.restore();
+      ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.restore();
+    }
+    wing(-1);
+    wing(1);
     // feet (yellow duck feet)
     ctx.fillStyle = "#f5e642";
     rr(-16+Math.sin(walk)*4, 44, 18, 10, 4); ctx.fill(); ctx.strokeStyle="#4d8fbf"; ctx.lineWidth=2.5; ctx.stroke();
@@ -1727,8 +1748,10 @@ function drawBoss(){
     }
     return;
   } else if (boss.skin === "krampus2"){ // ===== KRAMPUS — new character art (Josh 2026-12-06) =====
+    // NOTE: no extra save/restore here — the flip lives inside drawBoss's own save, and the
+    // restore below closes it. (An early return with an extra save/restore pair leaked the
+    // caller's translate(-camX) every frame, which dragged the hero off-screen — the drift.)
     const faceL = boss.vx < 0; // art faces left natively
-    ctx.save();
     if (!faceL) ctx.scale(-1,1);
     if (KRAMPUS2_IMG.complete && KRAMPUS2_IMG.naturalWidth){
       if (boss.hurtT > 0 && Math.floor(boss.hurtT*12)%2===0) ctx.globalAlpha = .5;
@@ -2294,7 +2317,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v24 — winged Floppy + lair", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v25 — winged Floppy + lair", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
