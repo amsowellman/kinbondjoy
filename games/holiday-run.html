@@ -442,7 +442,7 @@ let hardMode = storeGet("hard", false);             // hard mode: 2 hearts, no c
 function maxHPFor(){ return easyMode ? 8 : hardMode ? 2 : 5; }
 function diffMult(){ return easyMode ? 1 : hardMode ? 3 : 2; } // Josh 2026-12-04: EASY x1, NORMAL x2, HARD x3
 function diffTag(){ return easyMode ? " (E)" : hardMode ? " (H)" : ""; }
-let bestPresents = storeGet("bestPresents", [0,0,0,0,0,0]); // best hidden-present count per level
+let bestPresents = storeGet("bestPresents", [0,0,0,0,0]); // best hidden-present count per level
 let selLevel = 1;                                    // level chosen on the level-select screen
 let checkpoint = null, hiddenPresents = [], hiddenGot = 0, powerups = [];
 let shakeT = 0;                                      // boss ground-pound screen shake
@@ -563,10 +563,11 @@ let pauseSub = null, pauseSel2 = 0; // submenu: replay cutscenes
 function cutItems(){ // cutscene k shows the trip from level k; reachable once level k+1 (or victory, k=4) is unlocked
   const items = [];
   items.push({ k:"intro", label:"🎬 INTRO — THE MISSION" });
-  for (let k=1;k<=4;k++) if (unlockedLevel >= k+1) items.push({ k, label: "🎬 CUTSCENE " + k + " — " + LEVEL_NAMES[k-1] + " → " + (k<4 ? LEVEL_NAMES[k] : (unlockedLevel >= 6 ? "VICTORY" : "THE LAIR")) });
+  for (let k=1;k<=4;k++) if (unlockedLevel >= k+1) items.push({ k, label: "🎬 CUTSCENE " + k + " — " + LEVEL_NAMES[k-1] + " → " + (k<4 ? LEVEL_NAMES[k] : (unlockedLevel >= 5 ? "VICTORY" : "THE LAIR")) });
   return items;
 }
 function startGame(){
+  selLevel = Math.min(selLevel, LEVEL_NAMES.length); // clamp stale saved progress
   score = 0; hp = maxHP; canes = 3;
   maxHP = maxHPFor(); hp = maxHP;
   levelStartScore = 0;
@@ -693,21 +694,6 @@ const LEVELS = {
   hidden:[[420,280],[1850,230],[3050,260],[4250,230],[5560,180]],
   powerups:[[2100,300,"P"],[4650,300,"B"]],
  },
- 6: { name:"KRAMPUS'S FURY", sub:"He's faster and madder — the barrage is worse up here!", end:5700,
-  boss:{ x:5200, y:310, w:150, h:190, hp:14, skin:"krampus2", name:"KRAMPUS", speed:180 },
-  plats:[
-   [0,500,1100,40,0],[1300,500,1000,40,0],[2500,500,1300,40,0],[4000,500,1700,40,0],
-   [600,360,170,24,1],[1400,330,170,24,0],[2700,370,170,24,0],[3600,310,170,24,1],[4600,350,170,24,0],
-  ],
-  coins:[[280,440],[660,310],[1150,440],[1600,280],[2250,440],[2800,320],[3250,440],[3700,260],[4250,440],[4750,300],[5520,440]],
-  hazards:[],
-  enemies:[],
-  canePicks:[[650,310],[1450,280],[2750,320],[4650,300]],
-  hearts:[[900,380],[3200,270],[4900,300]],
-  jetpacks:[[2350,320]],
-  hidden:[[380,260],[1500,210],[2950,250],[4100,230],[5580,180]],
-  powerups:[[2200,300,"P"],[4800,300,"F"]],
- },
 };
 
 function loadLevel(n, keepHP){
@@ -770,9 +756,9 @@ function pauseRects(){
 }
 function cutRects(){ return cutItems().map((_,i)=>({ x: W/2-230, y: 130+i*56, w: 460, h: 48 })); }
 // --- level select screen ---
-const LEVEL_NAMES = ["NORTH POLE","GIG HARBOR","FROSTBITE PEAKS","SANTA'S WORKSHOP","KRAMPUS'S LAIR","KRAMPUS'S FURY"];
+const LEVEL_NAMES = ["NORTH POLE","GIG HARBOR","FROSTBITE PEAKS","SANTA'S WORKSHOP","KRAMPUS'S LAIR"];
 function levelRects(){
-  return [0,1,2,3,4,5].map(i=>({ x: W/2-450 + (i%3)*305, y: 130 + Math.floor(i/3)*130, w: 280, h: 100 }));
+  return [0,1,2,3,4].map(i=>({ x: W/2-450 + (i%3)*305, y: 130 + Math.floor(i/3)*130, w: 280, h: 100 }));
 }
 const BACK_BTN = { x: 40, y: 480, w: 180, h: 44 };
 const CODE_KEYS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".split("");
@@ -903,7 +889,7 @@ function drawLevelSel(){
   ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New";
   ctx.fillText("CHOOSE LEVEL", W/2, 80);
   const rects = levelRects();
-  for (let i=0;i<6;i++){
+  for (let i=0;i<5;i++){
     const r = rects[i], locked = i+1 > unlockedLevel, sel = selLevel === i+1;
     ctx.fillStyle = locked ? "rgba(255,255,255,.05)" : (sel ? "rgba(245,230,102,.18)" : "rgba(255,255,255,.08)");
     rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
@@ -1017,7 +1003,7 @@ cvs.addEventListener("pointerdown", e=>{
     }
   } else if (state === "levelsel"){
     const rects = levelRects();
-    for (let i=0;i<6;i++){
+    for (let i=0;i<5;i++){
       const r = rects[i];
       if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h && i+1 <= unlockedLevel){
         selLevel = i+1; beep(700+i*60,.1,"square",.1); startGame();
@@ -1401,13 +1387,9 @@ function update(dt){
       beep(120,.5,"sawtooth",.18); vib(60);
       state = "play"; loadLevel(5);
     } else if (level === 5){
-      score += 100; levelStartScore = score;
-      unlockedLevel = Math.max(unlockedLevel, 6); saveProgress();
-      banner = "HE'S NOT DONE. DEEPER INTO THE LAIR!"; bannerT = 4;
-      beep(140,.4,"sawtooth",.18); vib(40);
-      state = "play"; loadLevel(6);
-    } else {
-      unlockedLevel = 6; saveProgress();
+      // lair beaten — the presents are saved!
+      score += 100;
+      unlockedLevel = 5; saveProgress();
       startCutscene(4, "victory");
     }
   }
@@ -1426,7 +1408,27 @@ function drawHero(x, y, face, walk, idx){
   ctx.save(); ctx.translate(x, y); ctx.scale(face, 1);
   if (invT > 0 && Math.floor(invT*10)%2===0) ctx.globalAlpha = .35; // hurt blink
   const bob = Math.sin(walk)*3;
-  if (idx === 0){ // FLOPPY the bunny
+  if (idx === 0){ // FLOPPY the bunny — now with his rainbow butterfly wings everywhere (the family's picture, Josh 2026-12-06)
+    const flap = 1 + Math.sin(walk*2.2)*.12;
+    const wg = ctx.createLinearGradient(-52,-30,-4,44);
+    wg.addColorStop(0,"#e05a5a"); wg.addColorStop(.2,"#e0913a"); wg.addColorStop(.4,"#f5e642"); wg.addColorStop(.6,"#8bc34a"); wg.addColorStop(.8,"#4d9bd5"); wg.addColorStop(1,"#b48ad8");
+    // upper wing (behind the body)
+    ctx.save(); ctx.translate(-8, -2+bob); ctx.rotate(-.5); ctx.globalAlpha = .93;
+    ctx.fillStyle = wg;
+    ctx.beginPath(); ctx.ellipse(-20*flap, -12, 24*flap, 13, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.2;
+    for (let vv=-2; vv<=2; vv++){ ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(-36*flap, vv*5); ctx.stroke(); }
+    ctx.restore();
+    // lower wing
+    ctx.save(); ctx.translate(-8, 20+bob); ctx.rotate(.45); ctx.globalAlpha = .93;
+    ctx.fillStyle = wg;
+    ctx.beginPath(); ctx.ellipse(-16*flap, 6, 19*flap, 11, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.2;
+    for (let vv=-1; vv<=1; vv++){ ctx.beginPath(); ctx.moveTo(-3, 2); ctx.lineTo(-30*flap, 2+vv*6); ctx.stroke(); }
+    ctx.restore();
+    ctx.globalAlpha = 1;
     // feet (yellow duck feet)
     ctx.fillStyle = "#f5e642";
     rr(-16+Math.sin(walk)*4, 44, 18, 10, 4); ctx.fill(); ctx.strokeStyle="#4d8fbf"; ctx.lineWidth=2.5; ctx.stroke();
@@ -1648,7 +1650,14 @@ function drawEnemy(e){
 const GIRTY_IMG = new Image(); GIRTY_IMG.src = "girty.png";
 const KRAMPUS2_IMG = new Image(); KRAMPUS2_IMG.src = "krampus2.png"; // new Krampus character picture (Josh 2026-12-06)
 function drawBoss(){
-  if (!boss) return;
+  // health bar FIRST, in world screen coords (before the boss-center translate) — fixes the
+  // bar drawing at doubled offsets / off-screen (Josh 2026-12-06: needs to be visible in the lair)
+  if (!(boss.hurtT > 0 && Math.floor(boss.hurtT*12)%2===0)){
+    ctx.fillStyle = "#0008"; rr(boss.x-10, boss.y-34, boss.w+20, 16, 8); ctx.fill();
+    ctx.fillStyle = "#e05a5a"; rr(boss.x-6, boss.y-30, (boss.w+12)*Math.max(0,boss.hp)/boss.hpMax, 8, 4); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 11px Courier New"; ctx.textAlign = "center";
+    ctx.fillText(boss.name, boss.x+boss.w/2, boss.y-38); ctx.textAlign = "left";
+  }
   ctx.save(); ctx.translate(boss.x+boss.w/2, boss.y+boss.h);
   const s = 3.2, bob = Math.sin(boss.t*4)*4;
   ctx.scale(1, 1);
@@ -2285,7 +2294,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v23 — Krampus's Lair update", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v24 — winged Floppy + lair", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
