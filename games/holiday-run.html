@@ -662,7 +662,7 @@ const LEVELS = {
   hidden:[[520,250],[1450,250],[2600,300],[3700,250],[5320,160]],
   powerups:[[760,300,"F"],[2000,300,"L"],[3400,340,"P"],[4700,300,"B"],[5300,180,"T"]],
   },
- 4: { name:"SANTA'S WORKSHOP", sub:"Get the presents back from KRAMPUS!", end:5500, boss:{ x:5250, y:352, w:120, h:148, hp:8, skin:"krampus", name:"KRAMPUS" },
+ 4: { name:"SANTA'S WORKSHOP", sub:"The stolen presents lead deeper into the mountain...", end:5500,
   plats:[
    [0,500,460,40,0],[600,500,360,40,0],[1080,470,140,24,1],[1340,500,340,40,0],
    [1820,460,150,24,0],[2080,500,320,40,0],[2540,470,150,24,1],[2820,500,320,40,0],
@@ -1924,6 +1924,40 @@ function drawBackground(){
     }
     ctx.strokeStyle = "rgba(70,100,160,.55)"; ctx.lineWidth = 1.5;
     for (const s2 of snow){ ctx.beginPath(); ctx.arc(s2.x, s2.y, s2.s*2.6, 0, 7); ctx.stroke(); }
+  } else if (level >= 5){ // KRAMPUS'S LAIR: its own boss area — dark crimson cavern, torches, chains (Josh 2026-12-06)
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, "#180808"); g.addColorStop(.55, "#381210"); g.addColorStop(1, "#551c12");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    // jagged rock wall (parallax)
+    ctx.fillStyle = "#221010";
+    for (let rx2=-80; rx2<W+80; rx2+=80){
+      const rx = rx2 - (camX*.3)%80;
+      ctx.beginPath(); ctx.moveTo(rx, H);
+      ctx.lineTo(rx+22, 200+((rx2*7919)%90)); ctx.lineTo(rx+48, 300+((rx2*104729)%120)); ctx.lineTo(rx+74, H); ctx.closePath(); ctx.fill();
+    }
+    // hanging chains
+    ctx.strokeStyle = "#6a6a78"; ctx.lineWidth = 3;
+    for (let c2=0;c2<6;c2++){
+      const chx = ((c2*210 - camX*.5)%(W+260)+W+260)%(W+260)-130;
+      const chl = 120+(c2%3)*40;
+      ctx.beginPath(); ctx.moveTo(chx, 0);
+      for (let yy=0; yy<chl; yy+=14) ctx.lineTo(chx + Math.sin(yy*.2+c2+t)*4, yy);
+      ctx.stroke();
+      ctx.fillStyle = "#8a8a98"; ctx.beginPath(); ctx.arc(chx, chl+4, 5, 0, 7); ctx.fill();
+    }
+    // flickering torches
+    for (let t2=0;t2<5;t2++){
+      const tx = ((t2*260 - camX*.5)%(W+300)+W+300)%(W+300)-150, ty = 200+(t2%2)*70;
+      const fl = .7+.3*Math.sin(t*9+t2*2);
+      ctx.fillStyle = "#5a3a24"; ctx.fillRect(tx-3, ty, 6, 26);
+      const gr = ctx.createRadialGradient(tx, ty-8, 4, tx, ty-8, 60);
+      gr.addColorStop(0, "rgba(255,140,60,"+(0.55*fl)+")"); gr.addColorStop(1, "rgba(255,140,60,0)");
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(tx, ty-8, 60, 0, 7); ctx.fill();
+      ctx.fillStyle = "#ff9a3a"; ctx.beginPath(); ctx.ellipse(tx, ty-10, 5, 9*fl, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#f5e642"; ctx.beginPath(); ctx.ellipse(tx, ty-8, 2.5, 5*fl, 0, 0, 7); ctx.fill();
+    }
+    // red embers drifting up
+    for (const e of embers){ ctx.fillStyle = "rgba(255,90,60,.6)"; ctx.fillRect(e.x, e.y, 2, 2); }
   } else { // WORKSHOP: warm interior, shelves, garlands
     const g = ctx.createLinearGradient(0,0,0,H);
     g.addColorStop(0, "#3a2418"); g.addColorStop(1, "#6a4a30");
@@ -1960,7 +1994,11 @@ function drawWorld(){
   for (const p of plats){
     const x = p.x - camX; if (x + p.w < -40 || x > W+40) continue;
     if (p.t === 0){
-      if (level === 2){ // dock planks
+      if (level >= 5){ // lair cavern rock
+        ctx.fillStyle = "#33221e"; ctx.fillRect(x, p.y, p.w, p.h);
+        ctx.fillStyle = "#241613"; ctx.fillRect(x, p.y, p.w, 6);
+        ctx.strokeStyle = "#c86a4a"; ctx.lineWidth = 2; ctx.strokeRect(x, p.y, p.w, p.h);
+      } else if (level === 2){ // dock planks
         ctx.fillStyle = "#8a6a4a"; ctx.fillRect(x, p.y, p.w, p.h);
         ctx.strokeStyle = "#6a4a2a"; ctx.lineWidth = 2;
         for (let px=x; px<x+p.w; px+=34){ ctx.beginPath(); ctx.moveTo(px, p.y); ctx.lineTo(px, p.y+p.h); ctx.stroke(); }
@@ -1974,8 +2012,8 @@ function drawWorld(){
         ctx.strokeRect(x, p.y, p.w, p.h);
       }
     } else if (p.t === 1){ // bouncy ice / spring plank
-      ctx.fillStyle = level===3 ? "#c8a8e8" : "#a8e8ff"; rr(x, p.y, p.w, p.h, 6); ctx.fill();
-      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = level>=5 ? "#6a3030" : (level===3 ? "#c8a8e8" : "#a8e8ff"); rr(x, p.y, p.w, p.h, 6); ctx.fill();
+      ctx.strokeStyle = level>=5 ? "#c86a4a" : "#fff"; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = "#fff8"; ctx.fillRect(x+6, p.y+4, p.w-12, 4);
     } else if (p.t === 2){ // gift blocks
       ctx.fillStyle = level===3 ? "#c0392b" : "#3aa0b5"; rr(x, p.y, p.w, p.h, 4); ctx.fill();
@@ -2246,6 +2284,8 @@ function drawSelect(){
   ctx.fillStyle = "#fff"; ctx.fillText("💡 WISHES", 485, 515);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
+  ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
+  ctx.fillText("v23 — Krampus's Lair update", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
