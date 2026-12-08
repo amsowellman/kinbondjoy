@@ -253,11 +253,6 @@ function endCutscene(){
     loadLevel(1);
     speak("intro-l1");
     beep(880,.2,"triangle",.15);
-  } else if (cutNext === "post-krampus"){
-    // Krampus beaten — victory video right after the lair cutscene (Steve 2026-12-07)
-    storeSet("krampusWin", true);
-    startCutscene("krampus-win", "victory");
-    return; // keeps the chained cutscene's cutNext intact
   } else {
     state = "play";
     loadLevel(cutNext, true);
@@ -592,13 +587,13 @@ let lastSafe = { x: 80, y: 400 }; // last grounded position (easy-mode pit rescu
 let newBest = false;
 const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES", "💾 SAVE CODE", "🏆 LEADERBOARD", "💡 IDEAS & WISHES"];
 let pauseSub = null, pauseSel2 = 0; // submenu: replay cutscenes
-function cutItems(){ // cutscene k shows the trip from level k; reachable once level k+1 (or victory, k=4) is unlocked
+function cutItems(){ // replay menu: intro, the three level hops, then the two ending reels
   const items = [];
   items.push({ k:"intro", label:"🎬 INTRO — THE MISSION" });
-  for (let k=1;k<=4;k++) if (unlockedLevel >= k+1) items.push({ k, label: "🎬 CUTSCENE " + k + " — " + LEVEL_NAMES[k-1] + " → " + (k<4 ? LEVEL_NAMES[k] : (unlockedLevel >= 5 ? "VICTORY" : "THE LAIR")) });
+  for (let k=1;k<=3;k++) if (unlockedLevel >= k+1) items.push({ k, label: "🎬 CUTSCENE " + k + " — " + LEVEL_NAMES[k-1] + " → " + LEVEL_NAMES[k] });
   if (unlockedLevel >= 5){
-    items.splice(4, 0, { k:"workshop-lair", label:"🎬 CUTSCENE 5 — WORKSHOP → THE LAIR" }); // chronologically before the lair→victory reel
-    if (storeGet("krampusWin", false)) items.push({ k:"krampus-win", label:"🎬 CUTSCENE 6 — KRAMPUS DEFEATED → VICTORY" }); // hidden until you've actually beaten him
+    items.push({ k:"workshop-lair", label:"🎬 CUTSCENE 4 — WORKSHOP → THE LAIR" });
+    if (storeGet("krampusWin", false)) items.push({ k:"krampus-win", label:"🎬 CUTSCENE 5 — KRAMPUS DEFEATED → SANTA FREED" }); // hidden until you've actually beaten him
   }
   return items;
 }
@@ -1429,10 +1424,11 @@ function update(dt){
       beep(120,.5,"sawtooth",.18);
       startCutscene("workshop-lair", 5); // the kidnapping video, then straight into the lair (Steve 2026-12-07)
     } else if (level === 5){
-      // lair beaten — the presents are saved!
+      // lair beaten — straight to the Santa-freed video, then victory (Steve 2026-12-07: old reel retired)
       score += 100;
       unlockedLevel = 5; saveProgress();
-      startCutscene(4, "post-krampus"); // chains into the krampus-win video, then victory (Steve 2026-12-07)
+      storeSet("krampusWin", true);
+      startCutscene("krampus-win", "victory");
     }
   }
 
@@ -1455,36 +1451,39 @@ function drawHero(x, y, face, walk, idx){
     const BANDS = ["#e0403a","#e08a2a","#f5e642","#4aa84a","#3a7ac8","#7a4ab0"];
     // rainbow-banded wings, mirrored on both sides like the craft: red at the top through purple at the bottom,
     // scalloped dark outline, attached at the shoulders
+    // full rainbow butterfly wings per the family's NEW Jumpers reference (Steve 2026-12-07):
+    // big rounded forewing + broad scalloped hindwing, rainbow bands red-at-top through purple-at-bottom on each lobe
     function wing(side){
       ctx.save();
-      ctx.translate(side*10, 0);   // anchor at the shoulder
+      ctx.translate(side*10, 2);   // anchor at the shoulder
       ctx.scale(side*flap, 1);     // mirror + gentle flap
-      // upper wing
+      // upper wing (forewing) — full rounded lobe
       ctx.beginPath();
-      ctx.moveTo(2, 16);
-      ctx.quadraticCurveTo(20, 8, 30, -6);
-      ctx.quadraticCurveTo(38, -18, 34, -27);
-      ctx.quadraticCurveTo(27, -21, 22, -13);
-      ctx.quadraticCurveTo(15, -5, 10, 6);
-      ctx.quadraticCurveTo(6, 12, 2, 16);
+      ctx.moveTo(2, 14);
+      ctx.quadraticCurveTo(10, -6, 22, -22);
+      ctx.quadraticCurveTo(34, -36, 46, -30);
+      ctx.quadraticCurveTo(54, -24, 48, -10);
+      ctx.quadraticCurveTo(42, 2, 30, 10);
+      ctx.quadraticCurveTo(16, 16, 2, 14);
       ctx.closePath();
       ctx.save(); ctx.clip();
-      for (let b=0;b<6;b++){ ctx.fillStyle = BANDS[b]; ctx.fillRect(-60, -27+b*7.2, 120, 8); }
+      for (let b=0;b<6;b++){ ctx.fillStyle = BANDS[b]; ctx.fillRect(-60, -36+b*8.4, 120, 8.5); }
       ctx.restore();
-      ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 2.2; ctx.stroke();
-      // lower wing
+      ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 2.4; ctx.stroke();
+      // lower wing (hindwing) — broad fan with a scalloped bottom edge
       ctx.beginPath();
-      ctx.moveTo(2, 28);
-      ctx.quadraticCurveTo(20, 32, 28, 42);
-      ctx.quadraticCurveTo(33, 50, 26, 52);
-      ctx.quadraticCurveTo(18, 48, 14, 40);
-      ctx.quadraticCurveTo(8, 34, 4, 32);
-      ctx.quadraticCurveTo(0, 30, 2, 28);
+      ctx.moveTo(2, 20);
+      ctx.quadraticCurveTo(26, 22, 40, 32);
+      ctx.quadraticCurveTo(50, 42, 42, 52);
+      ctx.quadraticCurveTo(36, 58, 28, 50);
+      ctx.quadraticCurveTo(24, 58, 15, 52);
+      ctx.quadraticCurveTo(9, 56, 5, 46);
+      ctx.quadraticCurveTo(-2, 34, 2, 20);
       ctx.closePath();
       ctx.save(); ctx.clip();
-      for (let b=0;b<6;b++){ ctx.fillStyle = BANDS[b]; ctx.fillRect(-60, 27+b*4.4, 120, 5.2); }
+      for (let b=0;b<6;b++){ ctx.fillStyle = BANDS[b]; ctx.fillRect(-60, 20+b*6.4, 120, 6.5); }
       ctx.restore();
-      ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 2.4; ctx.stroke();
       ctx.restore();
     }
     wing(-1);
@@ -2366,7 +2365,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v26 — title video + hero carousel", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v27 — Santa-freed ending + full butterfly wings", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
