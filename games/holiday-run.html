@@ -20,7 +20,14 @@
   #touchHint{display:none;}
   #cut{display:none;position:fixed;inset:0;background:#000;z-index:20;}
   #cut video{width:100%;height:100%;object-fit:contain;}
+  #cut.fly video{animation:flyin 1s cubic-bezier(.2,.8,.25,1) both;}
+  @keyframes flyin{from{transform:translate(65vw,-65vh) scale(.1) rotate(10deg);opacity:0;}55%{opacity:1;}to{transform:none;opacity:1;}}
+  #cut.fade{transition:opacity .6s ease;opacity:0;}
   #cutSkip{position:fixed;bottom:26px;right:26px;z-index:21;display:none;font-size:16px;padding:8px 20px;border-radius:999px;border:1px solid #fff6;background:rgba(0,0,0,.45);color:#fff;cursor:pointer;}
+  #titleCard{position:fixed;inset:0;z-index:22;background:#071a2e;display:none;align-items:center;justify-content:center;cursor:pointer;}
+  #titleCard img{max-width:96vw;max-height:calc(100vh - 90px);width:auto;height:auto;display:block;}
+  #titleCard.fly img{animation:flyin 1s cubic-bezier(.2,.8,.25,1) both;}
+  #titleCard.fade{transition:opacity .6s ease;opacity:0;}
 </style>
 </head>
 <body>
@@ -32,6 +39,7 @@
 <div id="rotate">🔄 Rotate to landscape to save the holidays 🎄</div>
 <div id="cut"><video id="cutv" playsinline></video></div>
 <button id="cutSkip">Skip ▶</button>
+<div id="titleCard"><img src="title-card.png" alt="Vinter Games"></div>
 <div id="pad">
   <div class="grp">
     <div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
@@ -245,13 +253,35 @@ function endCutscene(){
     loadLevel(1);
     speak("intro-l1");
     beep(880,.2,"triangle",.15);
+  } else if (cutNext === "post-krampus"){
+    // Krampus beaten — victory video right after the lair cutscene (Steve 2026-12-07)
+    storeSet("krampusWin", true);
+    startCutscene("krampus-win", "victory");
+    return; // keeps the chained cutscene's cutNext intact
   } else {
     state = "play";
     loadLevel(cutNext, true);
-    speak("intro-l" + cutNext);
+    if (cutNext <= 4) speak("intro-l" + cutNext); // levels 1-4 have intro VO; the lair has none
   }
   cutNext = null;
 }
+
+// --- title intro card: flies in on first page load, sits 4s, then character select (Steve 2026-12-07) ---
+// the "video" Steve shared was actually a PNG title card (title-card.png), so this is a CSS fly-in
+const titleEl = document.getElementById("titleCard");
+let titleHold = 0;
+function startTitle(){
+  state = "title"; stopMusic();
+  titleEl.style.display = "flex"; titleEl.classList.add("fly");
+  titleHold = 5; // 1s fly-in + 4s parked on screen (Steve: "sit there for 4 seconds")
+}
+function endTitle(){
+  if (state !== "title") return;
+  titleEl.classList.remove("fly"); titleEl.classList.add("fade");
+  setTimeout(()=>{ titleEl.style.display = "none"; titleEl.classList.remove("fade"); }, 620);
+  state = "select"; selT = 0;
+}
+titleEl.addEventListener("pointerdown", e=>{ e.preventDefault(); ensureAudio(); endTitle(); }); // tap to skip
 
 // --- input ---
 const keys = {};
@@ -259,6 +289,7 @@ addEventListener("keydown", e=>{
   if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
   keys[e.key.toLowerCase()] = true;
   if (e.key.toLowerCase() === "m") toggleMute();
+  if (state === "title"){ endTitle(); return; } // any key skips the intro video
   if (e.key.toLowerCase() === "c" && state === "play") cycleWeapon();
   if (state === "select" && !window._selSpoke){ window._selSpoke = true; setTimeout(()=>{ if (state === "select") speak("select"); }, 300); }
   if (e.key.toLowerCase() === "p" && state === "play"){ paused = !paused; pausedSel = 0; return; }
@@ -382,7 +413,8 @@ function pollGamepad(){
           else if (start && !GP.startPrev) paused = false;
         }
       } else if (confirmEdge){
-        if (state === "cut") endCutscene();
+        if (state === "title") endTitle();
+        else if (state === "cut") endCutscene();
         else if (state === "select"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); }
         else if (state === "initials") iniSelect(iniCur);
         else if (state === "dead" || state === "gameover") retryLevel();
@@ -410,8 +442,8 @@ function pollGamepad(){
       if (yb && !GP.yPrev && state === "play" && !paused) cycleWeapon();
       GP.yPrev = yb;
       if (state === "select"){
-        if (GP.l && !GP.lPrev){ heroIdx = (heroIdx+2)%3; beep(500,.08,"square",.1); }
-        if (GP.r && !GP.rPrev){ heroIdx = (heroIdx+1)%3; beep(600,.08,"square",.1); }
+        if (GP.l && !GP.lPrev){ heroIdx = (heroIdx+HEROES.length-1)%HEROES.length; beep(500,.08,"square",.1); }
+        if (GP.r && !GP.rPrev){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); }
       }
       GP.lPrev = GP.l; GP.rPrev = GP.r;
       break;
@@ -554,7 +586,7 @@ function applySaveCode(code){
 function saveProgress(){ storeSet("best", bestScores); storeSet("unlocked", unlockedLevel); storeSet("easy", easyMode); storeSet("hard", hardMode); storeSet("bestPresents", bestPresents); }
 
 // --- game state ---
-let state = "select"; // select | levelsel | play | dead | gameover | victory | cut
+let state = "title"; // title | select | levelsel | play | dead | gameover | victory | cut — title = intro video on load (Steve 2026-12-07)
 let cutNext = null, pausedSel = 0;
 let lastSafe = { x: 80, y: 400 }; // last grounded position (easy-mode pit rescue)
 let newBest = false;
@@ -564,6 +596,10 @@ function cutItems(){ // cutscene k shows the trip from level k; reachable once l
   const items = [];
   items.push({ k:"intro", label:"🎬 INTRO — THE MISSION" });
   for (let k=1;k<=4;k++) if (unlockedLevel >= k+1) items.push({ k, label: "🎬 CUTSCENE " + k + " — " + LEVEL_NAMES[k-1] + " → " + (k<4 ? LEVEL_NAMES[k] : (unlockedLevel >= 5 ? "VICTORY" : "THE LAIR")) });
+  if (unlockedLevel >= 5){
+    items.splice(4, 0, { k:"workshop-lair", label:"🎬 CUTSCENE 5 — WORKSHOP → THE LAIR" }); // chronologically before the lair→victory reel
+    if (storeGet("krampusWin", false)) items.push({ k:"krampus-win", label:"🎬 CUTSCENE 6 — KRAMPUS DEFEATED → VICTORY" }); // hidden until you've actually beaten him
+  }
   return items;
 }
 function startGame(){
@@ -589,6 +625,7 @@ function pauseAction(i){
   else if (i === 7){ wishReturn = "pause"; state = "wish"; } // run stays paused underneath
 }
 let selT = 0, deadT = 0, winT = 0;
+if (!/[?&]notitle\b/.test(location.search)) startTitle(); // fly the title card in on first page load (?notitle skips it for tests)
 let score = 0, hp = 5, maxHP = 5, canes = 3;
 let level = 1, levelStartScore = 0; // score banked when the current level began (Josh 2026-12-05 death rules)
 let hero = { x:100, y:400, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0 };
@@ -943,19 +980,19 @@ function die(){
 }
 
 // --- character select ---
-const cards = HEROES.map((h,i)=>({x:120+i*260, y:118, w:200, h:240}));
+// Carousel: one hero at a time, ◀ ▶ arrows to flip (Steve 2026-12-07) — new heroes just extend HEROES
+const cards = [{ x: W/2-160, y: 118, w: 320, h: 280 }];
+const HERO_ARROWS = { left: { x: W/2-160-104, y: 222, w: 84, h: 72 }, right: { x: W/2+160+20, y: 222, w: 84, h: 72 } };
 const START_BTN = { x: W/2-150, y: 404, w: 300, h: 56 };
 cvs.addEventListener("pointerdown", e=>{
   ensureAudio();
   const r = cvs.getBoundingClientRect();
   const mx = (e.clientX - r.left) * (W / r.width), my = (e.clientY - r.top) * (H / r.height);
   if (state === "select"){
-    for (let i=0;i<cards.length;i++){
-      const c = cards[i];
-      if (mx>=c.x && mx<=c.x+c.w && my>=c.y && my<=c.y+c.h){
-        heroIdx = i; beep(660+i*120,.12,"square",.12); // tap always just selects
-      }
-    }
+    const c0 = cards[0];
+    if (mx>=c0.x && mx<=c0.x+c0.w && my>=c0.y && my<=c0.y+c0.h){ beep(660+heroIdx*120,.12,"square",.12); } // tapping the card just confirms the shown hero
+    if (mx>=HERO_ARROWS.left.x && mx<=HERO_ARROWS.left.x+HERO_ARROWS.left.w && my>=HERO_ARROWS.left.y && my<=HERO_ARROWS.left.y+HERO_ARROWS.left.h){ heroIdx = (heroIdx+HEROES.length-1)%HEROES.length; beep(500,.08,"square",.1); } // ◀ previous hero
+    if (mx>=HERO_ARROWS.right.x && mx<=HERO_ARROWS.right.x+HERO_ARROWS.right.w && my>=HERO_ARROWS.right.y && my<=HERO_ARROWS.right.y+HERO_ARROWS.right.h){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); } // ▶ next hero
     if (mx>=W-250 && mx<=W-40 && my>=24 && my<=64){ // difficulty toggle: EASY → MEDIUM → HARD → EASY (Josh 2026-12-04)
       if (easyMode){ easyMode = false; }        // easy -> medium
       else if (!hardMode){ hardMode = true; }   // medium -> hard
@@ -974,6 +1011,8 @@ cvs.addEventListener("pointerdown", e=>{
     if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){
       state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12);
     }
+  } else if (state === "title"){
+    endTitle(); // any tap skips the intro
   } else if (state === "cut"){
     endCutscene();
   } else if (state === "codescr"){
@@ -1047,8 +1086,8 @@ cvs.addEventListener("pointerdown", e=>{
   }
 });
 function selectKey(e){
-  if (e.key === "ArrowLeft" || e.key === "a"){ heroIdx = (heroIdx+2)%3; beep(500,.08,"square",.1); }
-  if (e.key === "ArrowRight" || e.key === "d"){ heroIdx = (heroIdx+1)%3; beep(600,.08,"square",.1); }
+  if (e.key === "ArrowLeft" || e.key === "a"){ heroIdx = (heroIdx+HEROES.length-1)%HEROES.length; beep(500,.08,"square",.1); }
+  if (e.key === "ArrowRight" || e.key === "d"){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); }
   if (e.key === " " || e.key === "Enter"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); }
 }
 function retryLevel(){
@@ -1061,6 +1100,7 @@ function retryLevel(){
 // --- update ---
 function update(dt){
   selT += dt;
+  if (state === "title"){ if (titleHold > 0){ titleHold -= dt; if (titleHold <= 0) endTitle(); } return; } // hold the last frame ~4s after the video ends
   if (state !== "play") { if (state === "dead") deadT += dt; if (state === "victory") winT += dt; return; }
   if (paused) return;
   bannerT = Math.max(0, bannerT - dt);
@@ -1386,14 +1426,13 @@ function update(dt){
       // workshop done — Krampus drags the heroes to his lair (new boss area, Josh 2026-12-06)
       score += 100; levelStartScore = score;
       unlockedLevel = Math.max(unlockedLevel, 5); saveProgress();
-      banner = "KRAMPUS DRAGS YOU TO HIS LAIR!"; bannerT = 4;
-      beep(120,.5,"sawtooth",.18); vib(60);
-      state = "play"; loadLevel(5);
+      beep(120,.5,"sawtooth",.18);
+      startCutscene("workshop-lair", 5); // the kidnapping video, then straight into the lair (Steve 2026-12-07)
     } else if (level === 5){
       // lair beaten — the presents are saved!
       score += 100;
       unlockedLevel = 5; saveProgress();
-      startCutscene(4, "victory");
+      startCutscene(4, "post-krampus"); // chains into the krampus-win video, then victory (Steve 2026-12-07)
     }
   }
 
@@ -2274,21 +2313,31 @@ function drawSelect(){
   ctx.fillText("VINTER GAMES", W/2, 66);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
   ctx.fillText("Save Santa's presents!", W/2, 96);
-  for (let i=0;i<3;i++){
-    const c = cards[i], sel = i === heroIdx, H2 = HEROES[i];
-    ctx.fillStyle = sel ? "rgba(245,230,102,.16)" : "rgba(255,255,255,.06)";
-    rr(c.x, c.y, c.w, c.h, 14); ctx.fill();
-    ctx.strokeStyle = sel ? "#f5e642" : "rgba(255,255,255,.3)"; ctx.lineWidth = sel?4:2; ctx.stroke();
-    // big digital character, gently bouncing
-    const hop = sel ? Math.abs(Math.sin(t*4))*8 : 0;
-    ctx.save(); ctx.translate(c.x + c.w/2 + H2.poseDx, c.y + 140 - hop);
+  // carousel: only the selected hero is shown (Steve 2026-12-07)
+  {
+    const c = cards[0], H2 = HEROES[heroIdx];
+    ctx.fillStyle = "rgba(245,230,102,.16)"; rr(c.x, c.y, c.w, c.h, 14); ctx.fill();
+    ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 4; ctx.stroke();
+    // character anchored high so it sits INSIDE the box, not below it (Steve 2026-12-07)
+    const hop = Math.abs(Math.sin(t*4))*8;
+    ctx.save(); ctx.translate(c.x + c.w/2 + H2.poseDx, c.y + 118 - hop);
     ctx.scale(H2.poseScale, H2.poseScale);
-    drawHero(0, 0, 1, t*3 + i, i);
+    drawHero(0, 0, 1, t*3 + heroIdx, heroIdx);
     ctx.restore();
-    ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New";
-    ctx.fillText(H2.name + (sel ? " ✓" : ""), c.x+c.w/2, c.y + 208);
-    ctx.fillStyle = "#f5e642"; ctx.font = "13px Courier New";
-    ctx.fillText("Best: " + (bestScores[i]||0), c.x+c.w/2, c.y + 230);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New";
+    ctx.fillText(H2.name + " ✓", c.x+c.w/2, c.y + 232);
+    ctx.fillStyle = "#f5e642"; ctx.font = "14px Courier New";
+    ctx.fillText("Best: " + (bestScores[heroIdx]||0), c.x+c.w/2, c.y + 258);
+    ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
+    ctx.fillText("hero " + (heroIdx+1) + " / " + HEROES.length, c.x+c.w/2, c.y + 276);
+    // ◀ ▶ arrows on either side
+    for (const side of ["left","right"]){
+      const a = HERO_ARROWS[side];
+      ctx.fillStyle = "rgba(255,255,255,.14)"; rr(a.x, a.y, a.w, a.h, 12); ctx.fill();
+      ctx.strokeStyle = "rgba(245,230,102,.8)"; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = "#f5e642"; ctx.font = "bold 40px Courier New";
+      ctx.fillText(side === "left" ? "◀" : "▶", a.x + a.w/2, a.y + a.h/2 + 14);
+    }
   }
   // big visible START button (works for touch)
   const hot = selT % 1 < .6;
@@ -2317,7 +2366,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v25 — winged Floppy + lair", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v26 — title video + hero carousel", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -2331,7 +2380,7 @@ function wrapText(text, x, y, maxW, lh){
 
 function draw(){
   const t = Date.now()/1000;
-  if (state === "select"){ drawSelect(); return; }
+  if (state === "select" || state === "title"){ drawSelect(); return; }
   if (state === "levelsel"){ drawLevelSel(); return; }
   if (state === "codescr"){ drawCodeScreen(); return; }
   if (state === "board"){ drawBoardScreen(); return; }
