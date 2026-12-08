@@ -2318,10 +2318,10 @@ function drawSelect(){
     const c = cards[0], H2 = HEROES[heroIdx];
     ctx.fillStyle = "rgba(245,230,102,.16)"; rr(c.x, c.y, c.w, c.h, 14); ctx.fill();
     ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 4; ctx.stroke();
-    // character anchored high so it sits INSIDE the box, not below it (Steve 2026-12-07)
+    // character anchored high & scaled down so it sits INSIDE the box, not below it (Steve 2026-12-07)
     const hop = Math.abs(Math.sin(t*4))*8;
-    ctx.save(); ctx.translate(c.x + c.w/2 + H2.poseDx, c.y + 118 - hop);
-    ctx.scale(H2.poseScale, H2.poseScale);
+    ctx.save(); ctx.translate(c.x + c.w/2 + H2.poseDx, c.y + 125 - hop);
+    ctx.scale(H2.poseScale*0.75, H2.poseScale*0.75);
     drawHero(0, 0, 1, t*3 + heroIdx, heroIdx);
     ctx.restore();
     ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New";
