@@ -454,6 +454,7 @@ const HEROES = [
   { name:"FLOPPY",   feet:"#f5e642", accent:"#7fb6d9", poseScale:2.1, poseDx:-14 },
   { name:"GRUMP JR", feet:"#e8a0b4", accent:"#e8a0b4", poseScale:2.6, poseDx:0 },
   { name:"PATCH",    feet:"#c0392b", accent:"#e07b39", poseScale:2.4, poseDx:0 },
+  { name:"SPRINKLES", feet:"#6b3a1e", accent:"#f2b8c6", poseScale:2.3, poseDx:0 }, // chocolate donut bunny (Steve 2026-12-09)
 ];
 let heroIdx = 0;
 
@@ -1558,7 +1559,7 @@ function drawHero(x, y, face, walk, idx){
     ctx.beginPath(); ctx.moveTo(-22, -8+bob); ctx.quadraticCurveTo(-30, 4+bob, -22, 8+bob); ctx.quadraticCurveTo(-14, 4+bob, -22, -8+bob); ctx.fill(); ctx.stroke();
     // belly dot
     ctx.fillStyle = "#d84a3a"; ctx.beginPath(); ctx.arc(0, 34+bob*0.3, 3.5, 0, 7); ctx.fill();
-  } else { // PATCH the pumpkin scarecrow
+  } else if (idx === 2){ // PATCH the pumpkin scarecrow
     // legs
     ctx.fillStyle = "#b8453a";
     rr(-14, 36, 11, 16, 2); ctx.fill(); ctx.strokeStyle="#7a3a2a"; ctx.lineWidth=2.5; ctx.stroke();
@@ -1590,6 +1591,76 @@ function drawHero(x, y, face, walk, idx){
     // smile
     ctx.strokeStyle = "#7a4a2a"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0+bob, 7, 0.2, Math.PI-0.2); ctx.stroke();
+  } else { // SPRINKLES the chocolate donut bunny (from Steve's picture, 2026-12-09)
+    const bb = bob + Math.abs(Math.sin(walk*1.4))*3; // donuts bounce
+    // fluffy tail (behind)
+    ctx.fillStyle = "#8a5230";
+    ctx.beginPath(); ctx.arc(-25, 24+bb*0.4, 8, 0, 7); ctx.fill(); ctx.strokeStyle = "#5f3a20"; ctx.lineWidth = 2; ctx.stroke();
+    // legs + paws
+    ctx.fillStyle = "#6b3a1e";
+    rr(-15+Math.sin(walk)*4, 40, 14, 14, 6); ctx.fill(); ctx.strokeStyle = "#4d260f"; ctx.lineWidth = 2.5; ctx.stroke();
+    rr(2-Math.sin(walk)*4, 40, 14, 14, 6); ctx.fill(); ctx.stroke();
+    // ears (pink inside, gentle sway)
+    const sway = Math.sin(walk*1.1)*3;
+    for (const s of [-1,1]){
+      ctx.save(); ctx.translate(s*11+sway, -16+bb); ctx.rotate(s*0.18);
+      ctx.fillStyle = "#6b3a1e";
+      ctx.beginPath(); ctx.ellipse(0, -13, 9, 21, 0, 0, 7); ctx.fill(); ctx.strokeStyle = "#4d260f"; ctx.stroke();
+      ctx.fillStyle = "#f2b8c6";
+      ctx.beginPath(); ctx.ellipse(0, -11, 4.5, 13, 0, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+    // little brown arms reaching out
+    ctx.fillStyle = "#6b3a1e";
+    ctx.beginPath(); ctx.ellipse(-27, 12+bb*0.5, 8, 6, 0.5, 0, 7); ctx.fill(); ctx.strokeStyle = "#4d260f"; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(27, 12+bb*0.5, 8, 6, -0.5, 0, 7); ctx.fill(); ctx.stroke();
+    // golden donut ring
+    ctx.fillStyle = "#e8a84a";
+    ctx.beginPath(); ctx.arc(0, 18+bb*0.6, 24, 0, 7); ctx.fill(); ctx.strokeStyle = "#b87a28"; ctx.lineWidth = 3; ctx.stroke();
+    // hole
+    ctx.fillStyle = "#dff0fa";
+    ctx.beginPath(); ctx.arc(0, 18+bb*0.6, 8.5, 0, 7); ctx.fill(); ctx.stroke();
+    // chocolate icing: top half with drippy edge
+    ctx.fillStyle = "#6b3520";
+    ctx.beginPath();
+    ctx.moveTo(-24, 18+bb*0.6);
+    ctx.arc(0, 18+bb*0.6, 24, Math.PI, 0);
+    ctx.quadraticCurveTo(20, 28+bb*0.6, 14, 26+bb*0.6);
+    ctx.quadraticCurveTo(10, 34+bb*0.6, 4, 30+bb*0.6);
+    ctx.quadraticCurveTo(-2, 36+bb*0.6, -8, 29+bb*0.6);
+    ctx.quadraticCurveTo(-14, 34+bb*0.6, -18, 26+bb*0.6);
+    ctx.closePath(); ctx.fill();
+    // rainbow sprinkles on the icing
+    const SPR = [["#e0403a",-16,-4],["#f5e642",-6,-10],["#4aa84a",6,-8],["#3a7ac8",15,-3],["#7a4ab0",-11,0],["#f58ac2",4,-1],["#e08a2a",10,4],["#4aa84a",-18,4]];
+    for (const sp of SPR){
+      ctx.save(); ctx.translate(sp[1], sp[2]+bb*0.6); ctx.rotate((sp[1]+sp[2])%3);
+      ctx.fillStyle = sp[0]; rr(-3.4, -1.3, 6.8, 2.6, 1.3); ctx.fill();
+      ctx.restore();
+    }
+    // star sprinkles
+    ctx.fillStyle = "#ffd34d";
+    for (const pt of [[-13,-9],[12,-10]]){
+      ctx.save(); ctx.translate(pt[0], pt[1]+bb*0.6);
+      ctx.beginPath();
+      for (let i=0;i<10;i++){ const r=i%2?1.6:4, a=-Math.PI/2 + i*Math.PI/5; ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r); }
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    // big glossy eyes + lashes + blush
+    for (const s of [-1,1]){
+      ctx.fillStyle = "#3a1e10";
+      ctx.beginPath(); ctx.ellipse(s*8, 2+bb*0.6, 4.5, 5.5, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.arc(s*8-1.5, 0+bb*0.6, 1.7, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(s*8+1.5, 3+bb*0.6, 0.9, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#3a1e10"; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(s*11, -3+bb*0.6); ctx.lineTo(s*14, -5+bb*0.6); ctx.stroke();
+      ctx.fillStyle = "#e8a0a0";
+      ctx.beginPath(); ctx.ellipse(s*15, 8+bb*0.6, 4, 2.5, 0, 0, 7); ctx.fill();
+    }
+    // happy smile
+    ctx.strokeStyle = "#3a1e10"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(0, 5+bb*0.6, 4.5, 0.25, Math.PI-0.25); ctx.stroke();
   }
   // jetpack
   if (jetpackT > 0){
@@ -2365,7 +2436,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v27 — Santa-freed ending + full butterfly wings", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v28 — new hero: SPRINKLES the donut bunny", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -2562,9 +2633,10 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     ctx.fillStyle = "#fff"; ctx.font = "bold 17px Courier New";
     ctx.fillText("💬 GOT IDEAS? TELL US — WISHES GET BUILT!", W/2, H/2+126);
     // celebrating heroes
-    ctx.save(); ctx.translate(W/2-150, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
-    ctx.save(); ctx.translate(W/2-15, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,1); ctx.restore();
-    ctx.save(); ctx.translate(W/2+120, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
+    ctx.save(); ctx.translate(W/2-225, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
+    ctx.save(); ctx.translate(W/2-75, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,1); ctx.restore();
+    ctx.save(); ctx.translate(W/2+75, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
+    ctx.save(); ctx.translate(W/2+225, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,3); ctx.restore();
     ctx.textAlign = "left";
   }
 }
