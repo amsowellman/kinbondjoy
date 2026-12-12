@@ -32,6 +32,8 @@
   #sharelink{display:block;font-size:11px;color:#9db4c9;margin-top:4px;word-break:break-all}
   #btnStart{display:none;margin-top:12px;background:#2f9e44;font-size:17px}
   #statusline{font-size:12px;color:#9db4c9;margin-top:10px;min-height:14px}
+  #mpnotice{margin-top:12px;padding:12px;background:#2a1f10;border:1px solid rgba(255,224,102,.35);border-radius:9px;font-size:13px;line-height:1.5}
+  #mpnotice a{color:#ffe066;word-break:break-all}
   #btnPause{position:fixed;top:8px;right:10px;z-index:5;display:none;background:rgba(20,35,50,.75);color:#fff;border:1px solid rgba(120,180,220,.35);border-radius:9px;font-family:monospace;font-size:16px;padding:6px 12px}
   #pausemenu{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:6;background:rgba(8,16,26,.8)}
   #pausemenu .card{background:rgba(9,18,30,.97);padding:22px 26px;border-radius:14px;border:1px solid rgba(120,180,220,.25);color:#dfe9f5;font-family:monospace;text-align:center}
@@ -55,6 +57,12 @@
   <div id="seats"></div>
   <button id="btnStart">▶ START MATCH</button>
   <div id="statusline"></div>
+  <div id="mpnotice" class="hide">
+    Multiplayer rooms need the game server — open
+    <a href="https://tank-arena.amsowellman.workers.dev/" target="_blank" rel="noopener">tank-arena.amsowellman.workers.dev</a>
+    to create or join a room. Or play right here:
+    <div style="margin-top:8px"><button id="btnNoticeSolo" class="secondary">🎯 Play solo here instead</button></div>
+  </div>
 </div>
 <button id="btnPause">⏸</button>
 <div id="pausemenu"><div class="card">
@@ -63,7 +71,7 @@
   <button id="btnRestart">🔄 Restart match</button>
   <button id="btnExit" class="secondary">🚪 Main menu</button>
 </div></div>
-<script src="sim.js?v=13"></script>
-<script src="client.js?v=13"></script>
+<script src="sim.js?v=14"></script>
+<script src="client.js?v=14"></script>
 </body>
 </html>

@@ -74,8 +74,12 @@ btnRestart.addEventListener("click", () => { if (MODE === "solo") startSolo(); c
 document.getElementById("btnExit").addEventListener("click", exitToMainMenu);
 
 const PREFIX = location.pathname.indexOf("/games/tank-arena") === 0 ? "/games/tank-arena" : "";
+const mpNotice = document.getElementById("mpnotice");
+function showMpNotice() { mpNotice.classList.remove("hide"); setStatus(""); }
+function hideMpNotice() { mpNotice.classList.add("hide"); }
+document.getElementById("btnNoticeSolo").addEventListener("click", () => { hideMpNotice(); startSolo(); });
 
-document.getElementById("btnSolo").addEventListener("click", () => startSolo());
+document.getElementById("btnSolo").addEventListener("click", () => { hideMpNotice(); startSolo(); });
 document.getElementById("btnCreate").addEventListener("click", async () => {
   setStatus("creating room…");
   try {
@@ -87,8 +91,8 @@ document.getElementById("btnCreate").addEventListener("click", async () => {
     document.getElementById("sharelink").textContent = location.origin + (PREFIX || "/") + "?room=" + d.code;
     connect(d.code);
   } catch (e) {
-    setStatus("multiplayer unreachable here — starting solo practice");
-    startSolo();
+    // no game server here (e.g. static hosting) — never silently drop into solo
+    showMpNotice();
   }
 });
 document.getElementById("btnJoin").addEventListener("click", () => {
@@ -103,13 +107,13 @@ function connect(code) {
   setStatus("connecting to room " + code + "…");
   let sock;
   try { ws = sock = new WebSocket(proto + "//" + location.host + PREFIX + "/ws?room=" + code); }
-  catch (e) { setStatus("could not open a socket — starting solo"); startSolo(); return; }
+  catch (e) { showMpNotice(); return; }
   ws.onopen = () => { wsOpen = true; setStatus("connected to room " + code); };
   ws.onclose = () => {
     if (ws !== sock) return; // socket was closed intentionally (left to menu)
     wsOpen = false;
     if (MODE === "net") { exitToMainMenu(); setStatus("disconnected from the room"); }
-    else { setStatus("multiplayer unreachable — starting solo practice"); startSolo(); }
+    else { showMpNotice(); } // couldn't reach a game server from this host
   };
   ws.onerror = () => {};
   ws.onmessage = ev => {
