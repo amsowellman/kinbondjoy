@@ -42,23 +42,41 @@ cvs.addEventListener("mousemove", e => {
 });
 cvs.addEventListener("mousedown", () => { mouse.down = true; });
 addEventListener("mouseup", () => { mouse.down = false; });
-cvs.addEventListener("touchstart", e => { for (const t of e.changedTouches) touchAim(t); e.preventDefault(); }, { passive: false });
-cvs.addEventListener("touchmove", e => { for (const t of e.changedTouches) touchAim(t); e.preventDefault(); }, { passive: false });
-cvs.addEventListener("touchend", e => { for (const t of e.changedTouches) if (t.identifier === aimTouch) aimTouch = null; e.preventDefault(); }, { passive: false });
-let driveTouch = null, aimTouch = null;
+
+// ---- touch: ONE analog stick (bottom-left) moves; tap right = throw there --
+// Landscape required: portrait shows a rotate prompt and ignores input.
+let hasTouch = false;
+try { hasTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0; } catch (e) {}
+let driveTouch = null, aimTouch = null, touchAimPt = null;
 const joy = { active: false, ox: 0, oy: 0, dx: 0, dy: 0 };
+const joyR = 56; // stick radius in screen px
+
+function inLeftZone(x) { return x < innerWidth * 0.45; }
+function screenToWorld(sx, sy) {
+  const r = cvs.getBoundingClientRect();
+  const cx = (sx - r.left) * (W / r.width), cy = (sy - r.top) * (H / r.height);
+  return { x: (cx - W / 2) / ZOOM + cam.x, y: (cy - H / 2) / ZOOM + cam.y };
+}
+function touchAim(t) { aimTouch = t.identifier; touchAimPt = { x: t.clientX, y: t.clientY }; }
 
 cvs.addEventListener("touchstart", e => {
   for (const t of e.changedTouches) {
-    if (t.clientX < innerWidth / 2 && driveTouch === null) { driveTouch = t.identifier; joy.active = true; joy.ox = t.clientX; joy.oy = t.clientY; joy.dx = 0; joy.dy = 0; }
-    else touchAim(t);
+    if (inLeftZone(t.clientX) && driveTouch === null) {
+      driveTouch = t.identifier; joy.active = true;
+      joy.ox = t.clientX; joy.oy = t.clientY; joy.dx = 0; joy.dy = 0;
+    } else if (aimTouch === null) {
+      touchAim(t); // tap anywhere on the right: throw a balloon at that spot
+    }
   }
   e.preventDefault();
 }, { passive: false });
 cvs.addEventListener("touchmove", e => {
   for (const t of e.changedTouches) {
-    if (t.identifier === driveTouch) { joy.dx = t.clientX - joy.ox; joy.dy = t.clientY - joy.oy; }
-    else touchAim(t);
+    if (t.identifier === driveTouch) {
+      joy.dx = t.clientX - joy.ox; joy.dy = t.clientY - joy.oy;
+      const mag = Math.hypot(joy.dx, joy.dy);
+      if (mag > joyR) { joy.dx *= joyR / mag; joy.dy *= joyR / mag; } // knob clamps to the rim
+    } else if (t.identifier === aimTouch) touchAim(t); // held: keep throwing at that point
   }
   e.preventDefault();
 }, { passive: false });
@@ -69,11 +87,13 @@ cvs.addEventListener("touchend", e => {
   }
   e.preventDefault();
 }, { passive: false });
-function touchAim(t) { aimTouch = t.identifier; touchAimPt = { x: t.clientX, y: t.clientY }; }
-let touchAimPt = null;
+cvs.addEventListener("touchcancel", e => {
+  driveTouch = null; aimTouch = null; joy.active = false; joy.dx = joy.dy = 0;
+}, { passive: false });
 
 function gatherInput(now) {
-  if (sim.winner) return;
+  const portrait = hasTouch && innerHeight > innerWidth;
+  if (portrait || sim.winner) return; // landscape required on touch devices
   const me = sim.tanks[MY_SEAT];
   let throttle = 0, steer = 0;
   if (keys.KeyW || keys.ArrowUp) throttle += 1;
@@ -81,28 +101,31 @@ function gatherInput(now) {
   if (keys.KeyA || keys.ArrowLeft) steer -= 1;
   if (keys.KeyD || keys.ArrowRight) steer += 1;
   if (joy.active) {
-    const mag = Math.hypot(joy.dx, joy.dy);
-    if (mag > 12) {
-      // joystick: up = forward, left/right = steer
-      const fwd = -joy.dy / Math.max(60, mag), side = joy.dx / Math.max(60, mag);
-      throttle = clampAbs(fwd);
-      steer = clampAbs(side);
-    }
+    // analog stick: up = forward, down = back, left/right = steer
+    throttle = clampAbs(-joy.dy / joyR);
+    steer = clampAbs(joy.dx / joyR);
+    // small deflections: full turn authority, gentler throttle
+    if (Math.abs(throttle) < 0.35) throttle = 0;
   }
-  // aim: mouse position (or last touch point) converted to world
+  // aim: mouse position, or the held/tapped screen point
+  let aimPt = null;
+  if (aimTouch !== null && touchAimPt) aimPt = touchAimPt;
   const wx = (mouse.x - W / 2) / ZOOM + cam.x, wy = (mouse.y - H / 2) / ZOOM + cam.y;
-  let aim = Math.atan2(wy - (me.y + me.h / 2 || me.y), wx - (me.x + me.w / 2 || me.x));
-  aim = Math.atan2(wy - me.y, wx - me.x);
-  let fire = mouse.down || keys.Space;
-  if (aimTouch !== null && touchAimPt) fire = true;
+  const ax = aimPt ? screenToWorld(aimPt.x, aimPt.y).x : wx;
+  const ay = aimPt ? screenToWorld(aimPt.x, aimPt.y).y : wy;
+  let fire = mouse.down || keys.Space || (aimTouch !== null);
+  const aim = Math.atan2(ay - me.y, ax - me.x);
   sim.setInput(MY_SEAT, { throttle, steer, aim, fire });
   input.aim = aim;
+  // aim reticle so touch players see where the balloons go
+  if (aimPt) { aimMark = screenToWorld(aimPt.x, aimPt.y); aimMarkT = 0.4; }
 }
+let aimMark = null, aimMarkT = 0;
 function clampAbs(v) { return Math.max(-1, Math.min(1, v)); }
 
 // ---- camera ----------------------------------------------------------------
 const cam = { x: 800, y: 600 };
-const ZOOM = 1.0; // slight zoom-out on bigger screens handled by canvas size
+let ZOOM = 1.0; // recomputed in fit() so phones see enough of the arena
 
 // ---- particles (client-side only FX) ---------------------------------------
 const parts = [];
@@ -155,6 +178,7 @@ function frame(now) {
   const alpha = acc / CTICK;
   stepParts(dt);
   for (const f of feed) f.t -= dt;
+  if (aimMarkT > 0) aimMarkT -= dt;
   let w = 0; for (const f of feed) if (f.t > 0) feed[w++] = f; feed.length = w;
   render(alpha, now);
   requestAnimationFrame(frame);
@@ -283,6 +307,18 @@ function drawDrone(t, now, isMe) {
 }
 
 function drawHUD(snap, me, now) {
+  // (drawHUD runs in screen space)
+  // portrait guard: landscape required on touch devices
+  if (hasTouch && innerHeight > innerWidth) {
+    ctx.fillStyle = "rgba(8,16,26,.92)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#ffe066"; ctx.font = "bold 30px monospace"; ctx.textAlign = "center";
+    ctx.fillText("🔄", W / 2, H / 2 - 30);
+    ctx.fillText("Turn your phone sideways", W / 2, H / 2 + 16);
+    ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = "14px monospace";
+    ctx.fillText("this battle is played in landscape", W / 2, H / 2 + 44);
+    ctx.textAlign = "left";
+    return;
+  }
   // team pops
   let red = 0, blue = 0;
   for (const t of snap.tanks) if (t.team === "red") red += t.kills; else blue += t.kills;
@@ -296,6 +332,19 @@ function drawHUD(snap, me, now) {
   ctx.font = "13px monospace"; ctx.textAlign = "right";
   feed.forEach((f, i) => { ctx.globalAlpha = Math.min(1, f.t); ctx.fillStyle = "#fff"; ctx.fillText(f.text, W - 16, 34 + i * 20); });
   ctx.globalAlpha = 1; ctx.textAlign = "left";
+  // touch: draw the analog stick + aim reticle
+  if (joy.active) {
+    ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(joy.ox, joy.oy, joyR, 0, 7); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.5)";
+    ctx.beginPath(); ctx.arc(joy.ox + joy.dx, joy.oy + joy.dy, 22, 0, 7); ctx.fill();
+  }
+  if (aimMarkT > 0 && aimMark) {
+    const sx = (aimMark.x - cam.x) * ZOOM + W / 2, sy = (aimMark.y - cam.y) * ZOOM + H / 2;
+    ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sx, sy, 12, 0, 7); ctx.moveTo(sx - 18, sy); ctx.lineTo(sx + 18, sy);
+    ctx.moveTo(sx, sy - 18); ctx.lineTo(sx, sy + 18); ctx.stroke();
+  }
   // win screen
   if (snap.winner) {
     ctx.fillStyle = "rgba(10,20,30,.72)"; ctx.fillRect(0, 0, W, H);
@@ -308,12 +357,16 @@ function drawHUD(snap, me, now) {
   }
   // touch hint
   ctx.font = "11px monospace"; ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.textAlign = "center";
-  ctx.fillText("WASD drive · mouse aim · click/space throw · touch: left stick + tap right", W / 2, H - 10);
+  ctx.fillText(hasTouch ? "left stick moves · tap where you want to soak" : "WASD drive · mouse aim · click/space throw", W / 2, H - 10);
   ctx.textAlign = "left";
 }
 
-// resize to window
-function fit() { cvs.width = Math.min(1200, innerWidth); cvs.height = Math.min(700, innerHeight); }
+// resize: landscape-first — phones get the full viewport, small heights zoom out
+function fit() {
+  cvs.width = Math.min(1280, innerWidth);
+  cvs.height = Math.min(760, innerHeight);
+  ZOOM = Math.max(0.72, Math.min(1.05, cvs.height / 620));
+}
 addEventListener("resize", fit); fit();
 
 requestAnimationFrame(frame);
