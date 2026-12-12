@@ -12,7 +12,7 @@
 /* global Sim */
 const cvs = document.getElementById("game");
 const ctx = cvs.getContext("2d");
-const W = cvs.width, H = cvs.height;
+let W = cvs.width, H = cvs.height; // updated by fit() on resize
 const CTICK = 1 / 15;
 
 let SEED = 0, MY_SEAT = 0, IS_OWNER = false;
@@ -334,19 +334,24 @@ function render(alpha, now) {
   if (portraitNow()) { drawRotateOverlay(); return; }
   const me = interpTank(MY_SEAT, alpha);
   if (!me) { renderLobbyBackdrop(now); return; }
-  cam.x = Math.max(0, Math.min(1600 - W / ZOOM, me.x - W / 2 / ZOOM));
-  cam.y = Math.max(0, Math.min(1200 - H / ZOOM, me.y - H / 2 / ZOOM));
+  // zoom-to-fit: the WHOLE arena is always on screen; no follow-cam
+  ZOOM = Math.min(W / 1600, H / 1200);
+  cam.x = (1600 - W / ZOOM) / 2;
+  cam.y = (1200 - H / ZOOM) / 2;
 
-  ctx.fillStyle = "#173021"; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = "rgba(255,255,255,.045)"; ctx.lineWidth = 1;
-  const gs = 40, ox = -(cam.x % gs) * ZOOM, oy = -(cam.y % gs) * ZOOM;
-  ctx.beginPath();
-  for (let x = ox; x < W; x += gs * ZOOM) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
-  for (let y = oy; y < H; y += gs * ZOOM) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
-  ctx.stroke();
-
+  ctx.fillStyle = "#0b1a12"; ctx.fillRect(0, 0, W, H); // outside-arena letterbox
   ctx.save();
   ctx.scale(ZOOM, ZOOM); ctx.translate(-cam.x, -cam.y);
+
+  // arena floor + grid (world space)
+  ctx.fillStyle = "#173021"; ctx.fillRect(0, 0, 1600, 1200);
+  ctx.strokeStyle = "rgba(255,255,255,.045)"; ctx.lineWidth = 1 / ZOOM;
+  ctx.beginPath();
+  for (let x = 0; x <= 1600; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, 1200); }
+  for (let y = 0; y <= 1200; y += 40) { ctx.moveTo(0, y); ctx.lineTo(1600, y); }
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = 3 / ZOOM;
+  ctx.strokeRect(0, 0, 1600, 1200);
 
   for (const b of sim.bushes) {
     ctx.fillStyle = "#245c2e"; roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill();
@@ -365,11 +370,8 @@ function render(alpha, now) {
   for (let s = 0; s < 4; s++) {
     const t = interpTank(s, alpha);
     if (!t.alive) continue;
-    const isMe = s === MY_SEAT;
-    const visible = isMe || (sim && sim.los(me.x, me.y, t.x, t.y));
-    ctx.globalAlpha = visible ? 1 : 0.16;
-    drawDrone(t, now, isMe);
-    ctx.globalAlpha = 1;
+    // always fully visible — no line-of-sight ghosting
+    drawDrone(t, now, s === MY_SEAT);
   }
 
   for (const p of parts) {
@@ -460,11 +462,11 @@ function drawHUD(snap, me, now) {
 
 // resize: canvas fills the viewport; low zoom floor so the arena is visible
 function fit() {
-  cvs.width = Math.min(1500, innerWidth);
-  cvs.height = Math.min(850, innerHeight);
+  W = cvs.width = Math.min(1500, innerWidth);
+  H = cvs.height = Math.min(850, innerHeight);
   cvs.style.width = innerWidth + "px";
   cvs.style.height = innerHeight + "px";
-  ZOOM = Math.max(0.38, Math.min(1.0, cvs.height / 1100));
+  ZOOM = 1; // real zoom is computed per-frame in render() (zoom-to-fit)
   joyBase.lx = 96; joyBase.ly = cvs.height - 104;
   joyBase.rx = cvs.width - 96; joyBase.ry = cvs.height - 104;
 }
