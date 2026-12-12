@@ -182,6 +182,12 @@ const joyR = { id: null, dx: 0, dy: 0 };
 const joyBase = { lx: 96, ly: 0, rx: 0, ry: 0, r: 58 };
 
 cvs.addEventListener("touchstart", e => {
+  // winner overlay: tap anywhere for a rematch (touch has no R key)
+  if (cur && cur.winner && MODE !== "lobby") {
+    if (MODE === "solo") startSolo();
+    else if (IS_OWNER) send({ t: "rematch" });
+    e.preventDefault(); return;
+  }
   for (const t of e.changedTouches) {
     if (t.clientX < innerWidth / 2) {
       if (joyL.id === null) { joyL.id = t.identifier; joyL.dx = 0; joyL.dy = 0; }
@@ -439,7 +445,8 @@ function drawHUD(snap, me, now) {
     ctx.fillStyle = snap.winner === "red" ? "#ff8a8a" : "#8ac6ff"; ctx.font = "bold 44px monospace"; ctx.textAlign = "center";
     ctx.fillText((snap.winner === "red" ? "RED" : "BLUE") + " TEAM WINS!", W / 2, H / 2 - 20);
     ctx.fillStyle = "#fff"; ctx.font = "16px monospace";
-    ctx.fillText(MODE === "solo" ? "tap R for a rematch" : (IS_OWNER ? "tap rematch (R)" : "waiting for the room owner to rematch"), W / 2, H / 2 + 24);
+    if (MODE === "solo") ctx.fillText(TOUCHY ? "tap anywhere to rematch" : "tap R for a rematch", W / 2, H / 2 + 24);
+    else ctx.fillText(IS_OWNER ? (TOUCHY ? "tap anywhere to rematch" : "tap rematch (R)") : "waiting for the room owner to rematch", W / 2, H / 2 + 24);
     ctx.textAlign = "left";
   }
   // twin fixed sticks (always drawn on touch devices)
