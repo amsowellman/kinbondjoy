@@ -40,6 +40,38 @@ const statusLine = document.getElementById("statusline");
 function setStatus(s) { statusLine.textContent = s; }
 function hideLobby() { lobby.style.display = "none"; }
 function showLobby() { lobby.style.display = "block"; }
+function resetLobbyDOM() {
+  seatBox.innerHTML = "";
+  codeBox.style.display = "none";
+  document.getElementById("btnStart").style.display = "none";
+  document.getElementById("btnSolo").style.display = "inline-block";
+  setStatus("");
+}
+
+// ---- pause / in-game menu ---------------------------------------------------
+const pauseBtn = document.getElementById("btnPause");
+const pauseMenu = document.getElementById("pausemenu");
+const btnRestart = document.getElementById("btnRestart");
+let paused = false;
+function showPlayChrome() { pauseBtn.style.display = "block"; }
+function closePauseMenu() { paused = false; pauseMenu.style.display = "none"; }
+function exitToMainMenu() {
+  closePauseMenu();
+  pauseBtn.style.display = "none";
+  if (ws) { try { ws.close(); } catch (e) {} ws = null; wsOpen = false; }
+  MODE = "lobby"; sim = null; prev = null; cur = null;
+  resetLobbyDOM(); showLobby();
+}
+pauseBtn.addEventListener("click", () => {
+  if (MODE === "lobby") return;
+  paused = !paused;
+  pauseMenu.style.display = paused ? "flex" : "none";
+  btnRestart.style.display = MODE === "solo" ? "block" : "none";
+  document.getElementById("btnExit").textContent = MODE === "solo" ? "🚪 Main menu" : "🚪 Leave room";
+});
+document.getElementById("btnResume").addEventListener("click", closePauseMenu);
+btnRestart.addEventListener("click", () => { if (MODE === "solo") startSolo(); closePauseMenu(); });
+document.getElementById("btnExit").addEventListener("click", exitToMainMenu);
 
 const PREFIX = location.pathname.indexOf("/games/tank-arena") === 0 ? "/games/tank-arena" : "";
 
@@ -69,12 +101,14 @@ joinInput.addEventListener("keydown", e => { if (e.key === "Enter") document.get
 function connect(code) {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   setStatus("connecting to room " + code + "…");
-  try { ws = new WebSocket(proto + "//" + location.host + PREFIX + "/ws?room=" + code); }
+  let sock;
+  try { ws = sock = new WebSocket(proto + "//" + location.host + PREFIX + "/ws?room=" + code); }
   catch (e) { setStatus("could not open a socket — starting solo"); startSolo(); return; }
   ws.onopen = () => { wsOpen = true; setStatus("connected to room " + code); };
   ws.onclose = () => {
+    if (ws !== sock) return; // socket was closed intentionally (left to menu)
     wsOpen = false;
-    if (MODE === "net") { setStatus("disconnected — reload to rejoin"); }
+    if (MODE === "net") { exitToMainMenu(); setStatus("disconnected from the room"); }
     else { setStatus("multiplayer unreachable — starting solo practice"); startSolo(); }
   };
   ws.onerror = () => {};
@@ -84,14 +118,27 @@ function connect(code) {
       MODE = "net"; MY_SEAT = m.seat; IS_OWNER = m.owner;
       SEED = m.seed || 77;
       sim = new Sim(SEED || 77, m.seats.map(s => ({ team: s.team, ai: 0 })));
-      hideLobby();
-      renderLobby(m.seats, m.phase);
+      if (m.phase === "play") { hideLobby(); showPlayChrome(); }
+      else {
+        // room lobby: everyone stays here until the owner taps START
+        document.getElementById("btnSolo").style.display = "none";
+        showLobby();
+        codeBox.style.display = "block";
+        if (typeof m.roomCode === "string" && m.roomCode) codeVal.textContent = m.roomCode;
+        renderLobby(m.seats, "lobby");
+        setStatus(IS_OWNER ? "friends can join from any device with the code above" : "waiting for the host to start…");
+      }
     } else if (m.t === "lobby") {
-      renderLobby(m.seats, m.phase);
+      if (m.phase === "lobby" && MODE !== "lobby") {
+        showLobby(); resetLobbyDOM(); renderLobby(m.seats, "lobby");
+        if (!IS_OWNER) setStatus("waiting for the host to start…");
+      } else if (m.phase === "lobby") {
+        renderLobby(m.seats, "lobby");
+      }
     } else if (m.t === "started") {
       SEED = m.seed;
       sim = new Sim(m.seed, m.seats.map(s => ({ team: s.team, ai: 0 })));
-      MODE = "net"; hideLobby();
+      MODE = "net"; hideLobby(); closePauseMenu(); showPlayChrome();
       prev = null; cur = null;
     } else if (m.t === "snap") {
       prev = cur; cur = m.s; lastSnapAt = performance.now();
@@ -108,7 +155,7 @@ function startSolo() {
   SEED = Math.floor(Math.random() * 100000);
   sim = new Sim(SEED, SEATS);
   prev = sim.snapshot(); cur = prev; acc = 0;
-  hideLobby();
+  hideLobby(); showPlayChrome(); closePauseMenu();
   feed.length = 0; parts.length = 0;
 }
 
@@ -155,6 +202,7 @@ const keys = {};
 addEventListener("keydown", e => {
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
+  if ((e.code === "Escape" || e.code === "KeyP") && MODE !== "lobby") pauseBtn.click();
   if (e.code === "KeyR" && cur && cur.winner && (MODE === "solo" || IS_OWNER)) {
     if (MODE === "solo") startSolo(); else send({ t: "rematch" });
   }
@@ -292,20 +340,22 @@ function frame(now) {
 
   if (MODE === "solo" && sim) {
     // local sim: fixed 15 Hz steps, interpolation between snapshots
-    acc += dt; let steps = 0;
-    tickInput();
-    while (acc >= CTICK && steps < 6) {
-      prev = cur;
-      sim.step(CTICK);
-      cur = sim.snapshot();
-      handleEvents(cur.events);
-      acc -= CTICK; steps++;
+    if (!paused) {
+      acc += dt; let steps = 0;
+      tickInput();
+      while (acc >= CTICK && steps < 6) {
+        prev = cur;
+        sim.step(CTICK);
+        cur = sim.snapshot();
+        handleEvents(cur.events);
+        acc -= CTICK; steps++;
+      }
+      if (steps === 6) { prev = cur; acc = 0; }
     }
-    if (steps === 6) { prev = cur; acc = 0; }
     lastSnapAt = now;
     render(Math.min(1, acc / CTICK), now);
   } else if (MODE === "net" && cur) {
-    tickInput();
+    if (!paused) tickInput();
     render(Math.min(1, (now - lastSnapAt) / 66), now);
   } else {
     renderLobbyBackdrop(now); // lobby/portrait visuals behind the overlay

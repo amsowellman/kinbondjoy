@@ -32,6 +32,12 @@
   #sharelink{display:block;font-size:11px;color:#9db4c9;margin-top:4px;word-break:break-all}
   #btnStart{display:none;margin-top:12px;background:#2f9e44;font-size:17px}
   #statusline{font-size:12px;color:#9db4c9;margin-top:10px;min-height:14px}
+  #btnPause{position:fixed;top:8px;right:10px;z-index:5;display:none;background:rgba(20,35,50,.75);color:#fff;border:1px solid rgba(120,180,220,.35);border-radius:9px;font-family:monospace;font-size:16px;padding:6px 12px}
+  #pausemenu{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:6;background:rgba(8,16,26,.8)}
+  #pausemenu .card{background:rgba(9,18,30,.97);padding:22px 26px;border-radius:14px;border:1px solid rgba(120,180,220,.25);color:#dfe9f5;font-family:monospace;text-align:center}
+  #pausemenu h2{margin:0 0 10px;font-size:20px;color:#ffe066}
+  #pausemenu button{display:block;width:230px;margin:10px auto;font-family:monospace;font-size:15px;padding:10px;border-radius:9px;border:0;cursor:pointer;background:#2b6cb0;color:#fff}
+  #pausemenu button.secondary{background:#33465c}
   .hide{display:none!important}
 </style>
 </head>
@@ -50,7 +56,14 @@
   <button id="btnStart">▶ START MATCH</button>
   <div id="statusline"></div>
 </div>
-<script src="sim.js"></script>
-<script src="client.js"></script>
+<button id="btnPause">⏸</button>
+<div id="pausemenu"><div class="card">
+  <h2>⏸ Paused</h2>
+  <button id="btnResume">▶ Resume</button>
+  <button id="btnRestart">🔄 Restart match</button>
+  <button id="btnExit" class="secondary">🚪 Main menu</button>
+</div></div>
+<script src="sim.js?v=13"></script>
+<script src="client.js?v=13"></script>
 </body>
 </html>
