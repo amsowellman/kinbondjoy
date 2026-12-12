@@ -206,6 +206,13 @@ Sim.prototype.setInput = function (seat, input) {
   t.input.steer = clamp(input.steer || 0, -1, 1);
   if (typeof input.aim === "number") t.input.aim = input.aim;
   t.input.fire = !!input.fire;
+  // omni mode (touch): the stick IS the movement direction — the drone flies
+  // that way and turns its hull to match. No tank-style rotation to learn.
+  if (typeof input.omniX === "number" && typeof input.omniY === "number") {
+    t.input.omniX = clamp(input.omniX, -1, 1);
+    t.input.omniY = clamp(input.omniY, -1, 1);
+    t.input.omni = true;
+  }
 };
 
 // line of sight: is the segment from (x1,y1) to (x2,y2) clear of bushes?
@@ -252,11 +259,23 @@ Sim.prototype.step = function (dt) {
       continue;
     }
     t.cd -= dt; t.hitFlash = Math.max(0, t.hitFlash - dt); t.hurtT = Math.max(0, (t.hurtT || 0) - dt);
-    t.body = angNorm(t.body + inp.steer * TANK_TURN * dt);
-    var spd = inp.throttle >= 0 ? TANK_SPEED : TANK_REVERSE;
-    t.x += Math.cos(t.body) * inp.throttle * spd * dt;
-    t.y += Math.sin(t.body) * inp.throttle * spd * dt;
-    this.pushOutOfBushes(t);
+    if (inp.omni) {
+      // directional (touch) flight: stick vector = velocity, hull faces it
+      var mag = Math.hypot(inp.omniX, inp.omniY);
+      if (mag > 0.12) {
+        var mm = Math.min(1, mag);
+        t.x += (inp.omniX / mag) * TANK_SPEED * mm * dt;
+        t.y += (inp.omniY / mag) * TANK_SPEED * mm * dt;
+        t.body = angNorm(Math.atan2(inp.omniY, inp.omniX));
+      }
+      this.pushOutOfBushes(t);
+    } else {
+      t.body = angNorm(t.body + inp.steer * TANK_TURN * dt);
+      var spd = inp.throttle >= 0 ? TANK_SPEED : TANK_REVERSE;
+      t.x += Math.cos(t.body) * inp.throttle * spd * dt;
+      t.y += Math.sin(t.body) * inp.throttle * spd * dt;
+      this.pushOutOfBushes(t);
+    }
     // gentle tank-vs-tank separation so bodies never overlap
     for (var j = 0; j < 4; j++) {
       if (j === i || !this.tanks[j].alive) continue;

@@ -12,6 +12,10 @@ const W = cvs.width, H = cvs.height;
 
 const CTICK = 1 / 15; // mirrors the DO's tick (client only interpolates)
 
+// path prefix: the game runs at the site root (workers.dev) AND under
+// /games/tank-arena on kinbondjoy.pw — derive the API/WS prefix from the URL.
+const PREFIX = location.pathname.indexOf("/games/tank-arena") === 0 ? "/games/tank-arena" : "";
+
 // ---- state -----------------------------------------------------------------
 let SEED = 0, MY_SEAT = -1, IS_OWNER = false;
 let sim = null;          // map + LOS oracle (never stepped)
@@ -33,12 +37,12 @@ const statusLine = document.getElementById("statusline");
 document.getElementById("btnCreate").addEventListener("click", async () => {
   setStatus("creating room…");
   try {
-    const r = await fetch("/api/create", { method: "POST" });
+    const r = await fetch(PREFIX + "/api/create", { method: "POST" });
     const d = await r.json();
     connect(d.code, true);
     codeBox.style.display = "block";
     codeVal.textContent = d.code;
-    document.getElementById("sharelink").textContent = location.origin + "/?room=" + d.code;
+    document.getElementById("sharelink").textContent = location.origin + (PREFIX || "/") + "?room=" + d.code;
   } catch (e) { setStatus("could not reach the server: " + e.message); }
 });
 document.getElementById("btnJoin").addEventListener("click", () => {
@@ -51,7 +55,7 @@ function setStatus(s) { statusLine.textContent = s; }
 
 function connect(code, ownerIntent) {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(proto + "//" + location.host + "/ws?room=" + code);
+  ws = new WebSocket(proto + "//" + location.host + PREFIX + "/ws?room=" + code);
   ws.onopen = () => {
     wsOpen = true;
     setStatus("connected to room " + code);
@@ -198,9 +202,13 @@ setInterval(() => {
   if (keys.KeyA || keys.ArrowLeft) steer -= 1;
   if (keys.KeyD || keys.ArrowRight) steer += 1;
   if (joyL.id !== null) {
-    throttle = Math.max(-1, Math.min(1, -joyL.dy / joyBase.r));
-    steer = Math.max(-1, Math.min(1, joyL.dx / joyBase.r));
-    if (Math.abs(throttle) < 0.3) throttle = 0;
+    const omniFire = joyR.id !== null && Math.hypot(joyR.dx, joyR.dy) > joyBase.r * 0.25;
+    const omniAim = omniFire ? Math.atan2(joyR.dy, joyR.dx) : aim;
+    send({ t: "in",
+      omniX: clampAbs(joyL.dx / joyBase.r),
+      omniY: clampAbs(joyL.dy / joyBase.r),
+      aim: omniAim, fire: omniFire });
+    return; // omni packet already carries aim + fire
   }
   if (joyR.id !== null && Math.hypot(joyR.dx, joyR.dy) > joyBase.r * 0.25) {
     aim = Math.atan2(joyR.dy, joyR.dx);
@@ -402,7 +410,7 @@ function fit() {
   cvs.height = Math.min(850, innerHeight);
   cvs.style.width = innerWidth + "px";
   cvs.style.height = innerHeight + "px";
-  ZOOM = Math.max(0.55, Math.min(1.05, cvs.height / 640));
+  ZOOM = Math.max(0.42, Math.min(1.0, cvs.height / 1000));
   joyBase.lx = 96; joyBase.ly = cvs.height - 104;
   joyBase.rx = cvs.width - 96; joyBase.ry = cvs.height - 104;
 }
