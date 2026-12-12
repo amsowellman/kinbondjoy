@@ -1,30 +1,33 @@
 // ============================================================================
 // Tank Arena → Veenter Water Balloon Drones — client (client.js)
-// Net mode: the Durable Object is the authority. The client sends INPUTS,
-// receives 15 Hz snapshots, interpolates between them, and renders.
-// The local Sim instance below is ONLY a map + line-of-sight oracle (same
-// seed = identical hedges); no local simulation runs in net mode.
+// Unified client: works in BOTH hosting situations.
+//   - Served by the Cloudflare Worker (workers.dev or kinbondjoy.pw once the
+//     route is live): MULTIPLAYER — inputs go to the room's Durable Object,
+//     snapshots come back at 15 Hz, client interpolates.
+//   - Served as plain static files (GitHub Pages): SOLO practice — the local
+//     sim runs in the browser with the identical ruleset.
+// Detection is automatic: try the room WebSocket; if it can't connect, fall
+// back to solo. The lobby also has an explicit Solo button.
 // ============================================================================
 /* global Sim */
 const cvs = document.getElementById("game");
 const ctx = cvs.getContext("2d");
 const W = cvs.width, H = cvs.height;
+const CTICK = 1 / 15;
 
-const CTICK = 1 / 15; // mirrors the DO's tick (client only interpolates)
-
-// path prefix: the game runs at the site root (workers.dev) AND under
-// /games/tank-arena on kinbondjoy.pw — derive the API/WS prefix from the URL.
-const PREFIX = location.pathname.indexOf("/games/tank-arena") === 0 ? "/games/tank-arena" : "";
-
-// ---- state -----------------------------------------------------------------
-let SEED = 0, MY_SEAT = -1, IS_OWNER = false;
-let sim = null;          // map + LOS oracle (never stepped)
-let prev = null, cur = null, lastSnapAt = 0;
+let SEED = 0, MY_SEAT = 0, IS_OWNER = false;
+let sim = null;          // the ruleset: local sim in solo, LOS oracle in net
+let MODE = "lobby";      // "lobby" | "net" | "solo"
+let prev = null, cur = null, lastSnapAt = 0, acc = 0;
 const cam = { x: 800, y: 600 };
 let ZOOM = 1.0;
 let ws = null, wsOpen = false;
 const parts = [], feed = [];
-let aimMark = null, aimMarkT = 0;
+
+const SEATS = [
+  { team: "red", ai: 0 }, { team: "red", ai: 4 },
+  { team: "blue", ai: 5 }, { team: "blue", ai: 7 },
+]; // solo-mode seats; net mode uses the room's seat config
 
 // ---- lobby DOM -------------------------------------------------------------
 const lobby = document.getElementById("lobby");
@@ -34,16 +37,27 @@ const codeVal = document.getElementById("codeval");
 const joinInput = document.getElementById("joincode");
 const statusLine = document.getElementById("statusline");
 
+function setStatus(s) { statusLine.textContent = s; }
+function hideLobby() { lobby.style.display = "none"; }
+function showLobby() { lobby.style.display = "block"; }
+
+const PREFIX = location.pathname.indexOf("/games/tank-arena") === 0 ? "/games/tank-arena" : "";
+
+document.getElementById("btnSolo").addEventListener("click", () => startSolo());
 document.getElementById("btnCreate").addEventListener("click", async () => {
   setStatus("creating room…");
   try {
     const r = await fetch(PREFIX + "/api/create", { method: "POST" });
+    if (!r.ok) throw new Error("server said " + r.status);
     const d = await r.json();
-    connect(d.code, true);
     codeBox.style.display = "block";
     codeVal.textContent = d.code;
     document.getElementById("sharelink").textContent = location.origin + (PREFIX || "/") + "?room=" + d.code;
-  } catch (e) { setStatus("could not reach the server: " + e.message); }
+    connect(d.code);
+  } catch (e) {
+    setStatus("multiplayer unreachable here — starting solo practice");
+    startSolo();
+  }
 });
 document.getElementById("btnJoin").addEventListener("click", () => {
   const code = (joinInput.value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -51,32 +65,33 @@ document.getElementById("btnJoin").addEventListener("click", () => {
 });
 joinInput.addEventListener("keydown", e => { if (e.key === "Enter") document.getElementById("btnJoin").click(); });
 
-function setStatus(s) { statusLine.textContent = s; }
-
-function connect(code, ownerIntent) {
+// ---- connection (multiplayer) ----------------------------------------------
+function connect(code) {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(proto + "//" + location.host + PREFIX + "/ws?room=" + code);
-  ws.onopen = () => {
-    wsOpen = true;
-    setStatus("connected to room " + code);
-    lobby.classList.add("ingame");
-  };
+  setStatus("connecting to room " + code + "…");
+  try { ws = new WebSocket(proto + "//" + location.host + PREFIX + "/ws?room=" + code); }
+  catch (e) { setStatus("could not open a socket — starting solo"); startSolo(); return; }
+  ws.onopen = () => { wsOpen = true; setStatus("connected to room " + code); };
   ws.onclose = () => {
     wsOpen = false;
-    setStatus("disconnected — reload to rejoin");
+    if (MODE === "net") { setStatus("disconnected — reload to rejoin"); }
+    else { setStatus("multiplayer unreachable — starting solo practice"); startSolo(); }
   };
+  ws.onerror = () => {};
   ws.onmessage = ev => {
     let m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.t === "welcome") {
-      MY_SEAT = m.seat; IS_OWNER = m.owner; SEED = m.seed || 77;
-      sim = new Sim(SEED || 77, m.seats.map(s => ({ team: s.team, ai: 0 }))); // map + LOS oracle only
+      MODE = "net"; MY_SEAT = m.seat; IS_OWNER = m.owner;
+      SEED = m.seed || 77;
+      sim = new Sim(SEED || 77, m.seats.map(s => ({ team: s.team, ai: 0 })));
+      hideLobby();
       renderLobby(m.seats, m.phase);
     } else if (m.t === "lobby") {
       renderLobby(m.seats, m.phase);
     } else if (m.t === "started") {
       SEED = m.seed;
       sim = new Sim(m.seed, m.seats.map(s => ({ team: s.team, ai: 0 })));
-      lobby.style.display = "none";
+      MODE = "net"; hideLobby();
       prev = null; cur = null;
     } else if (m.t === "snap") {
       prev = cur; cur = m.s; lastSnapAt = performance.now();
@@ -87,6 +102,17 @@ function connect(code, ownerIntent) {
 
 function send(obj) { if (wsOpen && ws) { try { ws.send(JSON.stringify(obj)); } catch (e) {} } }
 
+// ---- solo mode (works anywhere, including plain static hosting) -------------
+function startSolo() {
+  MODE = "solo"; MY_SEAT = 0; IS_OWNER = true;
+  SEED = Math.floor(Math.random() * 100000);
+  sim = new Sim(SEED, SEATS);
+  prev = sim.snapshot(); cur = prev; acc = 0;
+  hideLobby();
+  feed.length = 0; parts.length = 0;
+}
+
+// ---- lobby rendering --------------------------------------------------------
 function renderLobby(seats, phase) {
   const ownerControls = IS_OWNER && phase === "lobby";
   seatBox.innerHTML = "";
@@ -119,19 +145,19 @@ function renderLobby(seats, phase) {
     }
     seatBox.appendChild(row);
   });
-  const startBtn = document.getElementById("btnStart");
-  startBtn.style.display = ownerControls ? "block" : "none";
+  document.getElementById("btnStart").style.display = ownerControls ? "block" : "none";
 }
-
 document.getElementById("btnStart").addEventListener("click", () => send({ t: "start" }));
 
-// ---- input -----------------------------------------------------------------
+// ---- input ------------------------------------------------------------------
 const input = { throttle: 0, steer: 0, aim: 0, fire: false };
 const keys = {};
 addEventListener("keydown", e => {
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
-  if (e.code === "KeyR" && cur && cur.winner && IS_OWNER) send({ t: "rematch" });
+  if (e.code === "KeyR" && cur && cur.winner && (MODE === "solo" || IS_OWNER)) {
+    if (MODE === "solo") startSolo(); else send({ t: "rematch" });
+  }
 });
 addEventListener("keyup", e => { keys[e.code] = false; });
 
@@ -144,15 +170,15 @@ cvs.addEventListener("mousemove", e => {
 cvs.addEventListener("mousedown", () => { mouse.down = true; });
 addEventListener("mouseup", () => { mouse.down = false; });
 
-// touch: twin fixed analog sticks — left moves, right aims/throws
+// touch: twin fixed analog sticks — left flies (directional), right soaks
 let hasTouch = false, coarse = false;
 try {
   hasTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
   coarse = matchMedia("(pointer: coarse)").matches;
 } catch (e) {}
-const TOUCHY = hasTouch || coarse; // sticks show on any touch-capable device
-const joyL = { id: null, dx: 0, dy: 0 }; // movement
-const joyR = { id: null, dx: 0, dy: 0 }; // aim + continuous throw
+const TOUCHY = hasTouch || coarse;
+const joyL = { id: null, dx: 0, dy: 0 };
+const joyR = { id: null, dx: 0, dy: 0 };
 const joyBase = { lx: 96, ly: 0, rx: 0, ry: 0, r: 58 };
 
 cvs.addEventListener("touchstart", e => {
@@ -190,25 +216,23 @@ cvs.addEventListener("touchcancel", e => {
   joyL.id = null; joyR.id = null; joyL.dx = joyL.dy = 0; joyR.dx = joyR.dy = 0;
 }, { passive: false });
 
-// inputs are sent to the DO on every tick boundary (15 Hz)
-setInterval(() => {
-  if (!wsOpen || cur === null || cur.winner) return;
-  if (TOUCHY && innerHeight > innerWidth) return; // landscape required
-  const me = cur.tanks[MY_SEAT];
-  if (!me) return;
+function portraitNow() { return TOUCHY && innerHeight > innerWidth; }
+
+// per-tick input assembly + delivery (solo → local sim; net → WebSocket)
+function tickInput() {
+  if (MODE === "lobby" || sim === null) return;
+  const me = sim.tanks[MY_SEAT];
+  if (!me || !me.alive) return;
   let throttle = 0, steer = 0, aim = input.aim, fire = false;
+  let omniX = null, omniY = null;
   if (keys.KeyW || keys.ArrowUp) throttle += 1;
   if (keys.KeyS || keys.ArrowDown) throttle -= 1;
   if (keys.KeyA || keys.ArrowLeft) steer -= 1;
   if (keys.KeyD || keys.ArrowRight) steer += 1;
   if (joyL.id !== null) {
-    const omniFire = joyR.id !== null && Math.hypot(joyR.dx, joyR.dy) > joyBase.r * 0.25;
-    const omniAim = omniFire ? Math.atan2(joyR.dy, joyR.dx) : aim;
-    send({ t: "in",
-      omniX: clampAbs(joyL.dx / joyBase.r),
-      omniY: clampAbs(joyL.dy / joyBase.r),
-      aim: omniAim, fire: omniFire });
-    return; // omni packet already carries aim + fire
+    omniX = Math.max(-1, Math.min(1, joyL.dx / joyBase.r));
+    omniY = Math.max(-1, Math.min(1, joyL.dy / joyBase.r));
+    if (Math.hypot(omniX, omniY) < 0.12) { omniX = 0; omniY = 0; }
   }
   if (joyR.id !== null && Math.hypot(joyR.dx, joyR.dy) > joyBase.r * 0.25) {
     aim = Math.atan2(joyR.dy, joyR.dx);
@@ -218,8 +242,11 @@ setInterval(() => {
     aim = Math.atan2(wy - me.y, wx - me.x);
     fire = mouse.down || !!keys.Space;
   }
-  send({ t: "in", throttle, steer, aim, fire });
-}, 1000 / 15);
+  const packet = { throttle, steer, aim, fire };
+  if (omniX !== null) { packet.omniX = omniX; packet.omniY = omniY; }
+  if (MODE === "solo") sim.setInput(MY_SEAT, packet);
+  else send({ t: "in", ...packet });
+}
 
 // ---- particles + kill feed (client FX) -------------------------------------
 function spawnSplash(x, y, color, n, spread) {
@@ -241,7 +268,6 @@ function handleEvents(ev) {
     else if (e.kind === "muzzle") spawnSplash(e.x, e.y, "#b3e5fc", 5, 70);
     else if (e.kind === "kill") {
       spawnBurst(e.x, e.y);
-      const byTeam = MY_SEAT === e.by ? MY_SEAT : e.by;
       feed.unshift({ t: 3, text: `${SEATS_SIDE(e.by)} drone popped ${SEATS_SIDE(e.seat)}${e.by === MY_SEAT ? " (you!)" : ""}` });
       if (feed.length > 4) feed.length = 4;
     } else if (e.kind === "respawn") spawnSplash(sim.tanks[e.seat].x, sim.tanks[e.seat].y, "#b3e5fc", 10, 100);
@@ -249,27 +275,65 @@ function handleEvents(ev) {
 }
 function SEATS_SIDE(seat) { return seat <= 1 ? "🔴" : "🔵"; }
 
-// ---- interpolation + loop ---------------------------------------------------
+// ---- main loop ---------------------------------------------------------------
 let lastFrame = performance.now();
+let lastSimTime = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
   stepParts(dt);
   for (const f of feed) f.t -= dt;
   let w = 0; for (const f of feed) if (f.t > 0) feed[w++] = f; feed.length = w;
-  if (cur) render(Math.min(1, (now - lastSnapAt) / 66), now);
+
+  if (MODE === "solo" && sim) {
+    // local sim: fixed 15 Hz steps, interpolation between snapshots
+    acc += dt; let steps = 0;
+    tickInput();
+    while (acc >= CTICK && steps < 6) {
+      prev = cur;
+      sim.step(CTICK);
+      cur = sim.snapshot();
+      handleEvents(cur.events);
+      acc -= CTICK; steps++;
+    }
+    if (steps === 6) { prev = cur; acc = 0; }
+    lastSnapAt = now;
+    render(Math.min(1, acc / CTICK), now);
+  } else if (MODE === "net" && cur) {
+    tickInput();
+    render(Math.min(1, (now - lastSnapAt) / 66), now);
+  } else {
+    renderLobbyBackdrop(now); // lobby/portrait visuals behind the overlay
+  }
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
 
-// ---- rendering ---------------------------------------------------------------
-function stepParts(dt) {
-  for (const p of parts) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g || 160) * dt; }
-  let w = 0; for (const p of parts) if (p.t > 0) parts[w++] = p; parts.length = w;
+function renderLobbyBackdrop(now) {
+  ctx.fillStyle = "#173021"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(255,255,255,.045)"; ctx.lineWidth = 1;
+  const gs = 40;
+  ctx.beginPath();
+  for (let x = 0; x < W; x += gs) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (let y = 0; y < H; y += gs) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+  if (portraitNow()) drawRotateOverlay();
+}
+
+// ---- rendering ----------------------------------------------------------------
+function portraitNow() { return TOUCHY && innerHeight > innerWidth; }
+function drawRotateOverlay() {
+  ctx.fillStyle = "rgba(8,16,26,.94)"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#ffe066"; ctx.font = "bold 30px monospace"; ctx.textAlign = "center";
+  ctx.fillText("🔄", W / 2, H / 2 - 26);
+  ctx.fillText("Turn your phone sideways", W / 2, H / 2 + 14);
+  ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = "14px monospace";
+  ctx.fillText("this battle is played in landscape", W / 2, H / 2 + 42);
+  ctx.textAlign = "left";
 }
 
 function render(alpha, now) {
+  if (portraitNow()) { drawRotateOverlay(); return; }
   const me = interpTank(MY_SEAT, alpha);
-  if (!me) return;
+  if (!me) { renderLobbyBackdrop(now); return; }
   cam.x = Math.max(0, Math.min(1600 - W / ZOOM, me.x - W / 2 / ZOOM));
   cam.y = Math.max(0, Math.min(1200 - H / ZOOM, me.y - H / 2 / ZOOM));
 
@@ -359,15 +423,6 @@ function drawDrone(t, now, isMe) {
 function drawHUD(snap, me, now) {
   let red = 0, blue = 0;
   for (const t of snap.tanks) if (t.team === "red") red += t.kills; else blue += t.kills;
-  if (TOUCHY && innerHeight > innerWidth) {
-    ctx.fillStyle = "rgba(8,16,26,.94)"; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#ffe066"; ctx.font = "bold 30px monospace"; ctx.textAlign = "center";
-    ctx.fillText("🔄", W / 2, H / 2 - 26);
-    ctx.fillText("Turn your phone sideways", W / 2, H / 2 + 14);
-    ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = "14px monospace";
-    ctx.fillText("this battle is played in landscape", W / 2, H / 2 + 42);
-    ctx.textAlign = "left"; return;
-  }
   ctx.font = "bold 26px monospace"; ctx.textAlign = "center";
   ctx.fillStyle = "#ff8a8a"; ctx.fillText("🔴 " + red, W / 2 - 90, 40);
   ctx.fillStyle = "#8ac6ff"; ctx.fillText(blue + " 🔵", W / 2 + 90, 40);
@@ -382,7 +437,7 @@ function drawHUD(snap, me, now) {
     ctx.fillStyle = snap.winner === "red" ? "#ff8a8a" : "#8ac6ff"; ctx.font = "bold 44px monospace"; ctx.textAlign = "center";
     ctx.fillText((snap.winner === "red" ? "RED" : "BLUE") + " TEAM WINS!", W / 2, H / 2 - 20);
     ctx.fillStyle = "#fff"; ctx.font = "16px monospace";
-    ctx.fillText(IS_OWNER ? "tap rematch (R)" : "waiting for the room owner to rematch", W / 2, H / 2 + 24);
+    ctx.fillText(MODE === "solo" ? "tap R for a rematch" : (IS_OWNER ? "tap rematch (R)" : "waiting for the room owner to rematch"), W / 2, H / 2 + 24);
     ctx.textAlign = "left";
   }
   // twin fixed sticks (always drawn on touch devices)
@@ -403,15 +458,22 @@ function drawHUD(snap, me, now) {
   ctx.textAlign = "left";
 }
 
-// resize: canvas fills the viewport (no crop/scroll); low zoom floor so the
-// whole arena is visible on phones
+// resize: canvas fills the viewport; low zoom floor so the arena is visible
 function fit() {
   cvs.width = Math.min(1500, innerWidth);
   cvs.height = Math.min(850, innerHeight);
   cvs.style.width = innerWidth + "px";
   cvs.style.height = innerHeight + "px";
-  ZOOM = Math.max(0.42, Math.min(1.0, cvs.height / 1000));
+  ZOOM = Math.max(0.38, Math.min(1.0, cvs.height / 1100));
   joyBase.lx = 96; joyBase.ly = cvs.height - 104;
   joyBase.rx = cvs.width - 96; joyBase.ry = cvs.height - 104;
 }
 addEventListener("resize", fit); fit();
+
+requestAnimationFrame(frame); // start the loop (was dropped in the unified rewrite)
+
+// particles step (client FX only)
+function stepParts(dt) {
+  for (const p of parts) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g || 160) * dt; }
+  let w = 0; for (const p of parts) if (p.t > 0) parts[w++] = p; parts.length = w;
+}
