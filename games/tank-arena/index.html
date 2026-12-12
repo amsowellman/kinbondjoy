@@ -6,11 +6,49 @@
 <title>Veenter Water Balloon Drones — Tank Arena</title>
 <style>
   html,body{margin:0;padding:0;background:#0b1622;height:100%;overflow:hidden;touch-action:none}
-  #game{display:block;margin:0 auto;background:#173021}
+  #game{position:fixed;top:0;left:0;width:100vw;height:100vh;background:#173021}
+  #lobby{
+    position:absolute;inset:0;margin:auto;background:rgba(9,18,30,.96);color:#dfe9f5;
+    font-family:monospace;max-width:560px;height:fit-content;padding:22px 26px;border-radius:14px;
+    border:1px solid rgba(120,180,220,.25);box-shadow:0 10px 40px rgba(0,0,0,.5)
+  }
+  #lobby h1{font-size:22px;margin:0 0 4px;color:#ffe066}
+  #lobby .sub{font-size:12px;color:#9db4c9;margin-bottom:14px}
+  #lobby button{
+    font-family:monospace;font-size:15px;padding:10px 14px;border-radius:9px;border:0;cursor:pointer;
+    background:#2b6cb0;color:#fff
+  }
+  #lobby button.secondary{background:#33465c}
+  #lobby input[type=text]{
+    font-family:monospace;font-size:18px;letter-spacing:4px;text-transform:uppercase;
+    padding:8px;width:120px;border-radius:8px;border:1px solid #46607a;background:#101f2e;color:#fff
+  }
+  #lobby input[type=range]{width:120px}
+  #seats{margin:12px 0}
+  .seatrow{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed rgba(120,180,220,.15);font-size:14px}
+  .seatrow button{font-size:12px;padding:5px 9px}
+  #codebox{display:none;margin:10px 0;padding:10px;background:#101f2e;border-radius:9px}
+  #codeval{font-size:30px;letter-spacing:8px;color:#ffe066}
+  #sharelink{display:block;font-size:11px;color:#9db4c9;margin-top:4px;word-break:break-all}
+  #btnStart{display:none;margin-top:12px;background:#2f9e44;font-size:17px}
+  #statusline{font-size:12px;color:#9db4c9;margin-top:10px;min-height:14px}
+  .hide{display:none!important}
 </style>
 </head>
 <body>
 <canvas id="game" width="1200" height="700"></canvas>
+<div id="lobby">
+  <h1>💧 Veenter Water Balloon Drones</h1>
+  <div class="sub">4 drones per arena · hedges block balloons and sight · first to 10 pops wins</div>
+  <button id="btnCreate">🎮 Create a room</button>
+  <span style="margin:0 8px;color:#57708a">or</span>
+  <input id="joincode" maxlength="5" placeholder="CODE">
+  <button id="btnJoin" class="secondary">Join</button>
+  <div id="codebox"><span>Room code:</span> <span id="codeval"></span><span id="sharelink"></span></div>
+  <div id="seats"></div>
+  <button id="btnStart">▶ START MATCH</button>
+  <div id="statusline"></div>
+</div>
 <script src="sim.js"></script>
 <script src="client.js"></script>
 </body>

@@ -1,28 +1,125 @@
 // ============================================================================
 // Tank Arena → Veenter Water Balloon Drones — client (client.js)
-// Phase 1-2 preview: runs the shared sim locally, renders it, sends inputs.
-// Phase 3 will swap the local sim for a Durable Object connection — the
-// input/snapshot plumbing below is already shaped for that swap.
+// Net mode: the Durable Object is the authority. The client sends INPUTS,
+// receives 15 Hz snapshots, interpolates between them, and renders.
+// The local Sim instance below is ONLY a map + line-of-sight oracle (same
+// seed = identical hedges); no local simulation runs in net mode.
 // ============================================================================
 /* global Sim */
 const cvs = document.getElementById("game");
 const ctx = cvs.getContext("2d");
 const W = cvs.width, H = cvs.height;
 
-// ---- match setup (phase 1-2 preview: solo vs AI, seeded map) ---------------
-const SEED = (location.hash.match(/seed=(\d+)/) || [])[1] ? +location.hash.match(/seed=(\d+)/)[1] : (Date.now() % 100000);
-const SEATS = [
-  { team: "red", ai: 0 },   // seat 0: you
-  { team: "red", ai: 4 },   // wingmate (medium)
-  { team: "blue", ai: 5 },  // opposing medium
-  { team: "blue", ai: 7 },  // opposing hard — beatable but pushy
-];
-const sim = new Sim(SEED, SEATS);
-const MY_SEAT = 0;
+const CTICK = 1 / 15; // mirrors the DO's tick (client only interpolates)
 
-// ---- fixed-step loop with interpolation (the DO-client pattern) ------------
-const CTICK = 1 / 15;   // renamed: sim.js already owns TICK in the shared scope
-let prev = sim.snapshot(), cur = prev, acc = 0, last = performance.now();
+// ---- state -----------------------------------------------------------------
+let SEED = 0, MY_SEAT = -1, IS_OWNER = false;
+let sim = null;          // map + LOS oracle (never stepped)
+let prev = null, cur = null, lastSnapAt = 0;
+const cam = { x: 800, y: 600 };
+let ZOOM = 1.0;
+let ws = null, wsOpen = false;
+const parts = [], feed = [];
+let aimMark = null, aimMarkT = 0;
+
+// ---- lobby DOM -------------------------------------------------------------
+const lobby = document.getElementById("lobby");
+const seatBox = document.getElementById("seats");
+const codeBox = document.getElementById("codebox");
+const codeVal = document.getElementById("codeval");
+const joinInput = document.getElementById("joincode");
+const statusLine = document.getElementById("statusline");
+
+document.getElementById("btnCreate").addEventListener("click", async () => {
+  setStatus("creating room…");
+  try {
+    const r = await fetch("/api/create", { method: "POST" });
+    const d = await r.json();
+    connect(d.code, true);
+    codeBox.style.display = "block";
+    codeVal.textContent = d.code;
+    document.getElementById("sharelink").textContent = location.origin + "/?room=" + d.code;
+  } catch (e) { setStatus("could not reach the server: " + e.message); }
+});
+document.getElementById("btnJoin").addEventListener("click", () => {
+  const code = (joinInput.value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length >= 3) connect(code, false); else setStatus("enter a room code first");
+});
+joinInput.addEventListener("keydown", e => { if (e.key === "Enter") document.getElementById("btnJoin").click(); });
+
+function setStatus(s) { statusLine.textContent = s; }
+
+function connect(code, ownerIntent) {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(proto + "//" + location.host + "/ws?room=" + code);
+  ws.onopen = () => {
+    wsOpen = true;
+    setStatus("connected to room " + code);
+    lobby.classList.add("ingame");
+  };
+  ws.onclose = () => {
+    wsOpen = false;
+    setStatus("disconnected — reload to rejoin");
+  };
+  ws.onmessage = ev => {
+    let m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.t === "welcome") {
+      MY_SEAT = m.seat; IS_OWNER = m.owner; SEED = m.seed || 77;
+      sim = new Sim(SEED || 77, m.seats.map(s => ({ team: s.team, ai: 0 }))); // map + LOS oracle only
+      renderLobby(m.seats, m.phase);
+    } else if (m.t === "lobby") {
+      renderLobby(m.seats, m.phase);
+    } else if (m.t === "started") {
+      SEED = m.seed;
+      sim = new Sim(m.seed, m.seats.map(s => ({ team: s.team, ai: 0 })));
+      lobby.style.display = "none";
+      prev = null; cur = null;
+    } else if (m.t === "snap") {
+      prev = cur; cur = m.s; lastSnapAt = performance.now();
+      handleEvents(m.s.events || []);
+    }
+  };
+}
+
+function send(obj) { if (wsOpen && ws) { try { ws.send(JSON.stringify(obj)); } catch (e) {} } }
+
+function renderLobby(seats, phase) {
+  const ownerControls = IS_OWNER && phase === "lobby";
+  seatBox.innerHTML = "";
+  seats.forEach((s, i) => {
+    const row = document.createElement("div");
+    row.className = "seatrow";
+    const team = i < 2 ? "🔴" : "🔵";
+    let kindText = "open — waiting";
+    if (s.kind === "human") kindText = "👤 human" + (i === MY_SEAT ? " (you)" : "");
+    else if (s.kind === "ai") kindText = "🤖 AI — level " + s.ai;
+    else if (s.kind === "empty") kindText = "💤 empty (an AI fills in)";
+    row.innerHTML = `<span class="seatteam">${team}</span> seat ${i}: ${kindText}`;
+    if (ownerControls && s.kind === "ai") {
+      const lvl = document.createElement("input");
+      lvl.type = "range"; lvl.min = 1; lvl.max = 10; lvl.value = s.ai;
+      lvl.addEventListener("input", () => {
+        const ns = seats.map(x => ({ ...x }));
+        ns[i].ai = +lvl.value; send({ t: "config", seats: ns });
+      });
+      row.appendChild(lvl);
+    }
+    if (ownerControls && s.kind === "open") {
+      const mk = document.createElement("button");
+      mk.textContent = "add AI";
+      mk.addEventListener("click", () => {
+        const ns = seats.map(x => ({ ...x }));
+        ns[i].kind = "ai"; ns[i].ai = 5; send({ t: "config", seats: ns });
+      });
+      row.appendChild(mk);
+    }
+    seatBox.appendChild(row);
+  });
+  const startBtn = document.getElementById("btnStart");
+  startBtn.style.display = ownerControls ? "block" : "none";
+}
+
+document.getElementById("btnStart").addEventListener("click", () => send({ t: "start" }));
 
 // ---- input -----------------------------------------------------------------
 const input = { throttle: 0, steer: 0, aim: 0, fire: false };
@@ -30,7 +127,7 @@ const keys = {};
 addEventListener("keydown", e => {
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
-  if (e.code === "KeyR" && sim.winner) location.reload();
+  if (e.code === "KeyR" && cur && cur.winner && IS_OWNER) send({ t: "rematch" });
 });
 addEventListener("keyup", e => { keys[e.code] = false; });
 
@@ -43,17 +140,16 @@ cvs.addEventListener("mousemove", e => {
 cvs.addEventListener("mousedown", () => { mouse.down = true; });
 addEventListener("mouseup", () => { mouse.down = false; });
 
-// ---- touch: twin FIXED analog sticks — left moves, right aims/throws ------
-let hasTouch = false;
-try { hasTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0; } catch (e) {}
-let joyL = { id: null, dx: 0, dy: 0 };  // left stick: movement
-let joyR = { id: null, dx: 0, dy: 0 };  // right stick: aim + continuous throw
-
-function screenToWorld(sx, sy) {
-  const r = cvs.getBoundingClientRect();
-  const cx = (sx - r.left) * (W / r.width), cy = (sy - r.top) * (H / r.height);
-  return { x: (cx - W / 2) / ZOOM + cam.x, y: (cy - H / 2) / ZOOM + cam.y };
-}
+// touch: twin fixed analog sticks — left moves, right aims/throws
+let hasTouch = false, coarse = false;
+try {
+  hasTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
+  coarse = matchMedia("(pointer: coarse)").matches;
+} catch (e) {}
+const TOUCHY = hasTouch || coarse; // sticks show on any touch-capable device
+const joyL = { id: null, dx: 0, dy: 0 }; // movement
+const joyR = { id: null, dx: 0, dy: 0 }; // aim + continuous throw
+const joyBase = { lx: 96, ly: 0, rx: 0, ry: 0, r: 58 };
 
 cvs.addEventListener("touchstart", e => {
   for (const t of e.changedTouches) {
@@ -66,7 +162,6 @@ cvs.addEventListener("touchstart", e => {
 cvs.addEventListener("touchmove", e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joyL.id) {
-      // relative to the LEFT stick base (fixed position)
       let dx = t.clientX - joyBase.lx, dy = t.clientY - joyBase.ly;
       const mag = Math.hypot(dx, dy);
       if (mag > joyBase.r) { dx *= joyBase.r / mag; dy *= joyBase.r / mag; }
@@ -91,42 +186,34 @@ cvs.addEventListener("touchcancel", e => {
   joyL.id = null; joyR.id = null; joyL.dx = joyL.dy = 0; joyR.dx = joyR.dy = 0;
 }, { passive: false });
 
-function gatherInput(now) {
-  const portrait = hasTouch && innerHeight > innerWidth;
-  if (portrait || sim.winner) return; // landscape required on touch devices
-  const me = sim.tanks[MY_SEAT];
-  let throttle = 0, steer = 0;
+// inputs are sent to the DO on every tick boundary (15 Hz)
+setInterval(() => {
+  if (!wsOpen || cur === null || cur.winner) return;
+  if (TOUCHY && innerHeight > innerWidth) return; // landscape required
+  const me = cur.tanks[MY_SEAT];
+  if (!me) return;
+  let throttle = 0, steer = 0, aim = input.aim, fire = false;
   if (keys.KeyW || keys.ArrowUp) throttle += 1;
   if (keys.KeyS || keys.ArrowDown) throttle -= 1;
   if (keys.KeyA || keys.ArrowLeft) steer -= 1;
   if (keys.KeyD || keys.ArrowRight) steer += 1;
   if (joyL.id !== null) {
-    // left stick: up = forward, down = back, left/right = steer
-    throttle = clampAbs(-joyL.dy / joyBase.r);
-    steer = clampAbs(joyL.dx / joyBase.r);
+    throttle = Math.max(-1, Math.min(1, -joyL.dy / joyBase.r));
+    steer = Math.max(-1, Math.min(1, joyL.dx / joyBase.r));
     if (Math.abs(throttle) < 0.3) throttle = 0;
   }
-  // aim: mouse for desktop; right stick = throw direction (twin-stick style)
-  let fire = mouse.down || keys.Space;
-  let aim;
   if (joyR.id !== null && Math.hypot(joyR.dx, joyR.dy) > joyBase.r * 0.25) {
-    aim = Math.atan2(joyR.dy, joyR.dx); // screen down = world down
-    fire = true; // deflected right stick throws continuously on cooldown
+    aim = Math.atan2(joyR.dy, joyR.dx);
+    fire = true;
   } else {
-    const wpt = screenToWorld(mouse.x, mouse.y);
-    aim = Math.atan2(wpt.y - me.y, wpt.x - me.x);
+    const wx = (mouse.x - W / 2) / ZOOM + cam.x, wy = (mouse.y - H / 2) / ZOOM + cam.y;
+    aim = Math.atan2(wy - me.y, wx - me.x);
+    fire = mouse.down || !!keys.Space;
   }
-  sim.setInput(MY_SEAT, { throttle, steer, aim, fire });
-  input.aim = aim;
-}
-function clampAbs(v) { return Math.max(-1, Math.min(1, v)); }
+  send({ t: "in", throttle, steer, aim, fire });
+}, 1000 / 15);
 
-// ---- camera ----------------------------------------------------------------
-const cam = { x: 800, y: 600 };
-let ZOOM = 1.0; // recomputed in fit() so phones see enough of the arena
-
-// ---- particles (client-side only FX) ---------------------------------------
-const parts = [];
+// ---- particles + kill feed (client FX) -------------------------------------
 function spawnSplash(x, y, color, n, spread) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = 40 + Math.random() * spread;
@@ -139,12 +226,6 @@ function spawnBurst(x, y) {
     parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, t: 0.7 + Math.random() * 0.5, c: ["#4fc3f7", "#81d4fa", "#b3e5fc", "#e1f5fe"][i % 4], r: 2 + Math.random() * 4, g: 260 });
   }
 }
-function stepParts(dt) {
-  for (const p of parts) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g || 160) * dt; }
-  let w = 0; for (const p of parts) if (p.t > 0) parts[w++] = p; parts.length = w;
-}
-
-const feed = []; // kill feed lines
 function handleEvents(ev) {
   for (const e of ev) {
     if (e.kind === "splash") spawnSplash(e.x, e.y, "#4fc3f7", 14, 140);
@@ -152,44 +233,38 @@ function handleEvents(ev) {
     else if (e.kind === "muzzle") spawnSplash(e.x, e.y, "#b3e5fc", 5, 70);
     else if (e.kind === "kill") {
       spawnBurst(e.x, e.y);
-      const by = SEATS[e.by].team, vic = SEATS[e.seat];
-      feed.unshift({ t: 3, text: `${by === "red" ? "🔴" : "🔵"} drone popped ${vic === "red" ? "🔴" : "🔵"}${e.by === MY_SEAT ? " (you!)" : ""}` });
+      const byTeam = MY_SEAT === e.by ? MY_SEAT : e.by;
+      feed.unshift({ t: 3, text: `${SEATS_SIDE(e.by)} drone popped ${SEATS_SIDE(e.seat)}${e.by === MY_SEAT ? " (you!)" : ""}` });
       if (feed.length > 4) feed.length = 4;
     } else if (e.kind === "respawn") spawnSplash(sim.tanks[e.seat].x, sim.tanks[e.seat].y, "#b3e5fc", 10, 100);
   }
 }
+function SEATS_SIDE(seat) { return seat <= 1 ? "🔴" : "🔵"; }
 
-// ---- main loop -------------------------------------------------------------
+// ---- interpolation + loop ---------------------------------------------------
+let lastFrame = performance.now();
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  acc += dt;
-  let steps = 0;
-  while (acc >= CTICK && steps < 6) {
-    prev = cur;
-    gatherInput(now);
-    sim.step(CTICK);
-    cur = sim.snapshot();
-    handleEvents(cur.events);
-    acc -= CTICK; steps++;
-  }
-  if (steps === 6) { prev = cur; acc = 0; } // tab was throttled: resync
-  const alpha = acc / CTICK;
+  const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
   stepParts(dt);
   for (const f of feed) f.t -= dt;
   let w = 0; for (const f of feed) if (f.t > 0) feed[w++] = f; feed.length = w;
-  render(alpha, now);
+  if (cur) render(Math.min(1, (now - lastSnapAt) / 66), now);
   requestAnimationFrame(frame);
 }
+requestAnimationFrame(frame);
 
-// ---- rendering -------------------------------------------------------------
+// ---- rendering ---------------------------------------------------------------
+function stepParts(dt) {
+  for (const p of parts) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g || 160) * dt; }
+  let w = 0; for (const p of parts) if (p.t > 0) parts[w++] = p; parts.length = w;
+}
+
 function render(alpha, now) {
-  const snap = cur, prevS = prev;
   const me = interpTank(MY_SEAT, alpha);
-  cam.x = me.x - W / 2 / ZOOM; cam.y = me.y - H / 2 / ZOOM;
-  cam.x = Math.max(0, Math.min(1600 - W / ZOOM, cam.x));
-  cam.y = Math.max(0, Math.min(1200 - H / ZOOM, cam.y));
+  if (!me) return;
+  cam.x = Math.max(0, Math.min(1600 - W / ZOOM, me.x - W / 2 / ZOOM));
+  cam.y = Math.max(0, Math.min(1200 - H / ZOOM, me.y - H / 2 / ZOOM));
 
-  // background: dark park green + grid
   ctx.fillStyle = "#173021"; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = "rgba(255,255,255,.045)"; ctx.lineWidth = 1;
   const gs = 40, ox = -(cam.x % gs) * ZOOM, oy = -(cam.y % gs) * ZOOM;
@@ -201,37 +276,30 @@ function render(alpha, now) {
   ctx.save();
   ctx.scale(ZOOM, ZOOM); ctx.translate(-cam.x, -cam.y);
 
-  // hedges (bushes block movement, balloons and sight)
   for (const b of sim.bushes) {
     ctx.fillStyle = "#245c2e"; roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,.06)"; roundRect(b.x + 4, b.y + 4, b.w - 8, b.h / 2.4, 10); ctx.fill();
     ctx.fillStyle = "rgba(0,0,0,.18)"; roundRect(b.x + 6, b.y + b.h - 10, b.w - 12, 6, 3); ctx.fill();
   }
 
-  // water balloons (interpolated)
-  const bl = interpBullets(alpha);
-  for (const b of bl) {
-    const wob = Math.sin(now / 60 + b[3]) * 2;
-    ctx.save(); ctx.translate(b[0], b[1] + wob);
-    const team = b[2] === 0 ? "#39a7e0" : "#e2617a"; // not team-accurate: balloons are water-colored
+  if (cur) for (const b of cur.bullets) {
+    ctx.save(); ctx.translate(b[0], b[1]);
     ctx.fillStyle = "#3aa7e0"; ctx.beginPath(); ctx.ellipse(0, 0, 6, 7.5, 0, 0, 7); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.beginPath(); ctx.ellipse(-2, -2.5, 1.6, 2.4, 0, 0, 7); ctx.fill();
     ctx.strokeStyle = "#2a6f9e"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(0, -7.5); ctx.quadraticCurveTo(3, -10, 1.5, -11.5); ctx.stroke();
     ctx.restore();
   }
 
-  // drones (tanks) — LOS fade: unseen drones render ghosted
   for (let s = 0; s < 4; s++) {
     const t = interpTank(s, alpha);
     if (!t.alive) continue;
     const isMe = s === MY_SEAT;
-    const visible = isMe || sim.los(me.x, me.y, t.x, t.y);
+    const visible = isMe || (sim && sim.los(me.x, me.y, t.x, t.y));
     ctx.globalAlpha = visible ? 1 : 0.16;
     drawDrone(t, now, isMe);
     ctx.globalAlpha = 1;
   }
 
-  // particles
   for (const p of parts) {
     ctx.globalAlpha = Math.max(0, Math.min(1, p.t * 2));
     ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
@@ -239,38 +307,25 @@ function render(alpha, now) {
   ctx.globalAlpha = 1;
   ctx.restore();
 
-  drawHUD(snap, me, now);
+  drawHUD(cur, me, now);
 }
 
 function interpTank(s, alpha) {
-  const a = prev.tanks[s], b = cur.tanks[s];
-  if (!a || !b) return cur.tanks[s];
-  let dx = b.x - a.x; if (dx > 800 || dx < -800) dx = 0; // respawn wrap guard
+  if (!cur || !cur.tanks[s]) return null;
+  const a = prev && prev.tanks[s] ? prev.tanks[s] : cur.tanks[s];
+  const b = cur.tanks[s];
+  if (!a.alive && !b.alive) return { x: b.x, y: b.y, body: b.body, turret: b.turret, hp: b.hp, alive: false, respawn: b.respawn, team: b.team, hitFlash: 0 };
+  let dx = b.x - a.x; if (dx > 800 || dx < -800) dx = 0;
   let dy = b.y - a.y; if (dy > 800 || dy < -800) dy = 0;
-  return { x: a.x + dx * alpha, y: a.y + dy * alpha, body: angLerp(a.body, b.body, alpha), turret: angLerp(a.turret, b.turret, alpha), hp: b.hp, alive: b.alive, respawn: b.respawn, team: b.team };
+  return { x: a.x + dx * alpha, y: a.y + dy * alpha, body: angLerp(a.body, b.body, alpha), turret: angLerp(a.turret, b.turret, alpha), hp: b.hp, alive: b.alive, respawn: b.respawn, team: b.team, hitFlash: 0 };
 }
-function interpBullets(alpha) {
-  const out = [];
-  const pb = prev.bullets, cb = cur.bullets;
-  for (const b of cb) {
-    // match nearest previous balloon to interpolate (they are short-lived)
-    let best = null, bd = 1e9;
-    for (const p of pb) { const d = Math.hypot(p[0] - b[0], p[1] - b[1]); if (d < bd) { bd = d; best = p; } }
-    if (best && bd < 40) out.push([best[0] + (b[0] - best[0]) * alpha, best[1] + (b[1] - best[1]) * alpha, b[2], now3()]);
-    else out.push([b[0], b[1], b[2], now3()]);
-  }
-  return out;
-}
-function now3() { return (Math.random() * 6); }
 function angLerp(a, b, t) { let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * t; }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
 function drawDrone(t, now, isMe) {
   const bob = Math.sin(now / 240 + t.x) * 2.5;
   const x = t.x, y = t.y + bob;
-  // drop shadow (hover height)
   ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(x, y + 16, 20, 8, 0, 0, 7); ctx.fill();
-  // rotor arms + spinning rotors
   const spin = now / 40;
   ctx.strokeStyle = "rgba(30,50,60,.9)"; ctx.lineWidth = 4;
   for (const [dx, dy] of [[-14, -10], [14, -10], [-14, 10], [14, 10]]) {
@@ -278,98 +333,77 @@ function drawDrone(t, now, isMe) {
     ctx.fillStyle = "rgba(180,220,240,.5)";
     ctx.beginPath(); ctx.ellipse(x + dx, y + dy + bob, 9, 3, spin, 0, 7); ctx.fill();
   }
-  // balloon body: inflated water-balloon drone hull in team color
   const c = t.team === "red" ? "#e05a6a" : "#3aa7e0";
   ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y + bob, 15, 13, 0, 0, 7); ctx.fill();
   ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.beginPath(); ctx.ellipse(x - 5, y - 4 + bob, 5, 3.4, -0.5, 0, 7); ctx.fill();
-  // water cannon (turret)
   ctx.strokeStyle = "#274050"; ctx.lineWidth = 5; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(x, y + bob); ctx.lineTo(x + Math.cos(t.turret) * 20, y + bob + Math.sin(t.turret) * 20); ctx.stroke();
   ctx.fillStyle = "#16324a"; ctx.beginPath(); ctx.arc(x, y + bob, 6, 0, 7); ctx.fill();
-  // hp pips
   for (let h = 0; h < 3; h++) {
     ctx.fillStyle = h < t.hp ? "#7CFC9A" : "rgba(0,0,0,.4)";
     ctx.fillRect(x - 12 + h * 9, y - 26 + bob, 7, 4);
   }
-  // hit flash
-  if (t.hitFlash > 0) { ctx.fillStyle = `rgba(255,255,255,${t.hitFlash * 2})`; ctx.beginPath(); ctx.ellipse(x, y + bob, 17, 15, 0, 0, 7); ctx.fill(); }
-  // respawn countdown (for the player's own drone)
-  if (!t.alive && isMe) {
-    ctx.fillStyle = "#fff"; ctx.font = "bold 22px monospace"; ctx.textAlign = "center";
-    ctx.fillText("Refilling: " + Math.ceil(t.respawn), x, y - 30); ctx.textAlign = "left";
-  }
-  if (isMe) { // small marker so you always know which drone is yours
+  if (isMe) {
     ctx.fillStyle = "#ffe066"; ctx.beginPath(); ctx.moveTo(x, y - 30 + bob); ctx.lineTo(x - 6, y - 38 + bob); ctx.lineTo(x + 6, y - 38 + bob); ctx.fill();
   }
 }
 
 function drawHUD(snap, me, now) {
-  // (drawHUD runs in screen space)
-  // portrait guard: landscape required on touch devices
-  if (hasTouch && innerHeight > innerWidth) {
-    ctx.fillStyle = "rgba(8,16,26,.92)"; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#ffe066"; ctx.font = "bold 30px monospace"; ctx.textAlign = "center";
-    ctx.fillText("🔄", W / 2, H / 2 - 30);
-    ctx.fillText("Turn your phone sideways", W / 2, H / 2 + 16);
-    ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = "14px monospace";
-    ctx.fillText("this battle is played in landscape", W / 2, H / 2 + 44);
-    ctx.textAlign = "left";
-    return;
-  }
-  // team pops
   let red = 0, blue = 0;
   for (const t of snap.tanks) if (t.team === "red") red += t.kills; else blue += t.kills;
+  if (TOUCHY && innerHeight > innerWidth) {
+    ctx.fillStyle = "rgba(8,16,26,.94)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#ffe066"; ctx.font = "bold 30px monospace"; ctx.textAlign = "center";
+    ctx.fillText("🔄", W / 2, H / 2 - 26);
+    ctx.fillText("Turn your phone sideways", W / 2, H / 2 + 14);
+    ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = "14px monospace";
+    ctx.fillText("this battle is played in landscape", W / 2, H / 2 + 42);
+    ctx.textAlign = "left"; return;
+  }
   ctx.font = "bold 26px monospace"; ctx.textAlign = "center";
   ctx.fillStyle = "#ff8a8a"; ctx.fillText("🔴 " + red, W / 2 - 90, 40);
   ctx.fillStyle = "#8ac6ff"; ctx.fillText(blue + " 🔵", W / 2 + 90, 40);
   ctx.fillStyle = "#fff"; ctx.fillText("—", W / 2, 40);
   ctx.font = "12px monospace"; ctx.fillStyle = "rgba(255,255,255,.65)";
   ctx.fillText("first to 10 pops wins", W / 2, 58);
-  // kill feed
   ctx.font = "13px monospace"; ctx.textAlign = "right";
   feed.forEach((f, i) => { ctx.globalAlpha = Math.min(1, f.t); ctx.fillStyle = "#fff"; ctx.fillText(f.text, W - 16, 34 + i * 20); });
   ctx.globalAlpha = 1; ctx.textAlign = "left";
-  // twin fixed sticks (always visible on touch devices)
-  if (hasTouch) {
-    for (const [jx, jy, j] of [[joyBase.lx, joyBase.ly, joyL], [joyBase.rx, joyBase.ry, joyR]]) {
+  if (snap.winner) {
+    ctx.fillStyle = "rgba(10,20,30,.72)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = snap.winner === "red" ? "#ff8a8a" : "#8ac6ff"; ctx.font = "bold 44px monospace"; ctx.textAlign = "center";
+    ctx.fillText((snap.winner === "red" ? "RED" : "BLUE") + " TEAM WINS!", W / 2, H / 2 - 20);
+    ctx.fillStyle = "#fff"; ctx.font = "16px monospace";
+    ctx.fillText(IS_OWNER ? "tap rematch (R)" : "waiting for the room owner to rematch", W / 2, H / 2 + 24);
+    ctx.textAlign = "left";
+  }
+  // twin fixed sticks (always drawn on touch devices)
+  if (TOUCHY) {
+    for (const [jx, jy, j, label] of [[joyBase.lx, joyBase.ly, joyL, "MOVE"], [joyBase.rx, joyBase.ry, joyR, "SOAK"]]) {
       ctx.strokeStyle = "rgba(255,255,255,.30)"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(jx, jy, joyBase.r, 0, 7); ctx.stroke();
       ctx.fillStyle = "rgba(255,255,255,.06)"; ctx.beginPath(); ctx.arc(jx, jy, joyBase.r, 0, 7); ctx.fill();
       const kx = jx + (j.id !== null ? j.dx : 0), ky = jy + (j.id !== null ? j.dy : 0);
       ctx.fillStyle = j.id !== null ? "rgba(255,255,255,.55)" : "rgba(255,255,255,.25)";
       ctx.beginPath(); ctx.arc(kx, ky, 24, 0, 7); ctx.fill();
+      ctx.font = "10px monospace"; ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.textAlign = "center";
+      ctx.fillText(label, jx, jy + joyBase.r + 14);
     }
-    // stick labels (tiny)
-    ctx.font = "10px monospace"; ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.textAlign = "center";
-    ctx.fillText("MOVE", joyBase.lx, joyBase.ly + joyBase.r + 14);
-    ctx.fillText("SOAK", joyBase.rx, joyBase.ry + joyBase.r + 14);
-    ctx.textAlign = "left";
   }
-  // win screen
-  if (snap.winner) {
-    ctx.fillStyle = "rgba(10,20,30,.72)"; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = snap.winner === "red" ? "#ff8a8a" : "#8ac6ff"; ctx.font = "bold 44px monospace"; ctx.textAlign = "center";
-    ctx.fillText((snap.winner === "red" ? "RED" : "BLUE") + " TEAM WINS!", W / 2, H / 2 - 20);
-    ctx.fillStyle = "#fff"; ctx.font = "16px monospace";
-    ctx.fillText("press R or tap to rematch", W / 2, H / 2 + 24);
-    ctx.textAlign = "left";
-    if (keys.KeyR) location.reload();
-  }
-  // touch hint
   ctx.font = "11px monospace"; ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.textAlign = "center";
-  ctx.fillText(hasTouch ? "left stick moves · right stick soaks" : "WASD drive · mouse aim · click/space throw", W / 2, H - 10);
+  ctx.fillText(TOUCHY ? "left stick moves · right stick soaks" : "WASD drive · mouse aim · click/space throw", W / 2, H - 10);
   ctx.textAlign = "left";
 }
 
-// resize: landscape-first — phones get the full viewport, small heights zoom out
+// resize: canvas fills the viewport (no crop/scroll); low zoom floor so the
+// whole arena is visible on phones
 function fit() {
-  cvs.width = Math.min(1280, innerWidth);
-  cvs.height = Math.min(760, innerHeight);
-  ZOOM = Math.max(0.72, Math.min(1.05, cvs.height / 620));
+  cvs.width = Math.min(1500, innerWidth);
+  cvs.height = Math.min(850, innerHeight);
+  cvs.style.width = innerWidth + "px";
+  cvs.style.height = innerHeight + "px";
+  ZOOM = Math.max(0.55, Math.min(1.05, cvs.height / 640));
   joyBase.lx = 96; joyBase.ly = cvs.height - 104;
   joyBase.rx = cvs.width - 96; joyBase.ry = cvs.height - 104;
 }
-const joyBase = { lx: 96, ly: 0, rx: 0, ry: 0, r: 58 }; // positions set in fit()
 addEventListener("resize", fit); fit();
-
-requestAnimationFrame(frame);
