@@ -454,7 +454,7 @@ function pollGamepad(){
 const HEROES = [
   { name:"FLOPPY",   feet:"#f5e642", accent:"#7fb6d9", poseScale:2.1, poseDx:-14 },
   { name:"GRUMP JR", feet:"#e8a0b4", accent:"#e8a0b4", poseScale:2.6, poseDx:0 },
-  { name:"PATCH",    feet:"#c0392b", accent:"#e07b39", poseScale:2.4, poseDx:0 },
+  { name:"MOBOP",    feet:"#c0392b", accent:"#e07b39", poseScale:2.4, poseDx:0 },  // pumpkin-head scarecrow (renamed from PATCH at owner request 2026-12-13)
   { name:"SPRINKLES", feet:"#6b3a1e", accent:"#f2b8c6", poseScale:2.3, poseDx:0 }, // chocolate donut bunny (Steve 2026-12-09)
 ];
 let heroIdx = 0;
@@ -1613,7 +1613,7 @@ function drawHero(x, y, face, walk, idx){
     ctx.beginPath(); ctx.moveTo(-22, -8+bob); ctx.quadraticCurveTo(-30, 4+bob, -22, 8+bob); ctx.quadraticCurveTo(-14, 4+bob, -22, -8+bob); ctx.fill(); ctx.stroke();
     // belly dot
     ctx.fillStyle = "#d84a3a"; ctx.beginPath(); ctx.arc(0, 34+bob*0.3, 3.5, 0, 7); ctx.fill();
-  } else if (idx === 2){ // PATCH the pumpkin scarecrow
+  } else if (idx === 2){ // MOBOP the pumpkin scarecrow (owner-named 2026-12-13; formerly PATCH)
     // legs
     ctx.fillStyle = "#b8453a";
     rr(-14, 36, 11, 16, 2); ctx.fill(); ctx.strokeStyle="#7a3a2a"; ctx.lineWidth=2.5; ctx.stroke();
@@ -2520,7 +2520,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v30 — Gertie rename + Mochi easter egg + credits", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v31 — Mobop rename + Gertie + Mochi easter egg + credits", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
