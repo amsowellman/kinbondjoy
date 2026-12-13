@@ -660,7 +660,7 @@ const LEVELS = {
   ],
   coins:[[600,340],[900,270],[1230,240],[1500,440],[1720,440],[2120,310],[2420,260],[2720,300],[3120,440],[3300,440],[3560,420],[3860,370],[4100,440],[4760,360],[4920,280],[5080,200],[5400,200],[5600,200]],
   hazards:[[3460,462],[3700,462],[1420,462]],
-  enemies:[{x:1250,y:500,r:260,s:110,type:0},{x:1900,y:500,r:300,s:130,type:0},{x:2900,y:440,r:120,s:100,type:1},{x:3550,y:500,r:220,s:140,type:1},{x:4100,y:500,r:240,s:120,type:0},{x:5300,y:260,r:280,s:150,type:1}],
+  enemies:[{x:1250,y:500,r:260,s:110,type:0},{x:1500,y:500,r:200,s:90,type:5,hp:2},{x:1900,y:500,r:300,s:130,type:0},{x:2900,y:440,r:120,s:100,type:1},{x:3200,y:500,r:220,s:95,type:5,hp:2},{x:3550,y:500,r:220,s:140,type:1},{x:4100,y:500,r:240,s:120,type:0},{x:5300,y:260,r:280,s:150,type:1}],
   canePicks:[[700,300],[2200,250],[3900,300],[4600,200]],
   hearts:[[1600,380],[3300,350],[4800,300]],
   jetpacks:[[2650,280]],
@@ -680,7 +680,7 @@ const LEVELS = {
   ],
   coins:[[700,330],[950,260],[1280,240],[1600,440],[1850,440],[2100,310],[2400,260],[2550,440],[3000,440],[3100,380],[3400,440],[3900,440],[4100,440],[4420,370],[4680,280],[4850,200],[5250,200],[5450,200]],
   hazards:[[200,462],[1200,462],[2700,462],[3900,462]],
-  enemies:[{x:800,y:500,r:200,s:120,type:0},{x:1650,y:500,r:240,s:140,type:2},{x:2600,y:500,r:220,s:120,type:0},{x:3400,y:500,r:260,s:150,type:2},{x:3950,y:500,r:240,s:130,type:0},{x:5200,y:260,r:300,s:160,type:2}],
+  enemies:[{x:800,y:500,r:200,s:120,type:0},{x:1650,y:500,r:240,s:140,type:2},{x:2100,y:500,r:200,s:95,type:5,hp:2},{x:2600,y:500,r:220,s:120,type:0},{x:3400,y:500,r:260,s:150,type:2},{x:3500,y:500,r:220,s:100,type:5,hp:2},{x:3950,y:500,r:240,s:130,type:0},{x:5200,y:260,r:300,s:160,type:2}],
   canePicks:[[1000,300],[2500,250],[4200,280]],
   hearts:[[1800,380],[3600,350]],
   jetpacks:[[3080,320],[4700,180]],
@@ -699,7 +699,7 @@ const LEVELS = {
   enemies:[
    {x:900,y:500,r:200,s:95,type:5,hp:2},{x:1500,y:500,r:220,s:110,type:5,hp:2},
    {x:2200,y:500,r:200,s:100,type:5,hp:2},{x:2900,y:500,r:240,s:120,type:5,hp:2},
-   {x:3600,y:500,r:220,s:110,type:5,hp:2},{x:4180,y:500,r:240,s:130,type:5,hp:2},
+   {x:3600,y:500,r:220,s:110,type:5,hp:2},{x:4180,y:500,r:240,s:130,type:5,hp:2},{x:4800,y:500,r:240,s:115,type:5,hp:2},
   ],
   canePicks:[[800,300],[2100,280],[3400,300],[4400,300],[5100,320]],
   hearts:[[1300,380],[3100,350],[4500,350]],
@@ -716,7 +716,7 @@ const LEVELS = {
   ],
   coins:[[700,340],[950,440],[1180,410],[1480,440],[1900,380],[2200,440],[2640,410],[2960,440],[3380,400],[3700,440],[4120,410],[4450,440],[4900,440],[5100,440]],
   hazards:[[1450,462],[2250,462],[4400,462]],
-  enemies:[{x:900,y:500,r:200,s:150,type:3,hp:2},{x:1500,y:500,r:220,s:120,type:3,hp:2},{x:2200,y:500,r:200,s:140,type:4,hp:1},{x:2900,y:500,r:220,s:150,type:4,hp:1},{x:3600,y:500,r:220,s:130,type:3,hp:2},{x:4200,y:500,r:240,s:140,type:4,hp:1}],
+  enemies:[{x:900,y:500,r:200,s:150,type:3,hp:2},{x:1150,y:500,r:200,s:100,type:5,hp:2},{x:1500,y:500,r:220,s:120,type:3,hp:2},{x:2200,y:500,r:200,s:140,type:4,hp:1},{x:2900,y:500,r:220,s:150,type:4,hp:1},{x:3000,y:500,r:200,s:100,type:5,hp:2},{x:3600,y:500,r:220,s:130,type:3,hp:2},{x:4200,y:500,r:240,s:140,type:4,hp:1},{x:5000,y:500,r:260,s:105,type:5,hp:2}],
   canePicks:[[800,300],[2100,280],[3400,300],[4400,300],[4700,300]],
   hearts:[[1300,380],[3100,350],[4500,350]],
   jetpacks:[[3600,300]],
@@ -1329,12 +1329,14 @@ function update(dt){
   // enemies (during disco they groove in place — no hurt, big style)
   for (const e of enemies){
     e.t += dt;
-    if (discoT > 0){ e.x += Math.sin(e.t*9)*30*dt; continue; }
-    if (e.good){ e.x += e.dir * 12 * dt; continue; } // turned good: just moseys
-    e.x += e.dir * e.s * dt;
-    if (e.x > e.x0 + e.r) e.dir = -1;
-    if (e.x < e.x0 - e.r) e.dir = 1;
-    // projectile hits: canes, lightning bolts, roll-tide waves, elf balls
+    if (discoT > 0){ e.x += Math.sin(e.t*9)*30*dt; } // grooving — but still hittable (owner 2026-12-13: no more disco invincibility)
+    else if (e.good){ e.x += e.dir * 12 * dt; } // turned good: just moseys
+    else {
+      e.x += e.dir * e.s * dt;
+      if (e.x > e.x0 + e.r) e.dir = -1;
+      if (e.x < e.x0 - e.r) e.dir = 1;
+    }
+    // projectile hits: canes, lightning bolts, roll-tide waves, elf balls (also during disco)
     for (const pr of projectiles){
       if (e.dead) break;
       const hitDist = Math.hypot(pr.x-e.x, pr.y-(e.y-30));
@@ -2512,7 +2514,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v33 — Frostbite Peaks yeti avatar swap", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v34 — disco hittable + yetis on every level + sprite cleanup", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
