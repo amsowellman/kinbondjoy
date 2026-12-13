@@ -2739,10 +2739,11 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     ctx.fillStyle = "#fff"; ctx.font = "bold 17px Courier New";
     ctx.fillText("💬 GOT IDEAS? TELL US — WISHES GET BUILT!", W/2, H/2+126);
     // celebrating heroes
-    ctx.save(); ctx.translate(W/2-225, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
-    ctx.save(); ctx.translate(W/2-75, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,1); ctx.restore();
-    ctx.save(); ctx.translate(W/2+75, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
-    ctx.save(); ctx.translate(W/2+225, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,3); ctx.restore();
+    // celebrating heroes — parked at the far edges so they clear the feedback button and credits (2026-12-13)
+    ctx.save(); ctx.translate(W/2-420, H/2+150); ctx.scale(2,2); drawHero(0,0,1,t*6,0); ctx.restore();
+    ctx.save(); ctx.translate(W/2-330, H/2+160); ctx.scale(2,2); drawHero(0,0,1,t*6,1); ctx.restore();
+    ctx.save(); ctx.translate(W/2+330, H/2+160); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
+    ctx.save(); ctx.translate(W/2+420, H/2+150); ctx.scale(2,2); drawHero(0,0,1,t*6,3); ctx.restore();
     ctx.textAlign = "left";
     ctx.fillStyle = "#e8f4ff"; ctx.font = "13px Courier New";
     ctx.fillText("Made with love by the whole family — thanks Steve, Josh, Judy, Jessica & every wish-wall idea!", 16, 508);
