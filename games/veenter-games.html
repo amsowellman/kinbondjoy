@@ -468,6 +468,10 @@ let bestScores = storeGet("best", [0,0,0]);        // best score per hero
 let unlockedLevel = storeGet("unlocked", 1);        // highest level beaten (1..4)
 let easyMode = storeGet("easy", true);              // difficulty defaults to EASY (Josh 2026-12-04)
 let hardMode = storeGet("hard", false);             // hard mode: 2 hearts, no checkpoints, x2 board score (Josh 2026-12-04)
+if (!storeGet("diffEasyReset", false)) {            // 2026-12-13 owner: one-time reset so nobody starts on a stale HARD pick
+  easyMode = true; hardMode = false;
+  storeSet("easy", true); storeSet("hard", false); storeSet("diffEasyReset", true);
+}
 function maxHPFor(){ return easyMode ? 8 : hardMode ? 2 : 5; }
 function diffMult(){ return easyMode ? 1 : hardMode ? 3 : 2; } // Josh 2026-12-04: EASY x1, NORMAL x2, HARD x3
 function diffTag(){ return easyMode ? " (E)" : hardMode ? " (H)" : ""; }
