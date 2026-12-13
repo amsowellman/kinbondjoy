@@ -484,7 +484,8 @@ let waves = 0, bolts = 0, roses = 0, arrows = 0;    // ammo (carry over)
 let lemonT = 0, peaceT = 0, eggT = 0;                // timed effects (carry over)
 let elfMode = false;                                 // elf hat: until hit
 let weaponIdx = 0;                                   // 0 = candy canes, 1 = roll tide, 2 = lightning, 3 = holiday bow
-let mochi = null;                                    // Mochi the ragdoll cat (Steve 2026-12-10)
+let mochi = null;                                    // Mochi the ragdoll cat (Steve 2026-12-10) — EASTER EGG: only appears after a HARD-mode victory (Steve 2026-12-13)
+let mochiUnlocked = storeGet("mochiUnlocked", false);
 const WEAPON_ICONS = ["🍬","🌊","⚡","🏹"];
 // --- player feedback & wishes (marketing-friendly, zero personal info in the game) ---
 // Paste an anonymous Google Form link here (create a form -> responses email you + land in a Drive
@@ -663,7 +664,7 @@ const LEVELS = {
   hidden:[[520,230],[1250,190],[2760,230],[4450,250],[5540,150]],
   powerups:[[900,320,"L"],[2000,300,"P"],[3300,340,"R"],[4900,300,"E"],[5300,140,"T"]],
  },
- 2: { name:"GIG HARBOR, WASHINGTON", sub:"Watch out — those docks are SLIPPERY! GIRTY lurks at the end!", boss:{ x:5250, y:112, w:120, h:148, hp:8, skin:"girty", name:"GIRTY" }, end:5450,
+ 2: { name:"GIG HARBOR, WASHINGTON", sub:"Watch out — those docks are SLIPPERY! GERTIE lurks at the end!", boss:{ x:5250, y:112, w:120, h:148, hp:8, skin:"girty", name:"GERTIE" }, end:5450,
   plats:[
    [0,500,420,40,0],[560,500,380,40,0],[1080,500,300,40,0],
    [640,380,140,24,1],[900,320,140,24,1],[1240,300,140,24,0],
@@ -778,7 +779,7 @@ function loadLevel(n, keepHP){
   if (!keepHP) hp = maxHP;
   canes = Math.max(canes, 3);
   hero.x = 80; hero.y = 380; hero.vx = 0; hero.vy = 0; hero.face = 1; hero.jumps = 0;
-  mochi = { state:"nap", x:360, y:380, face:-1, t:0, pounceT:2 }; // Mochi naps near the start of every level (Steve 2026-12-10)
+  mochi = mochiUnlocked ? { state:"nap", x:360, y:380, face:-1, t:0, pounceT:2 } : null; // Mochi naps near the start — only when the HARD-mode easter egg is unlocked (Steve 2026-12-13)
   camX = 0; jetpackT = 0; invT = 0;
   banner = "LEVEL " + n + " — " + L.name; bannerT = 3;
   doorOpen = false;
@@ -1224,7 +1225,7 @@ function update(dt){
     if (mochi.state === "nap"){
       if (hero.x + hero.w > mochi.x - 30 && hero.x < mochi.x + 40 && Math.abs(hero.y - mochi.y) < 60){
         mochi.state = "follow"; mochi.pounceT = 3; score += 500;
-        banner = "🐾 MOCHI JOINS THE FIGHT! +500"; bannerT = 3;
+        banner = "🐾 SECRET UNLOCKED: MOCHI JOINS THE FIGHT! +500"; bannerT = 3;
         beep(880,.12,"triangle",.12); beep(1100,.14,"triangle",.1);
       }
     } else {
@@ -1390,7 +1391,7 @@ function update(dt){
     // PHASE 2 at half health: faster, throw-happier, ground pounds
     if (!boss.phase2 && boss.hp <= boss.hpMax/2){
       boss.phase2 = true; boss.hurtT = 1;
-      banner = boss.skin === "santa" ? "SILLY SANTA IS GIGGLING MAD!" : (boss.skin === "krampus" || boss.skin === "krampus2") ? "KRAMPUS IS FURIOUS!" : boss.skin === "girty" ? "GIRTY IS FURIOUS!" : "GRUMBLES IS FURIOUS!"; bannerT = 3;
+      banner = boss.skin === "santa" ? "SILLY SANTA IS GIGGLING MAD!" : (boss.skin === "krampus" || boss.skin === "krampus2") ? "KRAMPUS IS FURIOUS!" : boss.skin === "girty" ? "GERTIE IS FURIOUS!" : "GRUMBLES IS FURIOUS!"; bannerT = 3;
       boss.vx *= (easyMode ? 1.2 : 1.4); vib(40); beep(150,.4,"sawtooth",.15);
     }
     boss.t += dt; boss.hurtT = Math.max(0, boss.hurtT - dt);
@@ -1481,6 +1482,7 @@ function update(dt){
       score += 100;
       unlockedLevel = 5; saveProgress();
       storeSet("krampusWin", true);
+      if (hardMode) storeSet("mochiUnlocked", true); // 2026-12-13 owner: beat the game on HARD to unlock the Mochi easter egg
       startCutscene("krampus-win", "victory");
     }
   }
@@ -2518,7 +2520,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v29 — Veenter rebrand + holiday bow + Mochi", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v30 — Gertie rename + Mochi easter egg + credits", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -2720,7 +2722,7 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     for (const s of snow){ ctx.beginPath(); ctx.arc(s.x, (s.y + winT*40*s.v)%H, s.s, 0, 7); ctx.fill(); }
     ctx.textAlign = "center";
     ctx.fillStyle = "#f5e642"; ctx.font = "bold 40px Courier New";
-    ctx.fillText("🎄 VINTER GAMES CHAMPION! 🎄", W/2, H/2-60);
+    ctx.fillText("🎄 VEENTER GAMES CHAMPION! 🎄", W/2, H/2-60);
     ctx.fillStyle = "#fff"; ctx.font = "22px Courier New";
     ctx.fillText(HEROES[heroIdx].name + " brought the presents home!", W/2, H/2-10);
     ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
@@ -2742,6 +2744,9 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
     ctx.save(); ctx.translate(W/2+75, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,2); ctx.restore();
     ctx.save(); ctx.translate(W/2+225, H/2+120); ctx.scale(2,2); drawHero(0,0,1,t*6,3); ctx.restore();
     ctx.textAlign = "left";
+    ctx.fillStyle = "#e8f4ff"; ctx.font = "13px Courier New";
+    ctx.fillText("Made with love by the whole family — thanks Steve, Josh, Judy, Jessica & every wish-wall idea!", 16, 508);
+    ctx.fillText("Happy Holidays from the Veenter Games crew! 🎄❄️", 16, 526);
   }
 }
 
