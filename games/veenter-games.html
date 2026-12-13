@@ -1776,25 +1776,13 @@ function drawEnemy(e){
     ctx.strokeStyle = "#8fae6a"; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(6,-42); ctx.lineTo(20,-40+sway); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(6,-38); ctx.lineTo(19,-34-sway); ctx.stroke();
-  } else if (e.type === 5){ // YETI
-    ctx.fillStyle = "#f4f8fc"; ctx.strokeStyle = "#9fb8d0"; ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (let i=0;i<=8;i++){
-      const a = Math.PI + (i/8)*Math.PI;
-      ctx.lineTo(Math.cos(a)*(24+(i%2?5:0)), -26+Math.sin(a)*(24+(i%2?5:0))*0.9);
-    }
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#b8d8ea"; ctx.beginPath(); ctx.ellipse(0, -30+w*2, 11, 9, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = "#4a6a8a"; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(-8, -38+w*2); ctx.lineTo(-3, -35+w*2); ctx.moveTo(8, -38+w*2); ctx.lineTo(3, -35+w*2); ctx.stroke();
-    ctx.fillStyle = "#222";
-    ctx.beginPath(); ctx.arc(-5, -32+w*2, 2.2, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.arc(5, -32+w*2, 2.2, 0, 7); ctx.fill();
-    ctx.fillStyle = "#d8e8f0";
-    ctx.beginPath(); ctx.moveTo(-12, -44+w*2); ctx.lineTo(-16, -54+w*2); ctx.lineTo(-8, -46+w*2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(12, -44+w*2); ctx.lineTo(16, -54+w*2); ctx.lineTo(8, -46+w*2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(-10, -2-Math.max(0,w)*4, 8, 5, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(10, -2-Math.max(0,-w)*4, 8, 5, 0, 0, 7); ctx.fill(); ctx.stroke();
+  } else if (e.type === 5){ // YETI — owner-supplied avatar sprite (Steve 2026-12-13), replaces the drawn snow-beast
+    const yetiW = 64, yetiH = yetiW * YETI_IMG.naturalHeight / YETI_IMG.naturalWidth;
+    const bob2 = Math.abs(Math.sin(e.t*7))*2;
+    ctx.save();
+    if (e.dir < 0){ ctx.translate(0, 0); ctx.scale(-1,1); }
+    if (YETI_IMG.complete && YETI_IMG.naturalWidth) ctx.drawImage(YETI_IMG, -yetiW/2, -yetiH+bob2, yetiW, yetiH);
+    ctx.restore();
   } else { // type 4: ZOMBIE wind-up elf (Santa's workshop — Josh 2026-12-06)
     const lean = Math.sin(e.t*3)*.15;
     ctx.save(); ctx.rotate(lean);
@@ -1834,6 +1822,7 @@ function drawEnemy(e){
   ctx.restore();
 }
 
+const YETI_IMG = new Image(); YETI_IMG.src = "yeti.png"; // Frostbite Peaks yeti — owner-supplied avatar (Steve 2026-12-13)
 const GIRTY_IMG = new Image(); GIRTY_IMG.src = "girty.png";
 const KRAMPUS2_IMG = new Image(); KRAMPUS2_IMG.src = "krampus2.png"; // new Krampus character picture (Josh 2026-12-06)
 const BOW_IMG = new Image(); BOW_IMG.src = "holiday-bow.png"; // the family's handmade holiday bow (Steve 2026-12-10)
@@ -2523,7 +2512,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v32 — touch controls: pause moved top-center, weapon button right edge", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v33 — Frostbite Peaks yeti avatar swap", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
