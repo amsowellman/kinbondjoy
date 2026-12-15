@@ -28,7 +28,8 @@
   #cutSkip{position:fixed;bottom:26px;right:26px;z-index:21;display:none;font-size:16px;padding:8px 20px;border-radius:999px;border:1px solid #fff6;background:rgba(0,0,0,.45);color:#fff;cursor:pointer;}
   #titleCard{position:fixed;inset:0;z-index:22;background:#071a2e;display:none;align-items:center;justify-content:center;cursor:pointer;}
   #titleCard img{max-width:96vw;max-height:calc(100vh - 90px);width:auto;height:auto;display:block;}
-  #titleCard.fly img{animation:flyin 1s cubic-bezier(.2,.8,.25,1) both;}
+  #titleCard.fly img{animation:titlezoom 1s cubic-bezier(.2,.8,.25,1) both;}
+  @keyframes titlezoom{from{transform:scale(.05);opacity:0;}55%{opacity:1;}to{transform:none;opacity:1;}}
   #titleCard.fade{transition:opacity .6s ease;opacity:0;}
 </style>
 </head>
@@ -41,7 +42,7 @@
 <div id="rotate">🔄 Rotate to landscape to save the holidays 🎄</div>
 <div id="cut"><video id="cutv" playsinline></video></div>
 <button id="cutSkip">Skip ▶</button>
-<div id="titleCard"><img src="title-card.jpg" alt="Vinter Games"></div>
+<div id="titleCard"><img src="title-card.jpg" alt="Veenter Games"></div>
 <div id="pad">
   <div class="grp">
     <div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
@@ -265,14 +266,14 @@ function endCutscene(){
   cutNext = null;
 }
 
-// --- title intro card: flies in on first page load, sits 4s, then character select (Steve 2026-12-07) ---
-// the "video" Steve shared was actually a PNG title card (title-card.jpg), so this is a CSS fly-in
+// --- title intro card: expands from the middle on first page load, sits 4s, then character select (Steve 2026-12-07; expand-from-middle per Steve 2026-12-14) ---
+// the "video" Steve shared was actually a PNG title card (title-card.jpg), so this is a CSS zoom-in
 const titleEl = document.getElementById("titleCard");
 let titleHold = 0;
 function startTitle(){
   state = "title"; stopMusic();
   titleEl.style.display = "flex"; titleEl.classList.add("fly");
-  titleHold = 5; // 1s fly-in + 4s parked on screen (Steve: "sit there for 4 seconds")
+  titleHold = 5; // 1s expand-in + 4s parked on screen (Steve: "sit there for 4 seconds")
 }
 function endTitle(){
   if (state !== "title") return;
