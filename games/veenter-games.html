@@ -91,9 +91,17 @@ function noiseBurst(dur=0.2, vol=0.2){
     src.connect(g); g.connect(actx.destination); src.start();
   } catch(e){}
 }
-// --- per-level holiday music (WebAudio, no assets) ---
-// L1: Jingle Bells (full chorus, real rhythm) | L2: cozy harbor waltz | L3: Deck-the-Halls hustle
-// rhythm:true levels hold each note for its duration; accompaniment stays on a steady tick
+// --- per-level holiday music ---
+// L1-L5 use generated Venice Sonilo tracks (owner pick 2026-12-16: option D / Sonilo won the North Pole bake-off,
+// then commissioned for every level); falls back to WebAudio synth MUSIC for any level without a track file.
+const LEVEL_TRACKS = {
+  1: "audio/track-northpole.mp3",
+  2: "audio/track-gigharbor.mp3",
+  3: "audio/track-frostbite.mp3",
+  4: "audio/track-workshop.mp3",
+  5: "audio/track-krampus.mp3",
+};
+let trackAudio = null;
 const mf = m => 440 * Math.pow(2, (m - 69) / 12);
 const MUSIC = {
   1: { step: 270, wave: "triangle", vol: .07, rhythm: true,
@@ -149,6 +157,18 @@ function playNote(f, d, wave, vol){
 }
 function startMusic(){
   stopMusic(); if (muted) return; ensureAudio();
+  const track = LEVEL_TRACKS[level];
+  if (track){
+    try {
+      if (!trackAudio || trackAudio.src.indexOf(track) === -1){
+        if (trackAudio) trackAudio.pause();
+        trackAudio = new Audio(track); trackAudio.loop = true; trackAudio.preload = "auto";
+        trackAudio.volume = 0.55;
+      }
+      trackAudio.play().catch(()=>{});
+      return;
+    } catch(e){}
+  }
   const M = MUSIC[level] || MUSIC[1];
   let i = 0, hold = 0, t = 0;
   musicTimer = setInterval(()=>{
@@ -190,7 +210,7 @@ function startDiscoMusic(){
     playNote(mf(m + 24), d*.4, "square", .035);     // funky octave stab
   }, 145);
 }
-function stopMusic(){ if (musicTimer){ clearInterval(musicTimer); musicTimer = null; } }
+function stopMusic(){ if (musicTimer){ clearInterval(musicTimer); musicTimer = null; } if (trackAudio){ try { trackAudio.pause(); } catch(e){} } }
 // --- voice lines (ElevenLabs via Venice) ---
 const voiceCache = {};
 function vib(ms){ try { if (navigator.vibrate) navigator.vibrate(ms); } catch(e){} }
@@ -2515,7 +2535,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v34 — disco hittable + yetis on every level + sprite cleanup", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v35 — real generated music: Sonilo tracks on every level", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
