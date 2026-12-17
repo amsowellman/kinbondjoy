@@ -62,6 +62,7 @@ const cvs = document.getElementById("game"), ctx = cvs.getContext("2d");
 const W = cvs.width, H = cvs.height;
 const GRAV = 1900, MOVE = 340, JUMP = 720, DJUMP = 640;
 let muted = false, paused = false;
+let masterVol = 8, musicOn = true; // options menu state (loaded from storage after storeGet below)
 
 // --- audio ---
 let actx = null, musicTimer = null, musicStep = 0;
@@ -74,7 +75,7 @@ function beep(freq, dur=0.08, type="square", vol=0.15){
   try {
     const o = actx.createOscillator(), g = actx.createGain();
     o.type = type; o.frequency.value = freq;
-    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.setValueAtTime(vol*volScale(), actx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
     o.connect(g); g.connect(actx.destination);
     o.start(); o.stop(actx.currentTime + dur);
@@ -87,7 +88,7 @@ function noiseBurst(dur=0.2, vol=0.2){
     const d = buf.getChannelData(0);
     for (let i=0;i<n;i++) d[i] = (Math.random()*2-1) * (1 - i/n);
     const src = actx.createBufferSource(), g = actx.createGain();
-    g.gain.value = vol; src.buffer = buf;
+    g.gain.value = vol*volScale(); src.buffer = buf;
     src.connect(g); g.connect(actx.destination); src.start();
   } catch(e){}
 }
@@ -149,21 +150,21 @@ function playNote(f, d, wave, vol){
   try {
     const o = actx.createOscillator(), g = actx.createGain();
     o.type = wave; o.frequency.value = f;
-    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.setValueAtTime(vol*volScale(), actx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + d*0.9);
     o.connect(g); g.connect(actx.destination);
     o.start(); o.stop(actx.currentTime + d*0.9);
   } catch(e){}
 }
 function startMusic(){
-  stopMusic(); if (muted) return; ensureAudio();
+  stopMusic(); if (muted || !musicOn) return; ensureAudio();
   const track = LEVEL_TRACKS[level];
   if (track){
     try {
       if (!trackAudio || trackAudio.src.indexOf(track) === -1){
         if (trackAudio) trackAudio.pause();
         trackAudio = new Audio(track); trackAudio.loop = true; trackAudio.preload = "auto";
-        trackAudio.volume = 0.55;
+        trackAudio.volume = 0.55*volScale();
       }
       trackAudio.play().catch(()=>{});
       return;
@@ -199,7 +200,7 @@ function startMusic(){
   }, M.step);
 }
 function startDiscoMusic(){
-  stopMusic(); if (muted) return; ensureAudio();
+  stopMusic(); if (muted || !musicOn) return; ensureAudio();
   let i = 0;
   musicTimer = setInterval(()=>{
     if (paused) return;
@@ -246,7 +247,7 @@ function speak(name){
   try {
     let a = voiceCache[name];
     if (!a){ a = new Audio("audio/vo-" + name + ".mp3"); a.preload = "auto"; voiceCache[name] = a; }
-    if (a.paused || a.ended){ a.currentTime = 0; a.volume = .9; a.play().catch(()=>{}); }
+    if (a.paused || a.ended){ a.currentTime = 0; a.volume = .9*volScale(); a.play().catch(()=>{}); }
   } catch(e){}
 }
 // --- cutscenes (grok-imagine via Venice) ---
@@ -255,6 +256,7 @@ function startCutscene(n, next){
   state = "cut"; cutNext = next; stopMusic();
   cutEl.style.display = "block"; cutSkip.style.display = "block";
   cutV.src = "audio/cutscene-" + n + ".mp4";
+  cutV.volume = volScale();
   cutV.muted = muted;
   cutV.play().catch(()=>{ endCutscene(); });
 }
@@ -328,8 +330,12 @@ addEventListener("keydown", e=>{
       }
       else if (e.key === "Escape" || e.key === "Backspace"){ pauseSub = null; pauseSel2 = 0; }
     } else {
-      if (e.key === "ArrowUp" || e.key === "w"){ pausedSel = (pausedSel+PAUSE_ITEMS.length-1)%PAUSE_ITEMS.length; }
-      else if (e.key === "ArrowDown" || e.key === "s"){ pausedSel = (pausedSel+1)%PAUSE_ITEMS.length; }
+      if (pausedSel === 8 && (e.key === "ArrowLeft" || e.key === "a")){ setVol(masterVol-1); }
+      else if (pausedSel === 8 && (e.key === "ArrowRight" || e.key === "d")){ setVol(masterVol+1); }
+      else if (e.key === "ArrowUp" || e.key === "w"){ pausedSel = pauseNav(0,-1); }
+      else if (e.key === "ArrowDown" || e.key === "s"){ pausedSel = pauseNav(0,1); }
+      else if (e.key === "ArrowLeft"){ pausedSel = pauseNav(-1,0); }
+      else if (e.key === "ArrowRight"){ pausedSel = pauseNav(1,0); }
       else if (e.key === " " || e.key === "Enter") pauseAction(pausedSel);
     }
     return;
@@ -395,7 +401,22 @@ document.getElementById("bW").addEventListener("touchstart", e=>{ e.preventDefau
 document.getElementById("bW").addEventListener("mousedown", ()=>cycleWeapon());
 document.getElementById("bP").addEventListener("touchstart", e=>{ e.preventDefault(); if (state==="play") paused = !paused; }, {passive:false});
 document.getElementById("bP").addEventListener("mousedown", ()=>{ if (state==="play") paused = !paused; });
-function toggleMute(){ muted = !muted; if (muted) stopMusic(); else if (state === "play") startMusic(); try { cutV.muted = muted; } catch(e){} }
+function toggleMute(){ muted = !muted; if (muted) stopMusic(); else if (state === "play" && musicOn) startMusic(); try { cutV.muted = muted; } catch(e){} }
+// --- options: master volume (0-10) + music on/off (Steve 2026-12-16) ---
+function volScale(){ return masterVol/10; }
+function applyVol(){
+  if (trackAudio){ try { trackAudio.volume = 0.55*volScale(); } catch(e){} }
+  try { cutV.volume = volScale(); } catch(e){}
+}
+function setVol(v){
+  masterVol = Math.max(0, Math.min(10, Math.round(v)));
+  storeSet("vol", masterVol); applyVol();
+  beep(masterVol ? 500+masterVol*40 : 200, .07, "square", .1); // audible tick so the slider has feedback
+}
+function toggleMusic(){
+  musicOn = !musicOn; storeSet("music", musicOn);
+  if (musicOn){ if (state === "play") startMusic(); } else stopMusic();
+}
 function left(){ return keys["arrowleft"] || keys["a"] || GP.l; }
 function right(){ return keys["arrowright"] || keys["d"] || GP.r; }
 function jumpHeld(){ return keys[" "] || keys["w"] || keys["arrowup"] || GP.jump; }
@@ -427,8 +448,15 @@ function pollGamepad(){
             else { paused = false; const it = cutItems()[pauseSel2]; startCutscene(it.k, "resume"); }
           }
         } else {
-          if (du && !GP.uPrev) pausedSel = (pausedSel+PAUSE_ITEMS.length-1)%PAUSE_ITEMS.length;
-          if (dd && !GP.dPrev) pausedSel = (pausedSel+1)%PAUSE_ITEMS.length;
+          const gl = GP.l && !GP.lPrev, gr = GP.r && !GP.rPrev;
+          if (pausedSel === 8 && gl) setVol(masterVol-1);
+          else if (pausedSel === 8 && gr) setVol(masterVol+1);
+          else {
+            if (du && !GP.uPrev) pausedSel = pauseNav(0,-1);
+            if (dd && !GP.dPrev) pausedSel = pauseNav(0,1);
+            if (gl) pausedSel = pauseNav(-1,0);
+            if (gr) pausedSel = pauseNav(1,0);
+          }
           if (confirmEdge) pauseAction(pausedSel);
           else if (start && !GP.startPrev) paused = false;
         }
@@ -488,6 +516,9 @@ function storeGet(key, def){
   try { const v = localStorage.getItem("vg_" + key); return v === null ? def : JSON.parse(v); } catch(e){ return def; }
 }
 function storeSet(key, val){ try { localStorage.setItem("vg_" + key, JSON.stringify(val)); } catch(e){} }
+{ const sv = Number(storeGet("vol", 8)); masterVol = isFinite(sv) ? Math.max(0, Math.min(10, sv)) : 8; } // 0-10 master volume (options menu, Steve 2026-12-16)
+musicOn = storeGet("music", true); // music enable/disable (options menu, Steve 2026-12-16)
+applyVol();
 let bestScores = storeGet("best", [0,0,0]);        // best score per hero
 let unlockedLevel = storeGet("unlocked", 1);        // highest level beaten (1..4)
 let easyMode = storeGet("easy", true);              // difficulty defaults to EASY (Josh 2026-12-04)
@@ -618,7 +649,20 @@ let state = "title"; // title | select | levelsel | play | dead | gameover | vic
 let cutNext = null, pausedSel = 0;
 let lastSafe = { x: 80, y: 400 }; // last grounded position (easy-mode pit rescue)
 let newBest = false;
-const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES", "💾 SAVE CODE", "🏆 LEADERBOARD", "💡 IDEAS & WISHES"];
+// compressed 2-column grid (Steve 2026-12-16): everything fits on the 960x540 canvas, leaderboard always last
+const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES", "💾 SAVE CODE", "💡 IDEAS & WISHES", "🎵 MUSIC", "🔊 VOLUME", "🏆 LEADERBOARD"];
+const PAUSE_ROWS = [[0],[1,2],[3,4],[5,6],[7,8],[9]]; // visual rows; nav moves row-wise, left/right swaps columns
+function pauseNav(dx, dy){
+  let row = PAUSE_ROWS.findIndex(r => r.includes(pausedSel));
+  if (row < 0) return pausedSel;
+  const col = PAUSE_ROWS[row].indexOf(pausedSel);
+  if (dx && PAUSE_ROWS[row].length > 1) return PAUSE_ROWS[row][(col + (dx > 0 ? 1 : PAUSE_ROWS[row].length-1)) % PAUSE_ROWS[row].length];
+  if (dy){
+    row = (row + (dy > 0 ? 1 : PAUSE_ROWS.length-1)) % PAUSE_ROWS.length;
+    return PAUSE_ROWS[row][Math.min(col, PAUSE_ROWS[row].length-1)];
+  }
+  return pausedSel;
+}
 let pauseSub = null, pauseSel2 = 0; // submenu: replay cutscenes
 function cutItems(){ // replay menu: intro, the three level hops, then the two ending reels
   const items = [];
@@ -649,8 +693,10 @@ function pauseAction(i){
   }
   else if (i === 4){ pauseSub = "cuts"; pauseSel2 = 0; }
   else if (i === 5){ saveCode = generateSaveCode(); pauseSub = "code"; }
-  else if (i === 6){ boardReturn = "pause"; paused = false; remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1); }
-  else if (i === 7){ wishReturn = "pause"; state = "wish"; } // run stays paused underneath
+  else if (i === 6){ wishReturn = "pause"; state = "wish"; } // run stays paused underneath
+  else if (i === 7){ toggleMusic(); }
+  else if (i === 8){ setVol(masterVol >= 10 ? 0 : masterVol+1); } // Enter/Space cycles volume up
+  else if (i === 9){ boardReturn = "pause"; paused = false; remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1); }
 }
 let selT = 0, deadT = 0, winT = 0;
 if (!/[?&]notitle\b/.test(location.search)) startTitle(); // fly the title card in on first page load (?notitle skips it for tests)
@@ -818,7 +864,20 @@ function krampusThrow(){ // KRAMPUS hurls sticks and presents (new boss-area abi
   beep(200,.12,"sawtooth",.1);
 }
 function pauseRects(){
-  return PAUSE_ITEMS.map((_,i)=>({ x: W/2-170, y: 130+i*56, w: 340, h: 48 }));
+  // compressed 2-column grid (Steve 2026-12-16): all options fit on the 960x540 canvas, leaderboard last
+  const h = 42, cw = 226, xL = W/2-230, xR = W/2+4, rows = [126, 174, 222, 270];
+  return [
+    { x: W/2-230, y: 74,  w: 460, h },  // 0 RESUME
+    { x: xL, y: rows[0], w: cw, h },    // 1 RESTART
+    { x: xR, y: rows[0], w: cw, h },    // 2 START OVER
+    { x: xL, y: rows[1], w: cw, h },    // 3 CHANGE HERO
+    { x: xR, y: rows[1], w: cw, h },    // 4 CUTSCENES
+    { x: xL, y: rows[2], w: cw, h },    // 5 SAVE CODE
+    { x: xR, y: rows[2], w: cw, h },    // 6 IDEAS & WISHES
+    { x: xL, y: rows[3], w: cw, h },    // 7 MUSIC
+    { x: xR, y: rows[3], w: cw, h },    // 8 VOLUME
+    { x: W/2-230, y: 318, w: 460, h },  // 9 LEADERBOARD (last)
+  ];
 }
 function cutRects(){ return cutItems().map((_,i)=>({ x: W/2-230, y: 130+i*56, w: 460, h: 48 })); }
 // --- level select screen ---
@@ -1098,7 +1157,13 @@ cvs.addEventListener("pointerdown", e=>{
       const rects = pauseRects();
       for (let i=0;i<rects.length;i++){
         const r = rects[i];
-        if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h) pauseAction(i);
+        if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h){
+          if (i === 8){ // volume cell: − / bar / + zones
+            if (mx < r.x+36) setVol(masterVol-1);
+            else if (mx > r.x+r.w-36) setVol(masterVol+1);
+            else { const frac = (mx-(r.x+38))/(r.w-76); setVol(Math.max(1, Math.ceil(frac*10))); }
+          } else pauseAction(i);
+        }
       }
     }
   } else if (state === "initials"){
@@ -2636,8 +2701,8 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
   }
   if (paused){
     ctx.fillStyle = "rgba(4,16,32,.82)"; ctx.fillRect(0,0,W,H);
-    ctx.fillStyle = "#f5e642"; ctx.font = "bold 38px Courier New"; ctx.textAlign = "center";
-    ctx.fillText(pauseSub === "cuts" ? "REPLAY CUTSCENES" : "PAUSED", W/2, 108); ctx.textAlign = "left";
+    ctx.fillStyle = "#f5e642"; ctx.font = "bold 30px Courier New"; ctx.textAlign = "center";
+    ctx.fillText(pauseSub === "cuts" ? "REPLAY CUTSCENES" : "PAUSED", W/2, 52); ctx.textAlign = "left";
     if (pauseSub === "cuts"){
       const items = cutItems(), rects = cutRects();
       for (let i=0;i<items.length;i++){
@@ -2671,16 +2736,32 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
       ctx.fillText("◀ BACK", W/2, br.y + 31);
       ctx.textAlign = "left";
     } else {
-      for (let i=0;i<PAUSE_ITEMS.length;i++){
-        const r = pauseRects()[i];
+      const prects = pauseRects();
+      for (let i=0;i<prects.length;i++){
+        const r = prects[i];
+        const full = (i === 0 || i === 9);
         ctx.fillStyle = i === pausedSel ? "rgba(245,230,102,.22)" : "rgba(255,255,255,.08)";
-        rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
+        rr(r.x, r.y, r.w, r.h, 10); ctx.fill();
         ctx.strokeStyle = i === pausedSel ? "#f5e642" : "rgba(255,255,255,.35)"; ctx.lineWidth = i === pausedSel ? 4 : 2; ctx.stroke();
-        ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New"; ctx.textAlign = "center";
-        ctx.fillText(PAUSE_ITEMS[i], W/2, r.y + 31); ctx.textAlign = "left";
+        ctx.fillStyle = "#fff"; ctx.font = "bold " + (full ? 20 : 16) + "px Courier New";
+        if (i === 8){ // volume: − [10-segment bar] +
+          ctx.textAlign = "center";
+          ctx.fillText("−", r.x+20, r.y+28);
+          ctx.fillText("+", r.x+r.w-20, r.y+28);
+          ctx.textAlign = "left";
+          const bx = r.x+38, bw = (r.w-76-9*2)/10;
+          for (let s=0;s<10;s++){
+            ctx.fillStyle = s < masterVol ? "#f5e642" : "rgba(255,255,255,.25)";
+            rr(bx + s*(bw+2), r.y+15, bw, 12, 3); ctx.fill();
+          }
+        } else {
+          ctx.textAlign = "center";
+          ctx.fillText(i === 7 ? ("🎵 MUSIC: " + (musicOn ? "ON" : "OFF")) : PAUSE_ITEMS[i], r.x+r.w/2, r.y + (full ? 28 : 27));
+          ctx.textAlign = "left";
+        }
       }
       ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New"; ctx.textAlign = "center";
-      ctx.fillText("tap an option • arrows + SPACE • gamepad D-pad + A", W/2, 500); ctx.textAlign = "left";
+      ctx.fillText("tap an option • arrows + SPACE • ◀ ▶ adjusts volume • gamepad D-pad + A", W/2, 396); ctx.textAlign = "left";
     }
   }
   if (state === "initials"){
