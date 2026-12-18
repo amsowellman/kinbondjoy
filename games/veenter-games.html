@@ -221,6 +221,7 @@ function ownedWeapons(){
   if (waves > 0) list.push(1);
   if (bolts > 0) list.push(2);
   if (arrows > 0) list.push(3);
+  if (candyArrows > 0) list.push(4);
   return list;
 }
 function explodeBall(x, y){
@@ -536,12 +537,23 @@ let checkpoint = null, hiddenPresents = [], hiddenGot = 0, powerups = [];
 let shakeT = 0;                                      // boss ground-pound screen shake
 // --- family-designed power-ups (carry over between levels) ---
 let waves = 0, bolts = 0, roses = 0, arrows = 0;    // ammo (carry over)
+let candyArrows = 0;                                // candy-cane bow ammo (Steve 2026-12-17)
 let lemonT = 0, peaceT = 0, eggT = 0;                // timed effects (carry over)
 let elfMode = false;                                 // elf hat: until hit
 let weaponIdx = 0;                                   // 0 = candy canes, 1 = roll tide, 2 = lightning, 3 = holiday bow
-let mochi = null;                                    // Mochi the ragdoll cat (Steve 2026-12-10) — EASTER EGG: only appears after a HARD-mode victory (Steve 2026-12-13)
+let mochi = null;                                    // confetti (candy-cane bow explosions, Steve 2026-12-17)
+  for (const cf of confetti){
+    const cx2 = cf.x - camX;
+    if (cx2 < -30 || cx2 > W+30) continue;
+    ctx.save(); ctx.translate(cx2, cf.y); ctx.rotate(cf.rot);
+    ctx.globalAlpha = Math.min(1, cf.t*1.6);
+    ctx.fillStyle = cf.c; ctx.fillRect(-cf.w/2, -cf.h/2, cf.w, cf.h);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  // Mochi the ragdoll cat (Steve 2026-12-10) — EASTER EGG: only appears after a HARD-mode victory (Steve 2026-12-13)
 let mochiUnlocked = storeGet("mochiUnlocked", false);
-const WEAPON_ICONS = ["🍬","🌊","⚡","🏹"];
+const WEAPON_ICONS = ["🍬","🌊","⚡","🏹","🎀"];
 // --- player feedback & wishes (marketing-friendly, zero personal info in the game) ---
 // Paste an anonymous Google Form link here (create a form -> responses email you + land in a Drive
 // Sheet automatically; the form URL reveals nothing about you). Empty = local wish wall only.
@@ -610,7 +622,7 @@ function confirmInitials(){
   state = iniNext; if (iniNext === "dead") deadT = 0; else winT = 0;
 }
 function makeSaveSnapshot(){
-  return { level, score, hp, maxHP, canes, waves, bolts, roses, arrows, lemonT, peaceT, eggT, elfMode, weaponIdx,
+  return { level, score, hp, maxHP, canes, waves, bolts, roses, arrows, candyArrows, lemonT, peaceT, eggT, elfMode, weaponIdx,
            heroIdx, easyMode, hardMode, unlockedLevel, hiddenGot, v: 1 };
 }
 function generateSaveCode(){
@@ -633,7 +645,7 @@ function applySaveCode(code){
   canes = d.canes || 0; waves = d.waves || 0; bolts = d.bolts || 0; roses = d.roses || 0;
   lemonT = d.lemonT || 0; peaceT = d.peaceT || 0; eggT = d.eggT || 0; elfMode = !!d.elfMode;
   weaponIdx = d.weaponIdx || 0;
-  arrows = d.arrows || 0;
+  arrows = d.arrows || 0; candyArrows = d.candyArrows || 0;
   selLevel = Math.min(d.level || 1, unlockedLevel);
   levelStartScore = score;
   saveProgress();
@@ -732,7 +744,7 @@ const LEVELS = {
   hearts:[[1600,380],[3300,350],[4800,300]],
   jetpacks:[[2650,280]],
   hidden:[[520,230],[1250,190],[2760,230],[4450,250],[5540,150]],
-  powerups:[[900,320,"L"],[2000,300,"P"],[3300,340,"R"],[4900,300,"E"],[5300,140,"T"]],
+  powerups:[[900,320,"L"],[2000,300,"P"],[3300,340,"R"],[4900,300,"E"],[5300,140,"T"],[2600,300,"C"]],
  },
  2: { name:"GIG HARBOR, WASHINGTON", sub:"Watch out — those docks are SLIPPERY! GERTIE lurks at the end!", boss:{ x:5250, y:112, w:120, h:148, hp:8, skin:"girty", name:"GERTIE" }, end:5450,
   plats:[
@@ -752,7 +764,7 @@ const LEVELS = {
   hearts:[[1800,380],[3600,350]],
   jetpacks:[[3080,320],[4700,180]],
   hidden:[[420,280],[940,200],[1810,250],[3310,250],[5350,150]],
-  powerups:[[760,300,"B"],[1700,300,"L"],[3050,340,"R"],[4650,250,"E"],[5350,120,"T"]],
+  powerups:[[760,300,"B"],[1700,300,"L"],[3050,340,"R"],[4650,250,"E"],[5350,120,"T"],[3500,300,"C"]],
  },
  3: { name:"FROSTBITE PEAKS", sub:"Yeti country! The summit awaits!", end:5400,
   plats:[
@@ -772,7 +784,7 @@ const LEVELS = {
   hearts:[[1300,380],[3100,350],[4500,350]],
   jetpacks:[[2460,320],[3900,300]],
   hidden:[[520,250],[1450,250],[2600,300],[3700,250],[5320,160]],
-  powerups:[[760,300,"F"],[2000,300,"L"],[3400,340,"P"],[4700,300,"B"],[5300,180,"T"]],
+  powerups:[[760,300,"F"],[2000,300,"L"],[3400,340,"P"],[4700,300,"B"],[5300,180,"T"],[2700,300,"C"]],
   },
  4: { name:"SANTA'S WORKSHOP", sub:"The stolen presents lead deeper into the mountain...", end:5500,
   plats:[
@@ -788,7 +800,7 @@ const LEVELS = {
   hearts:[[1300,380],[3100,350],[4500,350]],
   jetpacks:[[3600,300]],
   hidden:[[520,250],[1500,250],[2700,250],[3700,250],[5560,160]],
-  powerups:[[800,300,"E"],[1900,300,"P"],[3200,340,"R"],[4400,300,"L"],[4800,320,"F"],[2600,300,"W"]],
+  powerups:[[800,300,"E"],[1900,300,"P"],[3200,340,"R"],[4400,300,"L"],[4800,320,"F"],[2600,300,"W"],[1500,300,"C"]],
  },
  5: { name:"KRAMPUS'S LAIR", sub:"A pure boss arena! JUMP when he slams — he throws sticks and presents!", end:5700,
   boss:{ x:5200, y:310, w:150, h:190, hp:10, skin:"krampus2", name:"KRAMPUS", speed:130 },
@@ -803,7 +815,7 @@ const LEVELS = {
   hearts:[[1050,380],[3100,260],[4800,300]],
   jetpacks:[],
   hidden:[[420,280],[1850,230],[3050,260],[4250,230],[5560,180]],
-  powerups:[[2100,300,"P"],[4650,300,"B"],[3300,300,"W"]],
+  powerups:[[2100,300,"P"],[4650,300,"B"],[3300,300,"W"],[2200,300,"C"]],
  },
 };
 
@@ -1279,6 +1291,9 @@ function update(dt){
       bolts--; hero._xlock = true;
       projectiles.push({x:hero.x+hero.w/2, y:hero.y+18, vx:hero.face*900, vy:0, t:0.9, type:"bolt"});
       beep(1400,.08,"square",.1); beep(700,.12,"sawtooth",.08);
+    } else if (weaponIdx === 4 && candyArrows > 0){ // CANDY-CANE BOW: striped streak, confetti explosion (Steve 2026-12-17)
+      projectiles.push({x:hero.x+hero.w/2, y:hero.y+14, vx:hero.face*820, vy:-60, t:2.6, type:"carrow", face:hero.face, trail:[]});
+      candyArrows--; beep(760,.09,"triangle",.13);
     } else if (weaponIdx === 3 && arrows > 0){ // HOLIDAY BOW: rainbow candy-cane arrow (Steve 2026-12-10)
       arrows--; hero._xlock = true;
       projectiles.push({x:hero.x+hero.w/2, y:hero.y+14, vx:hero.face*760, vy:-80, t:2.6, type:"barrow", face:hero.face, trail:[]});
@@ -1301,12 +1316,20 @@ function update(dt){
       if (pr.trail.length > 26) pr.trail.shift();
       if (pr.y > 515 && !pr.boomed){ pr.boomed = true; projectiles.push({x:pr.x, y:515, vx:0, vy:0, t:.35, type:"boom", r:14}); noiseBurst(.3,.2); } // ground impact explosion (Steve 2026-12-17)
     }
+    if (pr.type === "carrow"){ // candy-cane bow arrow: candy-stripe streak + confetti burst (Steve 2026-12-17)
+      pr.vy += 90*dt;
+      pr.trail.push({x:pr.x, y:pr.y});
+      if (pr.trail.length > 30) pr.trail.shift();
+      if ((pr.y > 515 || pr.x < camX-30 || pr.x > camX+W+30) && !pr.boomed){ pr.boomed = true; confettiBurst(pr.x, Math.min(pr.y, 515)); pr.t = 0; }
+    }
     if (pr.type === "ball"){
       pr.vy += 500*dt;
       if (pr.y > 515 || pr.t <= 0.01){ explodeBall(pr.x, pr.y); pr.t = 0; }
     }
     if (pr.type === "boom"){ pr.r += 320*dt; }
   }
+  for (const cf of confetti){ cf.vy += 700*dt; cf.x += cf.vx*dt; cf.y += cf.vy*dt; cf.rot += cf.vr*dt; cf.t -= dt; }
+  { let w2=0; for (const cf of confetti) if (cf.t > 0) confetti[w2++]=cf; confetti.length = w2; }
   { let w=0; for (let i=0;i<projectiles.length;i++){ const p=projectiles[i]; if (p.t > 0) projectiles[w++]=p; } projectiles.length=w; }
 
   // Mochi the ragdoll cat — nap, adopt, follow, pounce (Steve 2026-12-10)
@@ -1393,6 +1416,7 @@ function update(dt){
       else if (pu.type === "B"){ bolts += 10; weaponIdx = 2; banner = "⚡ LIGHTNING! 10 BOLTS"; }
       else if (pu.type === "F"){ elfMode = true; banner = "🧝 ELF HAT! FLING BALLS UNTIL HIT"; }
       else if (pu.type === "W"){ arrows += 12; weaponIdx = 3; banner = "🏹 HOLIDAY BOW! 12 RAINBOW ARROWS"; }
+      else if (pu.type === "C"){ candyArrows += 10; weaponIdx = 4; banner = "🎀 CANDY-CANE BOW! 10 CONFETTI ARROWS"; }
       bannerT = 2.5;
       beep(700,.1,"triangle",.12); beep(1000,.12,"triangle",.1);
     }
@@ -1430,6 +1454,7 @@ function update(dt){
       if ((pr.type === "cane" || pr.type === "barrow") && hitDist < 46){
         pr.t = 0; e.hp--; noiseBurst(.1,.12);
         if (pr.type === "barrow" && !pr.boomed){ pr.boomed = true; projectiles.push({x:pr.x, y:pr.y, vx:0, vy:0, t:.35, type:"boom", r:14}); noiseBurst(.3,.2); } // candycane arrow: explosion on impact (Steve 2026-12-17)
+        if (pr.type === "carrow" && !pr.boomed){ pr.boomed = true; pr.t = 0; confettiBurst(pr.x, pr.y); e.hp -= 2; } // candy-cane bow: confetti explosion (Steve 2026-12-17)
         if (e.hp <= 0 && !e.dead){ e.dead = true; score += 25; beep(200,.2,"sawtooth",.12); }
       } else if (pr.type === "bolt" && Math.abs(pr.x-e.x) < 44 && Math.abs(pr.y-(e.y-30)) < 72){
         pr.t = 0; e.hp = 0; noiseBurst(.12,.15); // zapped!
@@ -1532,6 +1557,7 @@ function update(dt){
       const bossHit = (pr.type === "cane" || pr.type === "bolt" || pr.type === "wave" || pr.type === "barrow") && Math.hypot(pr.x-(boss.x+boss.w/2), pr.y-(boss.y+boss.h/2)) < 70;
       if (bossHit){
         if (pr.type !== "wave") pr.t = 0;
+        if (pr.type === "carrow" && !pr.boomed){ pr.boomed = true; pr.t = 0; confettiBurst(pr.x, pr.y); } // candy-cane bow: confetti explosion (Steve 2026-12-17)
         if (pr.type === "barrow" && !pr.boomed){ pr.boomed = true; projectiles.push({x:pr.x, y:pr.y, vx:0, vy:0, t:.35, type:"boom", r:16}); noiseBurst(.3,.2); } // candycane arrow: explosion on impact (Steve 2026-12-17)
         if (boss.hurtT <= 0){ boss.hp--; boss.hurtT = .5; noiseBurst(.15,.2); score += 30; vib(30);
           if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : boss.skin === "girty" ? "girty-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); } }
@@ -1916,7 +1942,19 @@ function drawEnemy(e){
 const YETI_IMG = new Image(); YETI_IMG.src = "yeti.png"; // Frostbite Peaks yeti — owner-supplied avatar (Steve 2026-12-13)
 const GIRTY_IMG = new Image(); GIRTY_IMG.src = "girty.png";
 const KRAMPUS2_IMG = new Image(); KRAMPUS2_IMG.src = "krampus2.png"; // new Krampus character picture (Josh 2026-12-06)
-const BOW_IMG = new Image(); BOW_IMG.src = "holiday-bow.png"; // the family's handmade holiday bow (Steve 2026-12-10)
+const BOW_IMG = new Image(); BOW_IMG.src = "holiday-bow.png";
+const CNBOW_IMG = new Image(); CNBOW_IMG.src = "candy-cane-bow.png"; // the candy-cane bow (Steve 2026-12-17)
+let confetti = []; // confetti particles for the candy-cane bow explosion
+function confettiBurst(x, y){
+  const cols = ["#e63946","#f77f00","#fcbf49","#2a9d8f","#457b9d","#e05a6a","#ffffff","#7ed957"];
+  for (let i=0;i<26;i++){
+    confetti.push({ x, y, vx:(Math.random()-.5)*440, vy:-140-Math.random()*280, rot:Math.random()*7,
+                    vr:(Math.random()-.5)*16, c:cols[i%cols.length], t:.9+Math.random()*.6,
+                    w:4+Math.random()*4, h:7+Math.random()*5 });
+  }
+  projectiles.push({x, y, vx:0, vy:0, t:.3, type:"boom", r:16});
+  noiseBurst(.3,.22); beep(300,.15,"triangle",.12); vib(30);
+} // the family's handmade holiday bow (Steve 2026-12-10)
 const MOCHI_IMG = new Image(); MOCHI_IMG.src = "mochi.png"; // the family ragdoll cat Mochi (Steve 2026-12-10)
 function drawBoss(){
   // health bar FIRST, in world screen coords (before the boss-center translate) — fixes the
@@ -2382,6 +2420,22 @@ function drawWorld(){
       ctx.strokeStyle = "#e05a5a"; ctx.lineWidth = 4; ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(0, -4); ctx.arc(3, -4, 3.5, Math.PI, 0); ctx.stroke();
       ctx.lineCap = "butt"; ctx.restore();
+    } else if (pr.type === "carrow"){ // candy-cane bow arrow: red/white striped streak (Steve 2026-12-17)
+      if (pr.trail && pr.trail.length > 1){
+        for (let i=0;i<pr.trail.length;i++){
+          const tp = pr.trail[i], sx = tp.x - camX, sy = tp.y;
+          if (sx < -30 || sx > W+30) continue;
+          const age = (i+1)/pr.trail.length;
+          ctx.globalAlpha = .3 + age*.65;
+          ctx.strokeStyle = (i % 4 < 2) ? "#e63946" : "#ffffff";
+          ctx.lineWidth = 4; ctx.lineCap = "round";
+          const tp2 = pr.trail[i-1] || tp;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tp2.x - camX, tp2.y); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = "#e63946"; ctx.beginPath(); ctx.arc(pr.x - camX, pr.y, 4.5, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(pr.x - camX, pr.y, 2, 0, 7); ctx.fill();
     } else if (pr.type === "barrow"){ // holiday bow arrow: rainbow candy-cane streak trail (Steve 2026-12-10)
       if (pr.trail && pr.trail.length > 1){
         for (let i=0;i<pr.trail.length;i++){
@@ -2633,6 +2687,15 @@ function draw(){
     ctx.scale(1.9, 1.9); ctx.translate(-(hero.x - camX + hero.w/2), -(hero.y + hero.h));
   }
   drawHero(hero.x - camX, hero.y, hero.face, hero.walk, heroIdx);
+  // held candy-cane bow (the family's real bow, Steve 2026-12-17)
+  if (state === "play" && weaponIdx === 4 && candyArrows > 0 && !elfMode && CNBOW_IMG.complete && CNBOW_IMG.naturalWidth){
+    const bw3 = 52, bh3 = bw3 * CNBOW_IMG.naturalHeight / CNBOW_IMG.naturalWidth;
+    ctx.save(); ctx.translate(hero.x - camX + hero.face*24, hero.y + 16);
+    ctx.rotate(hero.face === 1 ? -0.5 : 0.5);
+    if (hero.face === -1) ctx.scale(-1,1);
+    ctx.drawImage(CNBOW_IMG, -bw3/2, -bh3/2, bw3, bh3);
+    ctx.restore();
+  }
   // held holiday bow (the family's real handmade bow, Steve 2026-12-10)
   if (state === "play" && weaponIdx === 3 && arrows > 0 && !elfMode && BOW_IMG.complete && BOW_IMG.naturalWidth){
     const bw2 = 46, bh2 = bw2 * BOW_IMG.naturalHeight / BOW_IMG.naturalWidth;
@@ -2688,8 +2751,8 @@ function draw(){
   // HUD
   const hud = document.getElementById("hud");
   let ammoStr = "";
-const ammoCounts = [canes, waves, bolts, arrows];
-for (let wi2=0; wi2<4; wi2++){
+const ammoCounts = [canes, waves, bolts, arrows, candyArrows];
+for (let wi2=0; wi2<5; wi2++){
   // 2026-12-17 (Steve): the ▶ selection marker vanished on the Krampus lair when the
   // selected weapon hit 0 ammo — the old filter only rendered rows with ammo. Always
   // render the selected weapon's row so the marker shows on every level.
