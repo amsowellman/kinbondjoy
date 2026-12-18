@@ -541,17 +541,7 @@ let candyArrows = 0;                                // candy-cane bow ammo (Stev
 let lemonT = 0, peaceT = 0, eggT = 0;                // timed effects (carry over)
 let elfMode = false;                                 // elf hat: until hit
 let weaponIdx = 0;                                   // 0 = candy canes, 1 = roll tide, 2 = lightning, 3 = holiday bow
-let mochi = null;                                    // confetti (candy-cane bow explosions, Steve 2026-12-17)
-  for (const cf of confetti){
-    const cx2 = cf.x - camX;
-    if (cx2 < -30 || cx2 > W+30) continue;
-    ctx.save(); ctx.translate(cx2, cf.y); ctx.rotate(cf.rot);
-    ctx.globalAlpha = Math.min(1, cf.t*1.6);
-    ctx.fillStyle = cf.c; ctx.fillRect(-cf.w/2, -cf.h/2, cf.w, cf.h);
-    ctx.restore();
-  }
-  ctx.globalAlpha = 1;
-  // Mochi the ragdoll cat (Steve 2026-12-10) — EASTER EGG: only appears after a HARD-mode victory (Steve 2026-12-13)
+let mochi = null;                                    // Mochi the ragdoll cat (Steve 2026-12-10) — EASTER EGG: only appears after a HARD-mode victory (Steve 2026-12-13)
 let mochiUnlocked = storeGet("mochiUnlocked", false);
 const WEAPON_ICONS = ["🍬","🌊","⚡","🏹","🎀"];
 // --- player feedback & wishes (marketing-friendly, zero personal info in the game) ---
@@ -2657,7 +2647,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v35 — real generated music: Sonilo tracks on every level", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v36 — candy-cane bow + HUD marker fix", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -2705,6 +2695,16 @@ function draw(){
     ctx.drawImage(BOW_IMG, -bw2/2, -bh2/2, bw2, bh2);
     ctx.restore();
   }
+  // confetti (candy-cane bow explosions, Steve 2026-12-17)
+  for (const cf of confetti){
+    const cx2 = cf.x - camX;
+    if (cx2 < -30 || cx2 > W+30) continue;
+    ctx.save(); ctx.translate(cx2, cf.y); ctx.rotate(cf.rot);
+    ctx.globalAlpha = Math.min(1, cf.t*1.6);
+    ctx.fillStyle = cf.c; ctx.fillRect(-cf.w/2, -cf.h/2, cf.w, cf.h);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
   // Mochi the ragdoll cat
   if (mochi && MOCHI_IMG.complete && MOCHI_IMG.naturalWidth){
     const mx = mochi.x - camX;
