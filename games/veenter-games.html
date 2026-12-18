@@ -369,6 +369,7 @@ addEventListener("keydown", e=>{
     return;
   }
   else if (state === "initials"){
+    iniMsg = "";
     if (["ArrowLeft","a"].includes(e.key)) iniCur = (iniCur+INI_GRID.length-1)%INI_GRID.length;
     else if (["ArrowRight","d"].includes(e.key)) iniCur = (iniCur+1)%INI_GRID.length;
     else if (["ArrowUp","w"].includes(e.key)) iniCur = (iniCur+INI_GRID.length-7)%INI_GRID.length;
@@ -591,6 +592,14 @@ function submitScore(nameOverride){
 }
 // --- arcade initials entry (Josh 2026-12-04): runs after death/victory when score > 0 ---
 let iniNext = "dead", iniStr = "", iniCur = 0;
+let iniMsg = "";
+// obscene-initials gate (Steve 2026-12-17): normalized leet-speak check, client-side
+const BAD_INITIALS = new Set(["ASS","COC","COK","CUM","DIC","DIK","FAG","FUC","FUK","GAY","HOE","JIZ","KKK","NIG","NGR","PEN","PIS","PUS","SEX","SHT","TIT","ANL","VAG","NOB","TWA","WTF","KYS","FKU","CUK","KUK","KNT","CNT","PON","PRK","DVN","HNK"]);
+function initialsClean(str){
+  let s = str.toUpperCase();
+  for (const [a,b] of [["0","O"],["1","I"],["3","E"],["4","A"],["5","S"],["7","T"],["8","B"],["@","A"],["$","S"],["!","I"]]) s = s.split(a).join(b);
+  return !BAD_INITIALS.has(s) && !/\b(FUCK?|FUK|SHIT|BITCH|CUNT|COCK|DICK|PUSSY|PORN|RAPE|JIZZ)\b/i.test(s);
+}
 const INI_GRID = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["<", "OK"]);
 const INI_SKIP = { x: W/2-90, y: 434, w: 180, h: 44 };
 function iniCellRect(i){ const col = i % 7, row = Math.floor(i / 7); return { x: W/2-231+col*66, y: 208+row*54, w: 60, h: 48 }; }
@@ -606,6 +615,10 @@ function iniSelect(i){
 }
 function confirmInitials(){
   if (state !== "initials") return; // guard: double-fire (touch + click, or key + tap) must not double-submit
+  if (!initialsClean(iniStr)){ // obscene initials: block the submit (Steve 2026-12-17)
+    iniMsg = "PICK NICER INITIALS!"; noiseBurst(.2,.2); beep(150,.25,"sawtooth",.15);
+    return;
+  }
   if (iniStr.length === 0) iniStr = String(storeGet("initials", "AAA")).slice(0,3) || "AAA";
   storeSet("initials", iniStr);
   submitScore((iniStr + " " + HEROES[heroIdx].name + diffTag()).slice(0,18));
@@ -2647,7 +2660,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v36 — candy-cane bow + HUD marker fix", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v37 — clean initials check", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -2852,6 +2865,11 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
       ctx.fillStyle = shown[i] === "_" ? "rgba(255,255,255,.35)" : "#f5e642";
       ctx.font = "bold 34px Courier New";
       ctx.fillText(shown[i], W/2-80+i*80, 182);
+    }
+    if (iniMsg){
+      ctx.fillStyle = Math.floor(Date.now()/250)%2===0 ? "#ff6b6b" : "#ffb3b3";
+      ctx.font = "bold 18px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("✋ " + iniMsg + " ✋", W/2, 226); ctx.textAlign = "left";
     }
     // letter grid
     for (let i=0;i<INI_GRID.length;i++){
