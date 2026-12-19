@@ -330,6 +330,15 @@ addEventListener("keydown", e=>{
         else { paused = false; const it = cutItems()[pauseSel2]; startCutscene(it.k, "resume"); }
       }
       else if (e.key === "Escape" || e.key === "Backspace"){ pauseSub = null; pauseSel2 = 0; }
+    } else if (pauseSub === "players"){
+      if (e.key === "ArrowUp" || e.key === "w"){ pauseSel3 = (pauseSel3+3)%4; }
+      else if (e.key === "ArrowDown" || e.key === "s"){ pauseSel3 = (pauseSel3+1)%4; }
+      else if (e.key === " " || e.key === "Enter"){
+        if (pauseSel3 >= 3){ pauseSub = null; }
+        else if (!dropSeat(pauseSel3+2)){ beep(200,.08,"square",.08); } // empty seat: nothing to remove
+      }
+      else if (e.key === "Escape" || e.key === "Backspace"){ pauseSub = null; }
+      return;
     } else {
       if (pausedSel === 8 && (e.key === "ArrowLeft" || e.key === "a")){ setVol(masterVol-1); }
       else if (pausedSel === 8 && (e.key === "ArrowRight" || e.key === "d")){ setVol(masterVol+1); }
@@ -342,6 +351,11 @@ addEventListener("keydown", e=>{
     return;
   }
   if (state === "select") selectKey(e);
+  else if (state === "players"){
+    if (e.key === " " || e.key === "Enter"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12); }
+    else if (e.key === "Escape" || e.key === "Backspace"){ state = "select"; }
+    return;
+  }
   else if (state === "codescr"){
     if (/^[A-Z2-9]$/.test(e.key) && codeEntry.length < 6){ codeEntry += e.key; beep(500+Math.random()*300,.05,"square",.08); }
     else if (e.key === "Backspace"){ codeEntry = codeEntry.slice(0,-1); }
@@ -427,17 +441,35 @@ const GP = { l:false, r:false, jump:false, throwB:false, aPrev:false, startPrev:
 function pollGamepad(){
   try {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const g of pads){
-      if (!g) continue;
+    // per-pad snapshots: buddies read their claimed pad; unclaimed pads can claim a seat (players screen + pause submenu)
+    padSnap = [];
+    let p0 = -1;
+    for (let pi=0; pi<pads.length; pi++){
+      const g = pads[pi]; if (!g || !g.connected) continue;
       const ax = g.axes[0] || 0;
-      GP.l = ax < -0.3 || !!(g.buttons[14] && g.buttons[14].pressed);
-      GP.r = ax > 0.3 || !!(g.buttons[15] && g.buttons[15].pressed);
-      GP.jump = !!(g.buttons[0]&&g.buttons[0].pressed) || !!(g.buttons[1]&&g.buttons[1].pressed) || !!(g.buttons[12]&&g.buttons[12].pressed);
-      GP.throwB = !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[3]&&g.buttons[3].pressed) || !!(g.buttons[5]&&g.buttons[5].pressed);
-      const a = GP.jump, start = !!(g.buttons[9] && g.buttons[9].pressed);
-      const confirmEdge = (a || start) && !GP.aPrev;
-      const du = !!(g.buttons[12] && g.buttons[12].pressed) || (g.axes[1]||0) < -0.5;
-      const dd = !!(g.buttons[13] && g.buttons[13].pressed) || (g.axes[1]||0) > 0.5;
+      padSnap[pi] = {
+        l: ax < -0.3 || !!(g.buttons[14] && g.buttons[14].pressed),
+        r: ax > 0.3 || !!(g.buttons[15] && g.buttons[15].pressed),
+        jump: !!(g.buttons[0]&&g.buttons[0].pressed) || !!(g.buttons[1]&&g.buttons[1].pressed) || !!(g.buttons[12]&&g.buttons[12].pressed),
+        throwB: !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[3]&&g.buttons[3].pressed) || !!(g.buttons[5]&&g.buttons[5].pressed),
+        start: !!(g.buttons[9] && g.buttons[9].pressed),
+        du: !!(g.buttons[12] && g.buttons[12].pressed) || (g.axes[1]||0) < -0.5,
+        dd: !!(g.buttons[13] && g.buttons[13].pressed) || (g.axes[1]||0) > 0.5,
+        x: !!(g.buttons[2] && g.buttons[2].pressed),
+        y: !!(g.buttons[3] && g.buttons[3].pressed),
+      };
+      const aEdge = padSnap[pi].jump && !padPrevA[pi];
+      padPrevA[pi] = padSnap[pi].jump;
+      if (aEdge && padClaims[pi] === undefined && (state === "players" || (paused && state === "play" && pauseSub === "players"))) claimNextSeat(pi);
+      if (p0 < 0 && padClaims[pi] === undefined) p0 = pi; // P1 drives the lowest unclaimed pad
+    }
+    for (const k in padClaims){ if (!(pads[k] && pads[k].connected)) delete padClaims[k]; } // a dropped pad frees its seat
+    p1PadIdx = p0;
+    const g0 = (p0 >= 0 && padSnap[p0]) ? padSnap[p0] : null;
+    GP.l = !!g0 && g0.l; GP.r = !!g0 && g0.r; GP.jump = !!g0 && g0.jump; GP.throwB = !!g0 && g0.throwB;
+    const a = GP.jump, start = !!g0 && g0.start;
+    const confirmEdge = (a || start) && !GP.aPrev;
+    const du = !!g0 && g0.du, dd = !!g0 && g0.dd;
       if (paused && state === "play"){
         if (pauseSub === "code"){
           if (confirmEdge || start && !GP.startPrev) pauseSub = null;
@@ -448,6 +480,13 @@ function pollGamepad(){
           if (confirmEdge){
             if (pauseSel2 >= cutItems().length){ pauseSub = null; pauseSel2 = 0; }
             else { paused = false; const it = cutItems()[pauseSel2]; startCutscene(it.k, "resume"); }
+          }
+        } else if (pauseSub === "players"){
+          if (du && !GP.uPrev){ pauseSel3 = (pauseSel3+3)%4; }
+          if (dd && !GP.dPrev){ pauseSel3 = (pauseSel3+1)%4; }
+          if (confirmEdge){
+            if (pauseSel3 >= 3){ pauseSub = null; }
+            else if (!dropSeat(pauseSel3+2)){ beep(200,.08,"square",.08); }
           }
         } else {
           const gl = GP.l && !GP.lPrev, gr = GP.r && !GP.rPrev;
@@ -465,7 +504,8 @@ function pollGamepad(){
       } else if (confirmEdge){
         if (state === "title") endTitle();
         else if (state === "cut") endCutscene();
-        else if (state === "select"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); }
+        else if (state === "select"){ state = "players"; }
+        else if (state === "players"){ if (confirmEdge){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); } }
         else if (state === "initials") iniSelect(iniCur);
         else if (state === "dead" || state === "gameover") retryLevel();
         else if (state === "victory") location.reload();
@@ -484,11 +524,11 @@ function pollGamepad(){
         if ((GP.l && !GP.lPrev) || (du && !GP.uPrev)){ if (selLevel > 1){ selLevel--; beep(500,.07,"square",.08); } }
         if ((GP.r && !GP.rPrev) || (dd && !GP.dPrev)){ if (selLevel < unlockedLevel){ selLevel++; beep(600,.07,"square",.08); } }
         if (confirmEdge) startGame();
-        const xb = !!(g.buttons[2] && g.buttons[2].pressed);
+        const xb = !!g0 && g0.x;
         if (xb && !GP.xPrev){ state = "select"; }
         GP.xPrev = xb;
       }
-      const yb = !!(g.buttons[3] && g.buttons[3].pressed);
+      const yb = !!g0 && g0.y;
       if (yb && !GP.yPrev && state === "play" && !paused) cycleWeapon();
       GP.yPrev = yb;
       if (state === "select"){
@@ -496,8 +536,6 @@ function pollGamepad(){
         if (GP.r && !GP.rPrev){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); }
       }
       GP.lPrev = GP.l; GP.rPrev = GP.r;
-      break;
-    }
   } catch(e){}
 }
 
@@ -665,8 +703,8 @@ let cutNext = null, pausedSel = 0;
 let lastSafe = { x: 80, y: 400 }; // last grounded position (easy-mode pit rescue)
 let newBest = false;
 // compressed 2-column grid (Steve 2026-12-16): everything fits on the 960x540 canvas, leaderboard always last
-const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES", "💾 SAVE CODE", "💡 IDEAS & WISHES", "🎵 MUSIC", "🔊 VOLUME", "🏆 LEADERBOARD"];
-const PAUSE_ROWS = [[0],[1,2],[3,4],[5,6],[7,8],[9]]; // visual rows; nav moves row-wise, left/right swaps columns
+const PAUSE_ITEMS = ["▶ RESUME", "↻ RESTART LEVEL", "🏠 START OVER", "🎭 CHANGE HERO", "🎬 REPLAY CUTSCENES", "💾 SAVE CODE", "💡 IDEAS & WISHES", "🎵 MUSIC", "🔊 VOLUME", "👥 PLAYERS", "🏆 LEADERBOARD"];
+const PAUSE_ROWS = [[0],[1,2],[3,4],[5,6],[7,8],[9],[10]]; // visual rows; nav moves row-wise, left/right swaps columns
 function pauseNav(dx, dy){
   let row = PAUSE_ROWS.findIndex(r => r.includes(pausedSel));
   if (row < 0) return pausedSel;
@@ -678,7 +716,7 @@ function pauseNav(dx, dy){
   }
   return pausedSel;
 }
-let pauseSub = null, pauseSel2 = 0; // submenu: replay cutscenes
+let pauseSub = null, pauseSel2 = 0, pauseSel3 = 0; // submenus: replay cutscenes, players
 function cutItems(){ // replay menu: intro, the three level hops, then the two ending reels
   const items = [];
   items.push({ k:"intro", label:"🎬 INTRO — THE MISSION" });
@@ -711,13 +749,52 @@ function pauseAction(i){
   else if (i === 6){ wishReturn = "pause"; state = "wish"; } // run stays paused underneath
   else if (i === 7){ toggleMusic(); }
   else if (i === 8){ setVol(masterVol >= 10 ? 0 : masterVol+1); } // Enter/Space cycles volume up
-  else if (i === 9){ boardReturn = "pause"; paused = false; remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1); }
+  else if (i === 9){ pauseSub = "players"; pauseSel3 = 0; }
+  else if (i === 10){ boardReturn = "pause"; paused = false; remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1); }
 }
 let selT = 0, deadT = 0, winT = 0;
 if (!/[?&]notitle\b/.test(location.search)) startTitle(); // fly the title card in on first page load (?notitle skips it for tests)
 let score = 0, hp = 5, maxHP = 5, canes = 3;
 let level = 1, levelStartScore = 0; // score banked when the current level began (Josh 2026-12-05 death rules)
 let hero = { x:100, y:400, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0 };
+// --- couch co-op (Steve 2026-12-19): P1 = keyboard (+ first unclaimed controller); P2-P4 join by pressing A on their own pad ---
+let mates = [];        // { B: body, skinIdx, padIdx, seat, respT }
+let padClaims = {};    // padIndex -> seat number (2..4)
+let padSnap = [];      // per-pad input snapshot for this frame
+let p1PadIdx = -1;     // pad currently driving P1 (-1 = keyboard only)
+const padPrevA = {};   // per-pad A-button edge memory for seat claims
+function makeHeroBody(x, y){ return { x, y, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0, stunT:0, hp:5, invT:0, _jlock:false, _xlock:false, throwCd:0 }; }
+function addMate(padIdx, quiet){
+  if (mates.length >= 3) return null;
+  const used = [heroIdx, ...mates.map(m => m.skinIdx)];
+  let skin = 0; for (let i=0;i<HEROES.length;i++){ if (!used.includes(i)){ skin = i; break; } }
+  const seat = 2 + mates.length;
+  const m = { B: makeHeroBody(hero.x + 60 + mates.length*56, hero.y), skinIdx: skin, padIdx, seat, respT: 0 };
+  m.B.hp = maxHPFor();
+  mates.push(m);
+  if (!quiet){ banner = "PLAYER " + seat + " JOINED! (" + HEROES[skin].name + ")"; bannerT = 2; confettiBurst(m.B.x+22, m.B.y+20); beep(700,.1,"triangle",.12); beep(1040,.14,"triangle",.1); }
+  return m;
+}
+function claimNextSeat(pi){
+  if (mates.length >= 3 || padClaims[pi] !== undefined) return false;
+  const m = addMate(pi);
+  if (m) padClaims[pi] = m.seat;
+  return !!m;
+}
+function dropSeat(seat){
+  const i = mates.findIndex(m => m.seat === seat);
+  if (i < 0) return false;
+  confettiBurst(mates[i].B.x+22, mates[i].B.y+20);
+  for (const k in padClaims){ if (padClaims[k] === seat) delete padClaims[k]; }
+  banner = "PLAYER " + seat + " HEADED HOME"; bannerT = 2;
+  mates.splice(i, 1);
+  return true;
+}
+function hurtMate(m, n){
+  if (m.respT > 0 || m.B.invT > 0 || peaceT > 0) return;
+  m.B.hp -= n; m.B.invT = 1.2; beep(180,.15,"sawtooth",.1); vib(20);
+  if (m.B.hp <= 0){ m.respT = 2.5; confettiBurst(m.B.x+22, m.B.y+26); banner = "PLAYER " + m.seat + " IS DOWN — RIGHT BACK UP!"; bannerT = 1.6; }
+}
 let jetpackT = 0, invT = 0, camX = 0, t0 = Date.now();
 let discoT = 0, discos = [];
 let plats=[], coins=[], enemies=[], hearts=[], jetpacks=[], canePicks=[], hazards=[], projectiles=[], boss=null, bossProj=[];
@@ -864,6 +941,7 @@ function loadLevel(n, keepHP){
   if (!keepHP) hp = maxHP;
   canes = Math.max(canes, 3);
   hero.x = 80; hero.y = 380; hero.vx = 0; hero.vy = 0; hero.face = 1; hero.jumps = 0;
+  mates.forEach((m, i) => { m.B.x = 140 + i*56; m.B.y = 380; m.B.vx = 0; m.B.vy = 0; m.B.face = 1; m.B.jumps = 0; m.B.hp = maxHPFor(); m.B.invT = 0; m.respT = 0; }); // co-op buddies line up beside P1
   mochi = mochiUnlocked ? { state:"nap", x:360, y:380, face:-1, t:0, pounceT:2 } : null; // Mochi naps near the start — only when the HARD-mode easter egg is unlocked (Steve 2026-12-13)
   camX = 0; jetpackT = 0; invT = 0;
   banner = "LEVEL " + n + " — " + L.name; bannerT = 3;
@@ -891,7 +969,8 @@ function pauseRects(){
     { x: xR, y: rows[2], w: cw, h },    // 6 IDEAS & WISHES
     { x: xL, y: rows[3], w: cw, h },    // 7 MUSIC
     { x: xR, y: rows[3], w: cw, h },    // 8 VOLUME
-    { x: W/2-230, y: 318, w: 460, h },  // 9 LEADERBOARD (last)
+    { x: W/2-230, y: 318, w: 460, h },  // 9 PLAYERS (join/leave controllers)
+    { x: W/2-230, y: 366, w: 460, h },  // 10 LEADERBOARD (last)
   ];
 }
 function cutRects(){ return cutItems().map((_,i)=>({ x: W/2-230, y: 130+i*56, w: 460, h: 48 })); }
@@ -1018,6 +1097,39 @@ function submitCodeEntry(){
   if (applySaveCode(codeEntry)){ codeMsg = ""; }
   else { codeMsg = "CODE NOT FOUND — CHECK THE LETTERS"; }
 }
+// --- players lobby screen (Steve 2026-12-19): shows detected controllers, seats claim with A ---
+const PLAY_START_BTN = { x: W/2-140, y: 380, w: 280, h: 48 };
+const PLAY_BACK_BTN  = { x: 40, y: 476, w: 180, h: 44 };
+function drawPlayers(){
+  ctx.fillStyle = "#071a2e"; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New"; ctx.textAlign = "center";
+  ctx.fillText("PLAYERS", W/2, 66); ctx.textAlign = "left";
+  const nPads = padSnap.filter(Boolean).length;
+  ctx.fillStyle = "#a8d8ff"; ctx.font = "15px Courier New"; ctx.textAlign = "center";
+  ctx.fillText("🎮 " + nPads + " controller" + (nPads === 1 ? "" : "s") + " detected — press A on a controller to claim a seat", W/2, 98); ctx.textAlign = "left";
+  const rows = [{ y: 126, label: "P1 — KEYBOARD" + (p1PadIdx >= 0 ? " + CONTROLLER " + (p1PadIdx+1) : ""), on: true }];
+  for (let s=2;s<=4;s++){
+    const m = mates.find(mm => mm.seat === s);
+    rows.push({ y: 126 + (s-1)*56, label: m ? ("P" + s + " — CONTROLLER " + (m.padIdx+1) + " · " + HEROES[m.skinIdx].name) : ("P" + s + " — PRESS A ON A CONTROLLER TO JOIN"), on: !!m });
+  }
+  for (const r of rows){
+    ctx.fillStyle = r.on ? "rgba(245,230,102,.18)" : "rgba(255,255,255,.06)";
+    rr(W/2-230, r.y, 460, 46, 10); ctx.fill();
+    ctx.strokeStyle = r.on ? "#f5e642" : "rgba(255,255,255,.3)"; ctx.lineWidth = r.on ? 3 : 2; ctx.stroke();
+    ctx.fillStyle = r.on ? "#fff" : "rgba(255,255,255,.55)"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
+    ctx.fillText(r.label, W/2, r.y + 29); ctx.textAlign = "left";
+  }
+  ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New"; ctx.textAlign = "center";
+  ctx.fillText("each player gets the next hero: Floppy, Grump Jr, Mobop, Sprinkles • change anytime: pause → PLAYERS", W/2, 352); ctx.textAlign = "left";
+  ctx.fillStyle = "rgba(245,230,102,.25)"; rr(PLAY_START_BTN.x, PLAY_START_BTN.y, PLAY_START_BTN.w, PLAY_START_BTN.h, 12); ctx.fill();
+  ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New"; ctx.textAlign = "center";
+  ctx.fillText("CHOOSE LEVEL ▶", W/2, PLAY_START_BTN.y + 31); ctx.textAlign = "left";
+  ctx.fillStyle = "rgba(255,255,255,.12)"; rr(PLAY_BACK_BTN.x, PLAY_BACK_BTN.y, PLAY_BACK_BTN.w, PLAY_BACK_BTN.h, 12); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New"; ctx.textAlign = "center";
+  ctx.fillText("◀ BACK", PLAY_BACK_BTN.x + PLAY_BACK_BTN.w/2, PLAY_BACK_BTN.y + 31); ctx.textAlign = "left";
+}
 function drawLevelSel(){
   const t = Date.now()/1000;
   const g = ctx.createLinearGradient(0,0,0,H);
@@ -1111,9 +1223,7 @@ cvs.addEventListener("pointerdown", e=>{
     if (mx>=400 && mx<=570 && my>=488 && my<=530){ // wish wall
       wishReturn = "select"; state = "wish"; beep(880,.08,"triangle",.1);
     }
-    if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){
-      state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12);
-    }
+    if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){ state = "players"; beep(760,.12,"triangle",.12); }
   } else if (state === "title"){
     endTitle(); // any tap skips the intro
   } else if (state === "cut"){
@@ -1154,10 +1264,24 @@ cvs.addEventListener("pointerdown", e=>{
     if (mx>=BACK_BTN.x && mx<=BACK_BTN.x+BACK_BTN.w && my>=BACK_BTN.y && my<=BACK_BTN.y+BACK_BTN.h){
       state = "select"; beep(300,.1,"square",.08);
     }
+  } else if (state === "players"){
+    if (mx>=PLAY_START_BTN.x && mx<=PLAY_START_BTN.x+PLAY_START_BTN.w && my>=PLAY_START_BTN.y && my<=PLAY_START_BTN.y+PLAY_START_BTN.h){
+      state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12);
+    }
+    if (mx>=PLAY_BACK_BTN.x && mx<=PLAY_BACK_BTN.x+PLAY_BACK_BTN.w && my>=PLAY_BACK_BTN.y && my<=PLAY_BACK_BTN.y+PLAY_BACK_BTN.h){
+      state = "select"; beep(300,.1,"square",.08);
+    }
   } else if (paused){
     if (pauseSub === "code"){
       const br = { x: W/2-120, y: 360, w: 240, h: 48 };
       if (mx>=br.x && mx<=br.x+br.w && my>=br.y && my<=br.y+br.h){ pauseSub = null; }
+    } else if (pauseSub === "players"){
+      for (let s=2;s<=4;s++){
+        const pr = { x: W/2-230, y: 190 + (s-2)*56, w: 460, h: 48 };
+        if (mx>=pr.x && mx<=pr.x+pr.w && my>=pr.y && my<=pr.y+pr.h && mates.find(mm => mm.seat === s)) dropSeat(s);
+      }
+      const pbr = { x: W/2-120, y: 366, w: 240, h: 48 };
+      if (mx>=pbr.x && mx<=pbr.x+pbr.w && my>=pbr.y && my<=pbr.y+pbr.h){ pauseSub = null; }
     } else if (pauseSub === "cuts"){
       const items = cutItems(), rects = cutRects();
       for (let i=0;i<items.length;i++){
@@ -1197,7 +1321,7 @@ cvs.addEventListener("pointerdown", e=>{
 function selectKey(e){
   if (e.key === "ArrowLeft" || e.key === "a"){ heroIdx = (heroIdx+HEROES.length-1)%HEROES.length; beep(500,.08,"square",.1); }
   if (e.key === "ArrowRight" || e.key === "d"){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); }
-  if (e.key === " " || e.key === "Enter"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); }
+  if (e.key === " " || e.key === "Enter"){ state = "players"; }
 }
 function retryLevel(){
   if (state === "gameover"){ score = 0; levelStartScore = 0; state = "play"; loadLevel(1); }
@@ -1207,6 +1331,53 @@ function retryLevel(){
 }
 
 // --- update ---
+// --- co-op buddy simulation: own physics, candy throws, stomp kills; respawns beside P1 when down ---
+function updateMate(m, dt){
+  const B = m.B;
+  if (m.respT > 0){
+    m.respT -= dt;
+    if (m.respT <= 0){ B.x = Math.max(0, hero.x + 40); B.y = hero.y - 8; B.vx = 0; B.vy = 0; B.jumps = 0; B.hp = maxHPFor(); B.invT = 2; confettiBurst(B.x+22, B.y+20); }
+    return;
+  }
+  B.invT = Math.max(0, B.invT - dt); B.stunT = Math.max(0, B.stunT - dt); B.throwCd = Math.max(0, B.throwCd - dt);
+  const g = (m.padIdx >= 0 && padSnap[m.padIdx]) ? padSnap[m.padIdx] : { l:false, r:false, jump:false, throwB:false };
+  const acc = 2600, fr = .82;
+  if (B.stunT <= 0){ if (g.l){ B.vx -= acc*dt; B.face = -1; } if (g.r){ B.vx += acc*dt; B.face = 1; } }
+  if (!g.l && !g.r) B.vx *= fr;
+  B.vx = Math.max(-MOVE, Math.min(MOVE, B.vx));
+  if (g.jump && B.onGround && !B._jlock){ B.vy = -JUMP; B.onGround = false; B.jumps = 1; B._jlock = true; }
+  else if (g.jump && !B.onGround && B.jumps === 1 && !B._jlock){ B.vy = -DJUMP; B.jumps = 2; B._jlock = true; }
+  if (!g.jump) B._jlock = false;
+  B.vy += GRAV*dt; if (B.vy > 900) B.vy = 900;
+  const prevBottom = B.y + B.h;
+  B.x += B.vx*dt; B.y += B.vy*dt; B.onGround = false;
+  for (const p of plats){
+    if (!aabb(B, p)) continue;
+    if (B.vy >= 0 && prevBottom <= p.y + 14){
+      B.y = p.y - B.h;
+      if (p.t === 1){ B.vy = -JUMP*1.05; B.jumps = 1; }
+      else { B.vy = 0; B.onGround = true; B.jumps = 0; }
+    } else if (B.vy < 0 && B.y < p.y+p.h && prevBottom - B.vy*dt >= p.y+p.h-8 && p.t === 2){ B.y = p.y + p.h; B.vy = 0; }
+  }
+  if (B.y > H + 80){ m.respT = 2; banner = "PLAYER " + m.seat + " FELL — RESPAWNING!"; bannerT = 1.2; return; }
+  B.x = Math.max(0, B.x);
+  const maxX = (boss && !boss.dead) ? door.x - 8 : Math.min(worldEnd - 24, door.x + door.w);
+  if (B.x > maxX){ B.x = maxX; if (B.vx > 0) B.vx = 0; }
+  B.walk += Math.abs(B.vx)*dt*.06;
+  if (g.throwB && !B._xlock && B.throwCd <= 0){
+    B._xlock = true; B.throwCd = .45;
+    projectiles.push({x:B.x+B.w/2, y:B.y+20, vx:B.face*520, vy:-60, t:1.4, type:"cane", spin:0});
+    beep(900,.09,"square",.12);
+  }
+  if (!g.throwB) B._xlock = false;
+  for (const hz of hazards){
+    const hb = { x:hz.x, y:hz.y, w:hz.w, h:hz.h };
+    if (!aabb(B, hb)) continue;
+    const prevBottom2 = B.y + B.h - B.vy*dt;
+    if (prevBottom2 > hz.y + 8){ if ((B.x + B.w/2) < (hz.x + hz.w/2)) B.x = hz.x - B.w - 1; else B.x = hz.x + hz.w + 1; B.vx = 0; }
+    else hurtMate(m, 1);
+  }
+}
 function update(dt){
   selT += dt;
   if (state === "title"){ if (titleHold > 0){ titleHold -= dt; if (titleHold <= 0) endTitle(); } return; } // hold the last frame ~4s after the video ends
@@ -1279,6 +1450,7 @@ function update(dt){
       }
     }
   }
+  for (const m of mates) updateMate(m, dt); // co-op buddies move on their own pads
 
   // throw candy cane
   if ((keys["x"] || GP.throwB) && !hero._xlock){
@@ -1407,6 +1579,15 @@ function update(dt){
       if (hiddenGot === 5){ score += 500; banner = "ALL 5 HIDDEN PRESENTS! +500"; bannerT = 3; beep(660,.15,"triangle",.12); beep(880,.15,"triangle",.12); beep(1100,.25,"triangle",.12); }
     }
   }
+  // co-op pickups: buddies share coins, cocoa, cane ammo and hidden presents (P1-only power-ups stay P1's)
+  for (const m of mates){
+    if (m.respT > 0) continue;
+    const B = m.B, bx = B.x+B.w/2, by = B.y+B.h/2;
+    for (const c of coins){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; score += 10; beep(1040+Math.random()*200,.07,"triangle",.1); } }
+    for (const c of hearts){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; m.B.hp = Math.min(maxHPFor(), m.B.hp+2); beep(520,.2,"sine",.15); } }
+    for (const c of canePicks){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; canes += 3; score += 5; beep(880,.1,"square",.12); } }
+    for (const hpx of hiddenPresents){ if (!hpx.got && Math.hypot(hpx.x-bx, hpx.y-by) < 42){ hpx.got = true; hiddenGot++; score += 100; beep(1320,.1,"triangle",.12); vib(15); if (hiddenGot === 5){ score += 500; banner = "ALL 5 HIDDEN PRESENTS! +500"; bannerT = 3; } } }
+  }
   // family-designed power-ups
   for (const pu of powerups){
     if (!pu.got && Math.hypot(pu.x-(hero.x+hero.w/2), pu.y-(hero.y+hero.h/2)) < 44){
@@ -1485,6 +1666,17 @@ function update(dt){
         beep(660,.12,"triangle",.12); beep(880,.15,"triangle",.1); vib(20);
       } else hit(1);
     }
+    for (const m of mates){ // buddies stomp and get hurt too (co-op, Steve 2026-12-19)
+      if (m.respT > 0) continue;
+      const B = m.B;
+      if (e.good){ if (aabb(B, {x:ex,y:ey,w:ew,h:eh}) && B.vy > 100){ B.vy = -JUMP*.7; B.jumps = 1; } continue; }
+      if (aabb(B, {x:ex,y:ey,w:ew,h:eh})){
+        if (B.vy > 100 && B.y+B.h < ey + 34){
+          e.hp--; B.vy = -JUMP*.8; B.jumps = 1; noiseBurst(.1,.12);
+          if (e.hp <= 0){ e.dead = true; score += 25; }
+        } else hurtMate(m, 1);
+      }
+    }
   }
   { let w=0; for (let i=0;i<enemies.length;i++){ const e=enemies[i]; if (!e.dead) enemies[w++]=e; } enemies.length=w; }
 
@@ -1500,6 +1692,16 @@ function update(dt){
       hero.vx = 0;
     } else {
       hit(1); // dropped onto the spikes from above
+    }
+  }
+  for (const hz of hazards){ // buddies vs hazards
+    for (const m of mates){
+      if (m.respT > 0) continue;
+      const B = m.B, hb2 = { x:hz.x, y:hz.y, w:hz.w, h:hz.h };
+      if (!aabb(B, hb2)) continue;
+      const prevBottom2 = B.y + B.h - B.vy*dt;
+      if (prevBottom2 > hz.y + 8){ if ((B.x + B.w/2) < (hz.x + hz.w/2)) B.x = hz.x - B.w - 1; else B.x = hz.x + hz.w + 1; B.vx = 0; }
+      else hurtMate(m, 1);
     }
   }
 
@@ -1573,10 +1775,22 @@ function update(dt){
           if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : boss.skin === "girty" ? "girty-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); } }
       } else hit(1);
     }
+    for (const m of mates){ // buddies chip in with stomps too (1 dmg vs P1's 2)
+      if (m.respT > 0) continue;
+      if (aabb(m.B, boss) && m.B.vy > 100 && m.B.y+m.B.h < boss.y + 60){
+        m.B.vy = -JUMP*.9;
+        if (boss.hurtT <= 0){ boss.hp -= 1; boss.hurtT = .6; noiseBurst(.15,.2);
+          if (boss.hp <= 0){ boss.dead = true; score += 200; noiseBurst(.5,.3); speak(boss.skin === "santa" ? "santa-lose" : boss.skin === "girty" ? "girty-lose" : (boss.skin === "krampus" ? "krampus-lose" : "grump-lose")); } }
+      }
+    }
     for (const p of bossProj){
       if (p.wave){ p.t -= dt; p.x += p.vx*dt; p.y = p.gy + Math.sin(p.x*0.04)*3; }
       else { p.t -= dt; p.vy += 900*dt; p.x += p.vx*dt; p.y += p.vy*dt; }
       if (Math.hypot(p.x-(hero.x+hero.w/2), p.y-(hero.y+hero.h/2)) < 36){ p.t = 0; hit(1); }
+      for (const m of mates){
+        if (m.respT > 0) continue;
+        if (Math.hypot(p.x-(m.B.x+m.B.w/2), p.y-(m.B.y+m.B.h/2)) < 36){ p.t = 0; hurtMate(m, 1); }
+      }
     }
     if (boss.dead) bossProj.length = 0;
     else { let w=0; for (let i=0;i<bossProj.length;i++){ const p=bossProj[i]; if (p.t > 0 && p.y < H+40) bossProj[w++]=p; } bossProj.length=w; }
@@ -1620,9 +1834,10 @@ function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
 function outline(){ ctx.strokeStyle = "#4d8fbf"; ctx.lineWidth = 3; ctx.stroke(); }
 
 // Hero drawing: mode mirrors the actual pencil drawings
-function drawHero(x, y, face, walk, idx){
+function drawHero(x, y, face, walk, idx, blinkT){
+  const blink = blinkT === undefined ? invT : blinkT;
   ctx.save(); ctx.translate(x, y); ctx.scale(face, 1);
-  if (invT > 0 && Math.floor(invT*10)%2===0) ctx.globalAlpha = .35; // hurt blink
+  if (blink > 0 && Math.floor(blink*10)%2===0) ctx.globalAlpha = .35; // hurt blink
   const bob = Math.sin(walk)*3;
   if (idx === 0){ // FLOPPY the bunny — rainbow butterfly wings per the family's reference (Josh 2026-12-06)
     const flap = 1 + Math.sin(walk*2.2)*.08;
@@ -2676,6 +2891,7 @@ function draw(){
   const t = Date.now()/1000;
   if (state === "select" || state === "title"){ drawSelect(); return; }
   if (state === "levelsel"){ drawLevelSel(); return; }
+  if (state === "players"){ drawPlayers(); return; }
   if (state === "codescr"){ drawCodeScreen(); return; }
   if (state === "board"){ drawBoardScreen(); return; }
   if (state === "wish"){ drawWishScreen(); return; }
@@ -2690,6 +2906,13 @@ function draw(){
     ctx.scale(1.9, 1.9); ctx.translate(-(hero.x - camX + hero.w/2), -(hero.y + hero.h));
   }
   drawHero(hero.x - camX, hero.y, hero.face, hero.walk, heroIdx);
+  for (const m of mates){ // co-op buddies with seat tags (Steve 2026-12-19)
+    if (m.respT > 0) continue;
+    drawHero(m.B.x - camX, m.B.y, m.B.face, m.B.walk, m.skinIdx, m.B.invT);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 11px Courier New"; ctx.textAlign = "center";
+    ctx.fillText("P" + m.seat, m.B.x - camX + m.B.w/2, m.B.y - 8);
+    ctx.textAlign = "left";
+  }
   // held candy-cane bow (the family's real bow, Steve 2026-12-17)
   if (state === "play" && weaponIdx === 4 && candyArrows > 0 && !elfMode && CNBOW_IMG.complete && CNBOW_IMG.naturalWidth){
     const bw3 = 52, bh3 = bw3 * CNBOW_IMG.naturalHeight / CNBOW_IMG.naturalWidth;
@@ -2772,7 +2995,7 @@ for (let wi2=0; wi2<5; wi2++){
   const isSel = wi2 === weaponIdx && !elfMode;
   if (ammoCounts[wi2] > 0 || isSel) ammoStr += (isSel ? "▶" : " ") + WEAPON_ICONS[wi2] + "×" + ammoCounts[wi2] + " ";
 }
-hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "🤍".repeat(Math.max(0,maxHP-hp)) + " &nbsp; " + ammoStr + (elfMode ? "🧝 " : "") + (roses>0 ? "🌹×"+roses+" " : "") + (lemonT>0 ? "🍋"+Math.ceil(lemonT)+"s " : "") + (peaceT>0 ? "☮️"+Math.ceil(peaceT)+"s " : "") + (eggT>0 ? "🥚 " : "") + (jetpackT>0 ? "🚀"+jetpackT.toFixed(1)+"s " : "") + " &nbsp; ⭐" + score + " &nbsp; 🎁" + hiddenGot + "/5 &nbsp; <span style='color:#8fd'>L" + level + " " + LEVELS[level].name + "</span>";
+hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "🤍".repeat(Math.max(0,maxHP-hp)) + " &nbsp; " + ammoStr + (elfMode ? "🧝 " : "") + (roses>0 ? "🌹×"+roses+" " : "") + (lemonT>0 ? "🍋"+Math.ceil(lemonT)+"s " : "") + (peaceT>0 ? "☮️"+Math.ceil(peaceT)+"s " : "") + (eggT>0 ? "🥚 " : "") + (jetpackT>0 ? "🚀"+jetpackT.toFixed(1)+"s " : "") + " &nbsp; ⭐" + score + " &nbsp; 🎁" + hiddenGot + "/5" + mates.map(m => " &nbsp; <span style='color:#ffd27f'>P" + m.seat + "</span>" + (m.respT > 0 ? "💫" : "❤️".repeat(Math.max(0, m.B.hp)))).join("") + " &nbsp; <span style='color:#8fd'>L" + level + " " + LEVELS[level].name + "</span>";
   // banner
   if (bannerT > 0){
     ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, H/2-56, W, 96);
@@ -2818,6 +3041,28 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
       ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New";
       ctx.fillText("◀ BACK", W/2, br.y + 31);
       ctx.textAlign = "left";
+    } else if (pauseSub === "players"){
+      ctx.fillStyle = "#f5e642"; ctx.font = "bold 26px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("PLAYERS", W/2, 160); ctx.textAlign = "left";
+      ctx.fillStyle = "#a8d8ff"; ctx.font = "14px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("🎮 " + padSnap.filter(Boolean).length + " controller(s) detected — press A on a controller to join", W/2, 188); ctx.textAlign = "left";
+      for (let s=2;s<=4;s++){
+        const pr = { x: W/2-230, y: 190 + (s-2)*56, w: 460, h: 48 };
+        const m = mates.find(mm => mm.seat === s);
+        const sel = pauseSel3 === s-2;
+        ctx.fillStyle = sel ? "rgba(245,230,102,.22)" : (m ? "rgba(245,230,102,.10)" : "rgba(255,255,255,.06)");
+        rr(pr.x, pr.y, pr.w, pr.h, 12); ctx.fill();
+        ctx.strokeStyle = sel ? "#f5e642" : (m ? "rgba(245,230,102,.6)" : "rgba(255,255,255,.3)"); ctx.lineWidth = sel ? 4 : 2; ctx.stroke();
+        ctx.fillStyle = m ? "#fff" : "rgba(255,255,255,.55)"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
+        ctx.fillText(m ? ("P" + s + " — CONTROLLER " + (m.padIdx+1) + " · " + HEROES[m.skinIdx].name + "  (ENTER: leave)") : ("P" + s + " — PRESS A ON A CONTROLLER TO JOIN"), W/2, pr.y + 30);
+        ctx.textAlign = "left";
+      }
+      const pbr = { x: W/2-120, y: 366, w: 240, h: 48 };
+      ctx.fillStyle = pauseSel3 >= 3 ? "rgba(245,230,102,.22)" : "rgba(255,255,255,.08)";
+      rr(pbr.x, pbr.y, pbr.w, pbr.h, 12); ctx.fill();
+      ctx.strokeStyle = pauseSel3 >= 3 ? "#f5e642" : "rgba(255,255,255,.35)"; ctx.lineWidth = pauseSel3 >= 3 ? 4 : 2; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New"; ctx.textAlign = "center";
+      ctx.fillText("◀ BACK", W/2, pbr.y + 31); ctx.textAlign = "left";
     } else {
       const prects = pauseRects();
       for (let i=0;i<prects.length;i++){
