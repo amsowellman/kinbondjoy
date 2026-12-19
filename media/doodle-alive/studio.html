@@ -83,6 +83,8 @@
       <button class="tool" id="eraser">🧽 Eraser</button>
       <button class="tool" id="undo">↩ Undo</button>
       <button class="tool" id="clear">🗑 Clear</button>
+      <button class="tool" id="photo">📷 Photo base</button>
+      <input type="file" id="photoInput" accept="image/*" style="display:none">
     </div>
     <div class="desc-row">
       <input type="text" id="desc" maxlength="300" placeholder="What is it? e.g. 'a dragon eating tacos on the moon'" autocomplete="off">
@@ -112,7 +114,7 @@
     <p class="msg" id="rmsg"></p>
   </div>
 
-  <p class="home-link"><a href="/media.html">← back to Media</a></p>
+  <p class="home-link"><a href="/">← back to kinbondjoy.pw</a></p>
   <footer>Doodle Alive! · a kinbondjoy.pw game · drawings stay on your device until you press the magic button</footer>
 
 <script>
@@ -182,6 +184,31 @@
   document.getElementById("clear").addEventListener("click", function () {
     snapshot();
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  });
+
+  // ---- photo base: take/upload a picture, doodle on top of it (2026-12-18, Steve) ----
+  var photoInput = document.getElementById("photoInput");
+  document.getElementById("photo").addEventListener("click", function () { photoInput.click(); });
+  photoInput.addEventListener("change", function () {
+    var file = photoInput.files && photoInput.files[0];
+    photoInput.value = "";
+    if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        snapshot(); // photo placement is undoable
+        // cover-fit: scale the photo to fill the whole canvas, center-crop the overflow
+        var scale = Math.max(W / img.width, H / img.height);
+        var dw = img.width * scale, dh = img.height * scale;
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+        showMsg("Photo placed! Doodle on top, then describe it and bring it to life. 📷✏️", "info");
+      };
+      img.onerror = function () { showMsg("Couldn't read that picture. Try another one!", "err"); };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(file);
   });
 
   function pos(e) {

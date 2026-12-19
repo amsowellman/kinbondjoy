@@ -14,9 +14,12 @@
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px;
     max-width:1100px; margin:0 auto; padding:0 18px 40px; }
   .card { background:var(--panel); border-radius:14px; padding:10px; border:2px solid #4a3aa0; cursor:pointer;
-    transition:transform .15s; }
+    transition:transform .15s; position:relative; }
   .card:hover { transform:scale(1.03); }
   .card img { width:100%; border-radius:10px; display:block; }
+  .num { position:absolute; top:14px; left:14px; background:var(--accent); color:#4a2b00;
+    font-weight:bold; font-size:13px; border-radius:9px; padding:2px 9px;
+    box-shadow:0 2px 6px rgba(0,0,0,.4); }
   .cap { font-size:13px; opacity:.9; margin-top:8px; min-height:32px; }
   .when { font-size:11px; opacity:.55; margin-top:3px; }
   .home { display:inline-block; margin:6px 0 20px; color:var(--accent); text-decoration:none; font-size:14px; }
@@ -32,7 +35,7 @@
 <body>
 <h1>🖼️ Doodle Gallery</h1>
 <p class="sub">Real doodles kids made with Doodle Alive! — tap one to see the doodle and its Ghibli-fied picture</p>
-<a class="home" href="/media.html">← back to Media</a>
+<a class="home" href="/">← back to kinbondjoy.pw</a>
 <div class="grid" id="grid"><p class="empty">Loading the magic…</p></div>
 <dialog id="dlg" onclick="this.close()">
   <div class="pairview" id="pairview">
@@ -43,8 +46,7 @@
   <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
 </dialog>
 <script>
-var API = location.hostname.indexOf("workers.dev") !== -1 ? "/api/gallery" : "https://doodle-alive.amsowellman.workers.dev/api/gallery";
-fetch(API + "?n=50").then(r=>r.json()).then(d=>{
+fetch("/api/gallery?n=50").then(r=>r.json()).then(d=>{
   const g=document.getElementById("grid");
   if(!d.items||!d.items.length){ g.innerHTML='<p class="empty">No doodles yet — be the first artist!</p>'; return; }
   g.innerHTML="";
@@ -54,10 +56,11 @@ fetch(API + "?n=50").then(r=>r.json()).then(d=>{
     const cap=document.createElement("div"); cap.className="cap"; cap.textContent='"'+it.prompt+'"';
     const when=document.createElement("div"); when.className="when";
     when.textContent=new Date(it.ts).toLocaleString();
+    if(it.num){ const num=document.createElement("div"); num.className="num"; num.textContent="#"+it.num; c.append(num); }
     c.append(img,cap,when);
     c.onclick=()=>{ document.getElementById("big").src=it.image;
       document.getElementById("bigDoodle").src=it.doodle;
-      document.getElementById("bigcap").textContent='"'+it.prompt+'"';
+      document.getElementById("bigcap").textContent=(it.num ? "#"+it.num+" — " : "")+'"'+it.prompt+'"';
       document.getElementById("dlg").showModal(); };
     g.appendChild(c);
   });
