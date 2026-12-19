@@ -46,7 +46,8 @@
   <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
 </dialog>
 <script>
-fetch("/api/gallery?n=50").then(r=>r.json()).then(d=>{
+var API = location.hostname.indexOf("workers.dev") !== -1 ? "/api/gallery" : "https://doodle-alive.amsowellman.workers.dev/api/gallery";
+fetch(API + "?n=50").then(r=>r.json()).then(d=>{
   const g=document.getElementById("grid");
   if(!d.items||!d.items.length){ g.innerHTML='<p class="empty">No doodles yet — be the first artist!</p>'; return; }
   g.innerHTML="";
