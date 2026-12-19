@@ -120,7 +120,7 @@
 <script>
 (function () {
   "use strict";
-  var W = 1024, H = 640; // internal canvas px (landscape: wider, shorter)
+  var W = 1024, H = 640; // internal canvas px; resizes to match a photo base's aspect (2026-12-18)
   var pad = document.getElementById("pad");
   var ctx = pad.getContext("2d", { willReadFrequently: false });
   var COLORS = ["#000000","#e63946","#ff8c00","#ffd60a","#2a9d3a","#219ebc","#3d5af1","#8338ec","#ff5da2","#8b5a2b","#7f5539","#ffffff"];
@@ -197,12 +197,18 @@
     rd.onload = function () {
       var img = new Image();
       img.onload = function () {
-        snapshot(); // photo placement is undoable
-        // cover-fit: scale the photo to fill the whole canvas, center-crop the overflow
-        var scale = Math.max(W / img.width, H / img.height);
-        var dw = img.width * scale, dh = img.height * scale;
+        // canvas adopts the photo's aspect ratio so nothing gets cropped
+        // (vertical photos stay whole — fix 2026-12-18 after a portrait was top/bottom-cut)
+        var w = img.width, h = img.height;
+        var s = Math.min(1280 / Math.max(w, h), 1);       // downscale huge photos only
+        if (Math.min(w, h) * s < 320) s = 320 / Math.min(w, h); // don't leave tiny canvases
+        W = Math.round(w * s); H = Math.round(h * s);
+        pad.width = W; pad.height = H;
+        ctx = pad.getContext("2d", { willReadFrequently: false });
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        undoStack.length = 0; // dims changed; old snapshots no longer match
         ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-        ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+        ctx.drawImage(img, 0, 0, W, H);
         showMsg("Photo placed! Doodle on top, then describe it and bring it to life. 📷✏️", "info");
       };
       img.onerror = function () { showMsg("Couldn't read that picture. Try another one!", "err"); };
