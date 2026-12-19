@@ -84,7 +84,13 @@
       <button class="tool" id="undo">↩ Undo</button>
       <button class="tool" id="clear">🗑 Clear</button>
       <button class="tool" id="photo">📷 Photo base</button>
+      <button class="tool" id="crop">✂️ Crop</button>
       <input type="file" id="photoInput" accept="image/*" style="display:none">
+    </div>
+    <div class="desc-row" id="cropRow" style="display:none">
+      <span style="align-self:center;font-size:14px;opacity:.9">Drag a box on the picture, then:</span>
+      <button class="btn" id="cropApply">✂️ Crop it!</button>
+      <button class="btn secondary" id="cropCancel">✕ Never mind</button>
     </div>
     <div class="desc-row">
       <input type="text" id="desc" maxlength="300" placeholder="What is it? e.g. 'a dragon eating tacos on the moon'" autocomplete="off">
@@ -214,8 +220,84 @@
       img.onerror = function () { showMsg("Couldn't read that picture. Try another one!", "err"); };
       img.src = rd.result;
     };
+
     rd.readAsDataURL(file);
   });
+
+  // ---- crop: drag a box, keep only that part (2026-12-18, Steve) ----
+  var cropMode = false, cropBase = null, cropStart = null, cropRect = null;
+  var cropBtn = document.getElementById("crop");
+  var cropRow = document.getElementById("cropRow");
+  function setCropUI(on) {
+    cropMode = on;
+    cropBtn.classList.toggle("sel", on);
+    cropRow.style.display = on ? "flex" : "none";
+  }
+  function drawCropOverlay() {
+    if (cropBase) ctx.putImageData(cropBase, 0, 0);
+    if (!cropRect) return;
+    var x0 = Math.min(cropRect.x0, cropRect.x1), x1 = Math.max(cropRect.x0, cropRect.x1);
+    var y0 = Math.min(cropRect.y0, cropRect.y1), y1 = Math.max(cropRect.y0, cropRect.y1);
+    ctx.save();
+    ctx.fillStyle = "rgba(10,5,40,.55)";
+    ctx.fillRect(0, 0, W, y0); ctx.fillRect(0, y1, W, H - y1);
+    ctx.fillRect(0, y0, x0, y1 - y0); ctx.fillRect(x1, y0, W - x1, y1 - y0);
+    ctx.strokeStyle = "#ffcf3f"; ctx.lineWidth = Math.max(3, W / 240); ctx.setLineDash([12, 8]);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.restore();
+  }
+  cropBtn.addEventListener("click", function () {
+    if (cropMode) { setCropUI(false); if (cropBase) ctx.putImageData(cropBase, 0, 0); cropRect = null; return; }
+    cropBase = ctx.getImageData(0, 0, W, H);
+    cropRect = null; cropStart = null;
+    setCropUI(true);
+    showMsg("Drag a rectangle around the part you want to keep.", "info");
+  });
+  document.getElementById("cropCancel").addEventListener("click", function () {
+    setCropUI(false);
+    if (cropBase) ctx.putImageData(cropBase, 0, 0);
+    cropRect = null; cropBase = null;
+    showMsg("");
+  });
+  document.getElementById("cropApply").addEventListener("click", function () {
+    if (!cropRect) { showMsg("Drag a box on the picture first! ✂️", "err"); return; }
+    var x0 = Math.round(Math.max(0, Math.min(cropRect.x0, cropRect.x1)));
+    var y0 = Math.round(Math.max(0, Math.min(cropRect.y0, cropRect.y1)));
+    var x1 = Math.round(Math.min(W, Math.max(cropRect.x0, cropRect.x1)));
+    var y1 = Math.round(Math.min(H, Math.max(cropRect.y0, cropRect.y1)));
+    var sw = x1 - x0, sh = y1 - y0;
+    if (sw < 48 || sh < 48) { showMsg("That box is tiny — drag a bigger one! ✂️", "err"); return; }
+    var tmp = document.createElement("canvas");
+    tmp.width = sw; tmp.height = sh;
+    tmp.getContext("2d").drawImage(pad, x0, y0, sw, sh, 0, 0, sw, sh);
+    W = sw; H = sh;
+    pad.width = W; pad.height = H;
+    ctx = pad.getContext("2d", { willReadFrequently: false });
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    undoStack.length = 0; // dims changed; old snapshots no longer match
+    ctx.drawImage(tmp, 0, 0);
+    setCropUI(false); cropRect = null; cropBase = null;
+    showMsg("Cropped! ✂️", "info");
+  });
+  // crop-mode pointer handling intercepts normal drawing
+  pad.addEventListener("pointerdown", function (e) {
+    if (!cropMode) return;
+    e.preventDefault(); e.stopPropagation();
+    pad.setPointerCapture(e.pointerId);
+    cropStart = pos(e); cropRect = { x0: cropStart.x, y0: cropStart.y, x1: cropStart.x, y1: cropStart.y };
+    drawCropOverlay();
+  }, true);
+  pad.addEventListener("pointermove", function (e) {
+    if (!cropMode || !cropStart) return;
+    e.stopPropagation();
+    cropRect = { x0: cropStart.x, y0: cropStart.y, x1: pos(e).x, y1: pos(e).y };
+    drawCropOverlay();
+  }, true);
+  pad.addEventListener("pointerup", function (e) {
+    if (!cropMode) return;
+    e.stopPropagation();
+    cropStart = null;
+  }, true);
 
   function pos(e) {
     var r = pad.getBoundingClientRect();
