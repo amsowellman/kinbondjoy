@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doodle Gallery — Doodle Alive!</title>
+<style>
+  :root { --bg:#1b1440; --panel:#2a1e5c; --accent:#ffcf3f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(1000px 700px at 50% -10%, #3b2a80 0%, var(--bg) 60%);
+    color:#fff; font-family:'Comic Sans MS','Segoe UI',system-ui,sans-serif; min-height:100dvh; text-align:center; }
+  h1 { margin:18px 0 2px; color:var(--accent); text-shadow:0 3px 0 #7a4d00; }
+  .sub { opacity:.85; margin:0 0 16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px;
+    max-width:1100px; margin:0 auto; padding:0 18px 40px; }
+  .card { background:var(--panel); border-radius:14px; padding:10px; border:2px solid #4a3aa0; cursor:pointer;
+    transition:transform .15s; }
+  .card:hover { transform:scale(1.03); }
+  .card img { width:100%; border-radius:10px; display:block; }
+  .cap { font-size:13px; opacity:.9; margin-top:8px; min-height:32px; }
+  .when { font-size:11px; opacity:.55; margin-top:3px; }
+  .home { display:inline-block; margin:6px 0 20px; color:var(--accent); text-decoration:none; font-size:14px; }
+  dialog { max-width:92vw; border:none; border-radius:16px; background:#241a52; color:#fff; padding:16px; }
+  dialog img { max-width:100%; border-radius:10px; }
+  .pairview { display:flex; gap:8px; }
+  .pairview figure { flex:1; margin:0; min-width:0; }
+  .pairview img { width:100%; border-radius:10px; }
+  .pairview figcaption { font-size:11px; opacity:.7; margin-top:3px; text-align:center; }
+  .empty { opacity:.6; padding:40px 0; }
+</style>
+</head>
+<body>
+<h1>🖼️ Doodle Gallery</h1>
+<p class="sub">Real doodles kids made with Doodle Alive! — tap one to see the doodle and its Ghibli-fied picture</p>
+<a class="home" href="/media.html">← back to Media</a>
+<div class="grid" id="grid"><p class="empty">Loading the magic…</p></div>
+<dialog id="dlg" onclick="this.close()">
+  <div class="pairview" id="pairview">
+    <figure><img id="bigDoodle" alt="original doodle"><figcaption>original doodle</figcaption></figure>
+    <figure><img id="big" alt="Ghibli picture"><figcaption>Ghibli-fied ✨</figcaption></figure>
+  </div>
+  <p id="bigcap" style="font-size:14px"></p>
+  <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
+</dialog>
+<script>
+fetch("/api/gallery?n=50").then(r=>r.json()).then(d=>{
+  const g=document.getElementById("grid");
+  if(!d.items||!d.items.length){ g.innerHTML='<p class="empty">No doodles yet — be the first artist!</p>'; return; }
+  g.innerHTML="";
+  d.items.forEach(it=>{
+    const c=document.createElement("div"); c.className="card";
+    const img=document.createElement("img"); img.src=it.image; img.loading="lazy"; img.alt=it.prompt;
+    const cap=document.createElement("div"); cap.className="cap"; cap.textContent='"'+it.prompt+'"';
+    const when=document.createElement("div"); when.className="when";
+    when.textContent=new Date(it.ts).toLocaleString();
+    c.append(img,cap,when);
+    c.onclick=()=>{ document.getElementById("big").src=it.image;
+      document.getElementById("bigDoodle").src=it.doodle;
+      document.getElementById("bigcap").textContent='"'+it.prompt+'"';
+      document.getElementById("dlg").showModal(); };
+    g.appendChild(c);
+  });
+}).catch(()=>{ document.getElementById("grid").innerHTML='<p class="empty">Gallery couldn\'t load. Try again soon!</p>'; });
+</script>
+</body>
+</html>

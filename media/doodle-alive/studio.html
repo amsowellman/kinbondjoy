@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Doodle Alive! — kinbondjoy.pw</title>
+<style>
+  :root {
+    --bg: #1b1440; --panel: #2a1e5c; --accent: #ffcf3f; --accent2: #7c5cff;
+    --good: #3ecf8e; --text: #fff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    background: radial-gradient(1200px 800px at 50% -10%, #3b2a80 0%, var(--bg) 60%);
+    color: var(--text); font-family: 'Comic Sans MS', 'Segoe UI', system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; min-height: 100dvh;
+    touch-action: manipulation;
+  }
+  h1 { margin: 14px 0 2px; font-size: clamp(22px, 5vw, 34px); color: var(--accent);
+       text-shadow: 0 3px 0 #7a4d00, 0 6px 14px rgba(0,0,0,.5); letter-spacing: 1px; }
+  .sub { margin: 0 0 10px; font-size: clamp(12px, 2.6vw, 15px); opacity: .85; }
+  .stage { width: min(96vw, 780px); display: none; }
+  .stage.active { display: block; }
+  .canvas-wrap { position: relative; border-radius: 18px; overflow: hidden;
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); border: 4px solid #4a3aa0; background: #fff; }
+  canvas { display: block; width: 100%; touch-action: none; cursor: crosshair; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border-radius: 14px; padding: 10px; margin-top: 10px; }
+  .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sw { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .sw.sel { border-color: #fff; transform: scale(1.15); }
+  .tool { background: #3d2f7d; color: #fff; border: 2px solid #5a48b8; border-radius: 10px;
+    padding: 6px 12px; font-family: inherit; font-size: 14px; cursor: pointer; }
+  .tool.sel { background: var(--accent2); border-color: var(--accent); }
+  .sizes { display: flex; gap: 6px; align-items: center; }
+  .size { width: 34px; height: 34px; border-radius: 8px; background: #3d2f7d; border: 2px solid #5a48b8;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .size.sel { border-color: var(--accent); background: #55449f; }
+  .dot { border-radius: 50%; background: #fff; }
+  .desc-row { margin-top: 10px; display: flex; gap: 8px; }
+  input[type=text] { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 12px; border: 3px solid #5a48b8;
+    background: #241a52; color: #fff; font-family: inherit; font-size: 16px; outline: none; }
+  input[type=text]:focus { border-color: var(--accent); }
+  .btn { background: linear-gradient(180deg, #ffd95a, #ffb02e); color: #4a2b00; font-weight: bold;
+    border: none; border-radius: 12px; padding: 12px 20px; font-size: 16px; cursor: pointer;
+    font-family: inherit; box-shadow: 0 4px 0 #a86a00; white-space: nowrap; }
+  .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #a86a00; }
+  .btn:disabled { opacity: .55; cursor: wait; }
+  .btn.secondary { background: #3d2f7d; color: #fff; box-shadow: 0 4px 0 #241a52; border: 2px solid #5a48b8; }
+  .msg { min-height: 22px; margin: 8px 0 0; font-size: 14px; text-align: center; }
+  .msg.err { color: #ff8f8f; } .msg.info { color: var(--accent); }
+  .result-wrap { position: relative; }
+  .result-wrap img { width: 100%; border-radius: 18px; border: 4px solid var(--good);
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); display: block; }
+  .pair { display: flex; gap: 10px; align-items: stretch; }
+  .pair figure { flex: 1; margin: 0; min-width: 0; }
+  .pair img { border-radius: 12px; height: 100%; object-fit: cover; }
+  .pair figcaption { font-size: 12px; opacity: .8; margin-top: 4px; text-align: center; }
+  .pair figure:first-child img { border-color: #9db4c9; }
+  .spin { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
+    align-items: center; justify-content: center; background: rgba(20,12,50,.82);
+    border-radius: 18px; font-size: 18px; text-align: center; padding: 20px; }
+  .spinner { width: 54px; height: 54px; border-radius: 50%; border: 6px solid #55449f;
+    border-top-color: var(--accent); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .result-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+  .home-link { margin: 18px 0; font-size: 13px; opacity: .75; }
+  .home-link a { color: var(--accent); text-decoration: none; }
+  footer { margin-top: auto; padding: 10px 0 16px; font-size: 11px; opacity: .5; text-align: center; }
+</style>
+</head>
+<body>
+  <h1>🎨 Doodle Alive!</h1>
+  <p class="sub" id="subtitle">Draw something, describe it, and watch it come to life!</p>
+
+  <!-- ============ DRAW STAGE ============ -->
+  <div class="stage active" id="drawStage">
+    <div class="canvas-wrap"><canvas id="pad"></canvas></div>
+    <div class="toolbar">
+      <div class="swatches" id="swatches"></div>
+      <div class="sizes" id="sizes"></div>
+      <button class="tool" id="eraser">🧽 Eraser</button>
+      <button class="tool" id="undo">↩ Undo</button>
+      <button class="tool" id="clear">🗑 Clear</button>
+    </div>
+    <div class="desc-row">
+      <input type="text" id="desc" maxlength="300" placeholder="What is it? e.g. 'a dragon eating tacos on the moon'" autocomplete="off">
+      <button class="btn" id="go">✨ Bring it to life!</button>
+    </div>
+    <p class="msg" id="msg"></p>
+  </div>
+
+  <!-- ============ RESULT STAGE ============ -->
+  <div class="stage" id="resultStage">
+    <div class="result-wrap">
+      <div class="pair" id="pairRow" style="display:none">
+        <figure><img id="doodleImg" alt="Original doodle"><figcaption>Your original doodle</figcaption></figure>
+        <figure><img id="resultImg" alt="Ghibli version"><figcaption>✨ Ghibli-fied!</figcaption></figure>
+      </div>
+      <img id="resultSolo" alt="Your doodle, brought to life!" style="display:none">
+      <div class="spin" id="spin" style="display:none">
+        <div class="spinner"></div>
+        <div id="spinText">Mixing the magic paints…</div>
+      </div>
+    </div>
+    <div class="result-actions">
+      <button class="btn" id="again">🎨 Draw another!</button>
+      <button class="btn secondary" id="download">⬇️ Save picture</button>
+      <a class="btn secondary" href="gallery.html" style="text-decoration:none">🖼️ See gallery</a>
+    </div>
+    <p class="msg" id="rmsg"></p>
+  </div>
+
+  <p class="home-link"><a href="/media.html">← back to Media</a></p>
+  <footer>Doodle Alive! · a kinbondjoy.pw game · drawings stay on your device until you press the magic button</footer>
+
+<script>
+(function () {
+  "use strict";
+  var W = 1024, H = 640; // internal canvas px (landscape: wider, shorter)
+  var pad = document.getElementById("pad");
+  var ctx = pad.getContext("2d", { willReadFrequently: false });
+  var COLORS = ["#000000","#e63946","#ff8c00","#ffd60a","#2a9d3a","#219ebc","#3d5af1","#8338ec","#ff5da2","#8b5a2b","#7f5539","#ffffff"];
+  var SIZES = [4, 10, 22, 40];
+  var color = COLORS[0], lineWidth = SIZES[1], eraser = false;
+
+  var undoStack = [];
+  var drawing = false, lastX = 0, lastY = 0;
+  var pointers = new Map();
+
+  pad.width = W; pad.height = H;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+
+  // ---- UI build ----
+  var swBox = document.getElementById("swatches");
+  COLORS.forEach(function (c, i) {
+    var s = document.createElement("div");
+    s.className = "sw" + (i === 0 ? " sel" : "");
+    s.style.background = c;
+    s.title = c;
+    s.addEventListener("click", function () {
+      color = c; eraser = false;
+      document.getElementById("eraser").classList.remove("sel");
+      [].forEach.call(swBox.children, function (el) { el.classList.remove("sel"); });
+      s.classList.add("sel");
+    });
+    swBox.appendChild(s);
+  });
+
+  var sizeBox = document.getElementById("sizes");
+  SIZES.forEach(function (s, i) {
+    var el = document.createElement("div");
+    el.className = "size" + (i === 1 ? " sel" : "");
+    var d = document.createElement("div");
+    d.className = "dot";
+    d.style.width = d.style.height = Math.min(s + 6, 24) + "px";
+    el.appendChild(d);
+    el.title = s + "px";
+    el.addEventListener("click", function () {
+      lineWidth = s;
+      [].forEach.call(sizeBox.children, function (x) { x.classList.remove("sel"); });
+      el.classList.add("sel");
+    });
+    sizeBox.appendChild(el);
+  });
+
+  document.getElementById("eraser").addEventListener("click", function () {
+    eraser = !eraser;
+    this.classList.toggle("sel", eraser);
+  });
+
+  function snapshot() {
+    undoStack.push(ctx.getImageData(0, 0, W, H));
+    if (undoStack.length > 20) undoStack.shift();
+  }
+  document.getElementById("undo").addEventListener("click", function () {
+    if (!undoStack.length) return;
+    ctx.putImageData(undoStack.pop(), 0, 0);
+  });
+  document.getElementById("clear").addEventListener("click", function () {
+    snapshot();
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  });
+
+  function pos(e) {
+    var r = pad.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) * (W / r.width),
+      y: (e.clientY - r.top) * (H / r.height)
+    };
+  }
+  function stroke(p0, p1) {
+    ctx.strokeStyle = eraser ? "#ffffff" : color;
+    ctx.lineWidth = eraser ? lineWidth * 3 : lineWidth;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+  }
+
+  pad.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    pad.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, pos(e));
+    if (pointers.size === 1) { snapshot(); drawing = true; lastX = pos(e).x; lastY = pos(e).y; }
+  });
+  pad.addEventListener("pointermove", function (e) {
+    if (!drawing) return;
+    var p = pos(e);
+    stroke({ x: lastX, y: lastY }, p);
+    lastX = p.x; lastY = p.y;
+  });
+  function end(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) drawing = false;
+  }
+  pad.addEventListener("pointerup", end);
+  pad.addEventListener("pointercancel", end);
+
+  // ---- stages ----
+  var drawStage = document.getElementById("drawStage");
+  var resultStage = document.getElementById("resultStage");
+  var msg = document.getElementById("msg");
+  var spin = document.getElementById("spin");
+  var spinText = document.getElementById("spinText");
+  var resultImg = document.getElementById("resultImg");
+  var resultSolo = document.getElementById("resultSolo");
+  var goBtn = document.getElementById("go");
+  var SPIN_TEXTS = ["Mixing the magic paints…", "Talking to the art robot…", "Adding sparkles…", "Shh… it's thinking…"];
+  var spinTimer = null;
+
+  function showMsg(text, cls) {
+    msg.textContent = text || "";
+    msg.className = "msg " + (cls || "");
+  }
+
+  goBtn.addEventListener("click", function () {
+    var desc = document.getElementById("desc").value.trim();
+    if (!desc) { showMsg("Tell us what it is first! Type a short description. ✏️", "err"); return; }
+
+    // quick sanity: is there actual ink on the page?
+    var d = ctx.getImageData(0, 0, W, H).data, ink = 0;
+    for (var i = 0; i < d.length; i += 40) { if (d[i] < 250 || d[i + 1] < 250 || d[i + 2] < 250) ink++; }
+    if (ink < 12) { showMsg("Draw something first! Even a scribble works. 🖍️", "err"); return; }
+
+    showMsg("");
+    goBtn.disabled = true;
+    var si = 0;
+    spinText.textContent = SPIN_TEXTS[0];
+    spinTimer = setInterval(function () {
+      si = (si + 1) % SPIN_TEXTS.length;
+      spinText.textContent = SPIN_TEXTS[si];
+    }, 2600);
+    spin.style.display = "flex";
+    drawStage.classList.remove("active");
+    resultStage.classList.add("active");
+
+    var dataURL = pad.toDataURL("image/png");
+    // worker-hosted: same origin. GitHub Pages-hosted: call the worker cross-origin (CORS allows kinbondjoy.pw).
+    var API = location.hostname.indexOf("workers.dev") !== -1 ? "/api/generate"
+      : "https://doodle-alive.amsowellman.workers.dev/api/generate";
+    fetch(API, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ image: dataURL, prompt: desc })
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    }).then(function (res) {
+      clearInterval(spinTimer);
+      spin.style.display = "none";
+      if (res.ok && res.j.image) {
+        resultImg.src = res.j.image;
+        document.getElementById("doodleImg").src = dataURL;
+        document.getElementById("pairRow").style.display = "flex";
+        document.getElementById("resultSolo").style.display = "none";
+        document.getElementById("rmsg").textContent = "";
+        document.getElementById("rmsg").className = "msg";
+      } else {
+        resultImg.removeAttribute("src");
+        document.getElementById("rmsg").textContent = (res.j && res.j.error) || "Something went wrong. Try again!";
+        document.getElementById("rmsg").className = "msg err";
+        backToDraw();
+      }
+      goBtn.disabled = false;
+    }).catch(function () {
+      clearInterval(spinTimer);
+      spin.style.display = "none";
+      document.getElementById("rmsg").textContent = "Couldn't reach the magic. Check the internet and try again!";
+      document.getElementById("rmsg").className = "msg err";
+      backToDraw();
+      goBtn.disabled = false;
+    });
+  });
+
+  function backToDraw() {
+    resultStage.classList.remove("active");
+    drawStage.classList.add("active");
+  }
+  document.getElementById("again").addEventListener("click", backToDraw);
+  document.getElementById("download").addEventListener("click", function () {
+    if (!resultImg.src) return;
+    var a = document.createElement("a");
+    a.href = resultImg.src;
+    a.download = "doodle-alive-ghibli.png";
+    a.click();
+  });
+})();
+</script>
+</body>
+</html>
