@@ -2143,11 +2143,11 @@ function drawEnemy(e){
   ctx.restore();
 }
 
-const YETI_IMG = new Image(); YETI_IMG.src = "yeti.png"; // Frostbite Peaks yeti — owner-supplied avatar (Steve 2026-12-13)
-const GIRTY_IMG = new Image(); GIRTY_IMG.src = "girty.png";
-const KRAMPUS2_IMG = new Image(); KRAMPUS2_IMG.src = "krampus2.png"; // new Krampus character picture (Josh 2026-12-06)
-const BOW_IMG = new Image(); BOW_IMG.src = "holiday-bow.png";
-const CNBOW_IMG = new Image(); CNBOW_IMG.src = "candy-cane-bow.png"; // the candy-cane bow (Steve 2026-12-17)
+const YETI_IMG = new Image(); // template: art asset removed (fallback/override draws instead) // Frostbite Peaks yeti — owner-supplied avatar (Steve 2026-12-13)
+const GIRTY_IMG = new Image(); // template: art asset removed (fallback/override draws instead)
+const KRAMPUS2_IMG = new Image(); // template: art asset removed (fallback/override draws instead) // new Krampus character picture (Josh 2026-12-06)
+const BOW_IMG = new Image(); // template: art asset removed (fallback/override draws instead)
+const CNBOW_IMG = new Image(); // template: art asset removed (fallback/override draws instead) // the candy-cane bow (Steve 2026-12-17)
 let confetti = []; // confetti particles for the candy-cane bow explosion
 function confettiBurst(x, y){
   const cols = ["#e63946","#f77f00","#fcbf49","#2a9d8f","#457b9d","#e05a6a","#ffffff","#7ed957"];
@@ -2159,7 +2159,7 @@ function confettiBurst(x, y){
   projectiles.push({x, y, vx:0, vy:0, t:.3, type:"boom", r:16});
   noiseBurst(.3,.22); beep(300,.15,"triangle",.12); vib(30);
 } // the family's handmade holiday bow (Steve 2026-12-10)
-const MOCHI_IMG = new Image(); MOCHI_IMG.src = "mochi.png"; // the family ragdoll cat Mochi (Steve 2026-12-10)
+const MOCHI_IMG = new Image(); // template: art asset removed (fallback/override draws instead) // the family ragdoll cat Mochi (Steve 2026-12-10)
 function drawBoss(){
   // health bar FIRST, in world screen coords (before the boss-center translate) — fixes the
   // bar drawing at doubled offsets / off-screen (Josh 2026-12-06: needs to be visible in the lair)
@@ -2787,7 +2787,7 @@ function drawWorld(){
   }
 }
 
-const OPENER_IMG = new Image(); OPENER_IMG.src = "xmas-scene-opener.jpg"; // scene art from the family Drive folder (Josh 2026-12-06)
+const OPENER_IMG = new Image(); // template: art asset removed (fallback/override draws instead) // scene art from the family Drive folder (Josh 2026-12-06)
 function drawSelect(){
   const t = Date.now()/1000;
   if (OPENER_IMG.complete && OPENER_IMG.naturalWidth){
