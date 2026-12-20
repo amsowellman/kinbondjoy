@@ -3189,8 +3189,6 @@ function loop(){
   draw();
   requestAnimationFrame(loop);
 }
-loop();
-
 // ================= NONDESCRIPT SPRITE TEMPLATE LAYER =================
 // Everything below OVERRIDES the character art above with plain primitive
 // shapes (no recognizable characters, no image assets). Mechanics untouched.
@@ -3281,6 +3279,8 @@ function drawBoss(){
   ctx.beginPath(); ctx.arc(14 + ed*3, -boss.h+34+bob, 3.5, 0, 7); ctx.fill();
   ctx.restore(); ctx.globalAlpha = 1;
 }
+loop();
+
 </script>
 </body>
 </html>
