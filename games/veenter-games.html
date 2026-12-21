@@ -302,7 +302,7 @@ function endTitle(){
   if (state !== "title") return;
   titleEl.classList.remove("fly"); titleEl.classList.add("fade");
   setTimeout(()=>{ titleEl.style.display = "none"; titleEl.classList.remove("fade"); }, 620);
-  state = "select"; selT = 0;
+  state = "players"; seatFocus = 0; // controller select comes first (Steve 2026-12-20)
 }
 titleEl.addEventListener("pointerdown", e=>{ e.preventDefault(); ensureAudio(); endTitle(); }); // tap to skip
 
@@ -334,10 +334,10 @@ addEventListener("keydown", e=>{
       if (e.key === "ArrowUp" || e.key === "w"){ pauseSel3 = (pauseSel3+3)%4; }
       else if (e.key === "ArrowDown" || e.key === "s"){ pauseSel3 = (pauseSel3+1)%4; }
       else if (e.key === " " || e.key === "Enter"){
-        if (pauseSel3 >= 3){ pauseSub = null; }
+        if (pauseSel3 >= 3){ closePlayersSub(); }
         else if (!dropSeat(pauseSel3+2)){ beep(200,.08,"square",.08); } // empty seat: nothing to remove
       }
-      else if (e.key === "Escape" || e.key === "Backspace"){ pauseSub = null; }
+      else if (e.key === "Escape" || e.key === "Backspace"){ closePlayersSub(); }
       return;
     } else {
       if (pausedSel === 8 && (e.key === "ArrowLeft" || e.key === "a")){ setVol(masterVol-1); }
@@ -352,26 +352,29 @@ addEventListener("keydown", e=>{
   }
   if (state === "select") selectKey(e);
   else if (state === "players"){
-    if (e.key === " " || e.key === "Enter"){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12); }
-    else if (e.key === "Escape" || e.key === "Backspace"){ state = "select"; }
+    if (e.key === "ArrowUp" || e.key === "w"){ seatFocus = (seatFocus+3)%4; beep(500,.06,"square",.08); }
+    else if (e.key === "ArrowDown" || e.key === "s"){ seatFocus = (seatFocus+1)%4; beep(500,.06,"square",.08); }
+    else if (e.key === " "){ cycleSeat(seatFocus); } // tap/keypress cycles the row's input type
+    else if (e.key === "Enter"){ applySeatConfig(); gotoSelect(false); }
+    else if (e.key === "Escape" || e.key === "Backspace"){ startTitle(); }
     return;
   }
   else if (state === "codescr"){
     if (/^[A-Z2-9]$/.test(e.key) && codeEntry.length < 6){ codeEntry += e.key; beep(500+Math.random()*300,.05,"square",.08); }
     else if (e.key === "Backspace"){ codeEntry = codeEntry.slice(0,-1); }
     else if (e.key === "Enter" || e.key === " ") submitCodeEntry();
-    else if (e.key === "Escape"){ state = "select"; }
+    else if (e.key === "Escape"){ gotoSelect(); }
     return;
   }
   else if (state === "board"){
     if (e.key === "Escape" || e.key === "Enter" || e.key === " "){
-      if (boardReturn === "pause"){ paused = true; state = "play"; } else state = boardReturn;
+      if (boardReturn === "pause"){ paused = true; state = "play"; } else if (boardReturn === "select") gotoSelect(); else state = boardReturn;
     }
     return;
   }
   else if (state === "wish"){
     if (e.key === "Escape"){
-      if (wishReturn === "pause"){ state = "play"; paused = true; } else state = wishReturn;
+      if (wishReturn === "pause"){ state = "play"; paused = true; } else if (wishReturn === "select") gotoSelect(); else state = wishReturn;
     }
     return;
   }
@@ -379,7 +382,7 @@ addEventListener("keydown", e=>{
     if (["ArrowLeft","ArrowUp","a","w"].includes(e.key) && selLevel > 1){ selLevel--; beep(500,.07,"square",.08); }
     if (["ArrowRight","ArrowDown","d","s"].includes(e.key) && selLevel < unlockedLevel){ selLevel++; beep(600,.07,"square",.08); }
     if (e.key === " " || e.key === "Enter") startGame();
-    if (e.key === "Escape" || e.key === "Backspace"){ state = "select"; }
+    if (e.key === "Escape" || e.key === "Backspace"){ gotoSelect(); }
     return;
   }
   else if (state === "initials"){
@@ -401,10 +404,11 @@ addEventListener("keydown", e=>{
   if (state === "victory" && (e.key === " " || e.key === "Enter")) location.reload();
 });
 addEventListener("keyup", e=>{ keys[e.key.toLowerCase()] = false; });
+const tkeys = {}; // on-screen touch buttons, kept separate from physical keys so seats can be typed (Steve 2026-12-20)
 function bindBtn(id, code){
   const el = document.getElementById(id);
-  const on = e=>{ e.preventDefault(); keys[code] = true; ensureAudio(); };
-  const off = e=>{ e.preventDefault(); keys[code] = false; };
+  const on = e=>{ e.preventDefault(); tkeys[code] = true; ensureAudio(); };
+  const off = e=>{ e.preventDefault(); tkeys[code] = false; };
   el.addEventListener("touchstart", on, {passive:false});
   el.addEventListener("touchend", off, {passive:false});
   el.addEventListener("touchcancel", off, {passive:false});
@@ -433,9 +437,30 @@ function toggleMusic(){
   musicOn = !musicOn; storeSet("music", musicOn);
   if (musicOn){ if (state === "play") startMusic(); } else stopMusic();
 }
-function left(){ return keys["arrowleft"] || keys["a"] || GP.l; }
-function right(){ return keys["arrowright"] || keys["d"] || GP.r; }
-function jumpHeld(){ return keys[" "] || keys["w"] || keys["arrowup"] || GP.jump; }
+function p1Src(){ const c = seatCfg[0];
+  if (c === "key") return { kb:true };
+  if (c === "touch") return { tc:true };
+  if (c && c.startsWith("pad:")) return { pad:+c.slice(4) };
+  return { all:true }; // AUTO: keyboard + touch + auto-detected gamepad
+}
+function padBtn(pi, w){ const g = padSnap[pi]; if (!g) return false;
+  return w==="l" ? g.l : w==="r" ? g.r : w==="j" ? g.jump : g.throwB; }
+function left(){ const s = p1Src(); const kb = keys["arrowleft"] || keys["a"], tc = !!tkeys["arrowleft"];
+  if (s.kb) return kb; if (s.tc) return tc;
+  if (s.pad !== undefined) return padSnap[s.pad] ? padBtn(s.pad,"l") : (kb || tc || GP.l); // pad gone: fall back to auto
+  return kb || tc || GP.l; }
+function right(){ const s = p1Src(); const kb = keys["arrowright"] || keys["d"], tc = !!tkeys["arrowright"];
+  if (s.kb) return kb; if (s.tc) return tc;
+  if (s.pad !== undefined) return padSnap[s.pad] ? padBtn(s.pad,"r") : (kb || tc || GP.r);
+  return kb || tc || GP.r; }
+function jumpHeld(){ const s = p1Src(); const kb = keys[" "] || keys["w"] || keys["arrowup"], tc = !!tkeys[" "];
+  if (s.kb) return kb; if (s.tc) return tc;
+  if (s.pad !== undefined) return padSnap[s.pad] ? padBtn(s.pad,"j") : (kb || tc || GP.jump);
+  return kb || tc || GP.jump; }
+function throwHeld(){ const s = p1Src(); const kb = !!keys["x"], tc = !!tkeys["x"];
+  if (s.kb) return kb; if (s.tc) return tc;
+  if (s.pad !== undefined) return padSnap[s.pad] ? padBtn(s.pad,"t") : (kb || tc || GP.throwB);
+  return kb || tc || GP.throwB; }
 // --- gamepad (touchscreen / keyboard / gamepad all supported) ---
 const GP = { l:false, r:false, jump:false, throwB:false, aPrev:false, startPrev:false, lPrev:false, rPrev:false, yPrev:false, xPrev:false, uPrev:false, dPrev:false };
 function pollGamepad(){
@@ -485,8 +510,8 @@ function pollGamepad(){
           if (du && !GP.uPrev){ pauseSel3 = (pauseSel3+3)%4; }
           if (dd && !GP.dPrev){ pauseSel3 = (pauseSel3+1)%4; }
           if (confirmEdge){
-            if (pauseSel3 >= 3){ pauseSub = null; }
-            else if (!dropSeat(pauseSel3+2)){ beep(200,.08,"square",.08); }
+            if (pauseSel3 >= 3){ closePlayersSub(); }
+            else { cycleSeat(pauseSel3+1); } // confirm cycles the seat's input type (Steve 2026-12-20)
           }
         } else {
           const gl = GP.l && !GP.lPrev, gr = GP.r && !GP.rPrev;
@@ -504,8 +529,13 @@ function pollGamepad(){
       } else if (confirmEdge){
         if (state === "title") endTitle();
         else if (state === "cut") endCutscene();
-        else if (state === "select"){ state = "players"; }
-        else if (state === "players"){ if (confirmEdge){ state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); } }
+        else if (state === "players"){
+          if (du && !GP.uPrev){ seatFocus = (seatFocus+3)%4; beep(500,.06,"square",.08); }
+          else if (dd && !GP.dPrev){ seatFocus = (seatFocus+1)%4; beep(500,.06,"square",.08); }
+          else if (GP.l && !GP.lPrev){ cycleSeat(seatFocus); }
+          else if (GP.r && !GP.rPrev){ cycleSeat(seatFocus); }
+          else if (start && !GP.startPrev){ applySeatConfig(); gotoSelect(false); }
+        }
         else if (state === "initials") iniSelect(iniCur);
         else if (state === "dead" || state === "gameover") retryLevel();
         else if (state === "victory") location.reload();
@@ -525,15 +555,22 @@ function pollGamepad(){
         if ((GP.r && !GP.rPrev) || (dd && !GP.dPrev)){ if (selLevel < unlockedLevel){ selLevel++; beep(600,.07,"square",.08); } }
         if (confirmEdge) startGame();
         const xb = !!g0 && g0.x;
-        if (xb && !GP.xPrev){ state = "select"; }
+        if (xb && !GP.xPrev){ gotoSelect(); }
         GP.xPrev = xb;
       }
       const yb = !!g0 && g0.y;
       if (yb && !GP.yPrev && state === "play" && !paused) cycleWeapon();
       GP.yPrev = yb;
-      if (state === "select"){
-        if (GP.l && !GP.lPrev){ heroIdx = (heroIdx+HEROES.length-1)%HEROES.length; beep(500,.08,"square",.1); }
-        if (GP.r && !GP.rPrev){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); }
+      if (state === "select"){ // shared hero pick: each claimed pad drives its own seat's cursor (Steve 2026-12-20)
+        for (let pi=0; pi<padSnap.length; pi++){
+          const g = padSnap[pi]; if (!g) continue;
+          const s = padClaims[pi] ? padClaims[pi]-1 : 0;
+          if (g.l && !padSelPrevL[pi]) moveSelCur(s,-1);
+          if (g.r && !padSelPrevR[pi]) moveSelCur(s,1);
+          if (g.jump && !padSelPrevA[pi]) toggleSelClaim(s);
+          padSelPrevL[pi] = g.l; padSelPrevR[pi] = g.r; padSelPrevA[pi] = g.jump;
+        }
+        for (const k in padSelPrevA){ if (!padSnap[k]){ delete padSelPrevL[k]; delete padSelPrevR[k]; delete padSelPrevA[k]; } }
       }
       GP.lPrev = GP.l; GP.rPrev = GP.r;
   } catch(e){}
@@ -741,7 +778,7 @@ function pauseAction(i){
   else if (i === 1){ paused = false; pauseSub = null; hp = maxHP; loadLevel(level, true); }
   else if (i === 2){ paused = false; pauseSub = null; score = 0; canes = 3; maxHP = maxHPFor(); hp = maxHP; state = "play"; loadLevel(1); }
   else if (i === 3){
-    paused = false; stopMusic(); state = "select"; selT = 0; pauseSub = null;
+    paused = false; stopMusic(); pauseSub = null; gotoSelect();
     window._selSpoke = false;
   }
   else if (i === 4){ pauseSub = "cuts"; pauseSel2 = 0; }
@@ -763,6 +800,32 @@ let padClaims = {};    // padIndex -> seat number (2..4)
 let padSnap = [];      // per-pad input snapshot for this frame
 let p1PadIdx = -1;     // pad currently driving P1 (-1 = keyboard only)
 const padPrevA = {};   // per-pad A-button edge memory for seat claims
+// --- seat configuration: controller select screen (Steve 2026-12-20) ---
+// P1 is auto-detected (keyboard + touch + first free gamepad); P2-P4 start EMPTY.
+// Values: "auto" | "empty" | "touch" | "key" | "pad:<index>"
+let seatCfg = ["auto","empty","empty","empty"];
+let seatFocus = 0; // keyboard/highlight focus on the controller select screen
+const padSelPrevL = {}, padSelPrevR = {}, padSelPrevA = {}; // per-pad edges for the shared hero pick
+function padCountNow(){ try{ let n=0; const gs = navigator.getGamepads ? navigator.getGamepads() : []; for (const g of gs) if (g && g.connected) n++; return n; }catch(e){ return padSnap.filter(Boolean).length; } }
+function seatOpts(s){ const pads = []; for (let i=0;i<padCountNow();i++) pads.push("pad:"+i);
+  return (s === 0 ? ["auto","touch","key"] : ["empty","touch","key"]).concat(pads); }
+function cycleSeat(s){ const o = seatOpts(s), i = o.indexOf(seatCfg[s]); seatCfg[s] = o[(i+1) % o.length]; beep(620,.07,"square",.1); }
+function seatLabel(s){ const c = seatCfg[s];
+  if (c === "auto") return "P1 — AUTO (KEYBOARD + TOUCH + GAMEPAD)";
+  if (c === "empty") return "P" + (s+1) + " — EMPTY · TAP TO SET";
+  if (c === "touch") return "P" + (s+1) + " — TOUCHSCREEN";
+  if (c === "key") return "P" + (s+1) + " — KEYBOARD";
+  const pi = +c.slice(4); return "P" + (s+1) + " — CONTROLLER " + (pi+1) + (padSnap[pi] ? "" : " (not detected)"); }
+function seatActive(s){ return s === 0 || seatCfg[s] !== "empty"; }
+function applySeatConfig(){ // rebuild the live roster from the controller select config
+  mates.length = 0; padClaims = {};
+  for (let s=1;s<4;s++){
+    const c = seatCfg[s]; if (c === "empty") continue;
+    if (c.startsWith("pad:")){ const pi = +c.slice(4); const m = addMate(pi, true); if (m) padClaims[pi] = m.seat; }
+    else { const m = addMate(-1, true); if (m) m.inSrc = { t:c }; }
+  }
+}
+function closePlayersSub(){ pauseSub = null; pauseSel3 = 0; applySeatConfig(); }
 function makeHeroBody(x, y){ return { x, y, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0, stunT:0, hp:5, invT:0, _jlock:false, _xlock:false, throwCd:0 }; }
 function addMate(padIdx, quiet){
   if (mates.length >= 3) return null;
@@ -776,10 +839,13 @@ function addMate(padIdx, quiet){
   return m;
 }
 function claimNextSeat(pi){
-  if (mates.length >= 3 || padClaims[pi] !== undefined) return false;
-  const m = addMate(pi);
-  if (m) padClaims[pi] = m.seat;
-  return !!m;
+  if (padClaims[pi] !== undefined) return false;
+  const s = seatCfg.findIndex((c,i) => i>0 && c === "empty"); // first EMPTY seat claims the pad
+  if (s < 0) return false;
+  seatCfg[s] = "pad:" + pi;
+  const m = (state === "play") ? addMate(pi) : null; // mid-game join spawns right away
+  padClaims[pi] = m ? m.seat : s+1;
+  return true;
 }
 function dropSeat(seat){
   const i = mates.findIndex(m => m.seat === seat);
@@ -788,6 +854,7 @@ function dropSeat(seat){
   for (const k in padClaims){ if (padClaims[k] === seat) delete padClaims[k]; }
   banner = "PLAYER " + seat + " HEADED HOME"; bannerT = 2;
   mates.splice(i, 1);
+  seatCfg[seat-1] = "empty";
   return true;
 }
 function hurtMate(m, n){
@@ -1097,34 +1164,47 @@ function submitCodeEntry(){
   if (applySaveCode(codeEntry)){ codeMsg = ""; }
   else { codeMsg = "CODE NOT FOUND — CHECK THE LETTERS"; }
 }
-// --- players lobby screen (Steve 2026-12-19): shows detected controllers, seats claim with A ---
+// --- controller select screen (Steve 2026-12-20): tap a player row to cycle EMPTY / TOUCH / KEYBOARD / CONTROLLER ---
 const PLAY_START_BTN = { x: W/2-140, y: 380, w: 280, h: 48 };
 const PLAY_BACK_BTN  = { x: 40, y: 476, w: 180, h: 44 };
-function drawPlayers(){
+const PLAY_ROWS = [0,1,2,3].map(s => ({ x: W/2-320, y: 118 + s*58, w: 640, h: 48 }));
+function drawBgCover(img, veil){
   ctx.fillStyle = "#071a2e"; ctx.fillRect(0,0,W,H);
-  ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New"; ctx.textAlign = "center";
-  ctx.fillText("PLAYERS", W/2, 66); ctx.textAlign = "left";
+  if (img.complete && img.naturalWidth){
+    const sc = Math.max(W/img.naturalWidth, H/img.naturalHeight);
+    const dw = img.naturalWidth*sc, dh = img.naturalHeight*sc;
+    ctx.drawImage(img, (W-dw)/2, (H-dh)/2, dw, dh);
+    ctx.fillStyle = "rgba(10,20,48," + veil + ")"; ctx.fillRect(0,0,W,H); // readability veil
+  } else {
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, "#0a1430"); g.addColorStop(1, "#1d4a6e");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  }
+}
+function drawPlayers(){
+  drawBgCover(BG_IMG, .5);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f5e642"; ctx.font = "bold 34px Courier New";
+  ctx.fillText("CONTROLLER SELECT", W/2, 66); ctx.textAlign = "left";
   const nPads = padSnap.filter(Boolean).length;
   ctx.fillStyle = "#a8d8ff"; ctx.font = "15px Courier New"; ctx.textAlign = "center";
-  ctx.fillText("🎮 " + nPads + " controller" + (nPads === 1 ? "" : "s") + " detected — press A on a controller to claim a seat", W/2, 98); ctx.textAlign = "left";
-  const rows = [{ y: 126, label: "P1 — KEYBOARD" + (p1PadIdx >= 0 ? " + CONTROLLER " + (p1PadIdx+1) : ""), on: true }];
-  for (let s=2;s<=4;s++){
-    const m = mates.find(mm => mm.seat === s);
-    rows.push({ y: 126 + (s-1)*56, label: m ? ("P" + s + " — CONTROLLER " + (m.padIdx+1) + " · " + HEROES[m.skinIdx].name) : ("P" + s + " — PRESS A ON A CONTROLLER TO JOIN"), on: !!m });
-  }
-  for (const r of rows){
-    ctx.fillStyle = r.on ? "rgba(245,230,102,.18)" : "rgba(255,255,255,.06)";
-    rr(W/2-230, r.y, 460, 46, 10); ctx.fill();
-    ctx.strokeStyle = r.on ? "#f5e642" : "rgba(255,255,255,.3)"; ctx.lineWidth = r.on ? 3 : 2; ctx.stroke();
-    ctx.fillStyle = r.on ? "#fff" : "rgba(255,255,255,.55)"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
-    ctx.fillText(r.label, W/2, r.y + 29); ctx.textAlign = "left";
+  ctx.fillText("\ud83c\udfae " + nPads + " controller" + (nPads === 1 ? "" : "s") + " detected \u2014 press A on a controller to auto-join \u2022 tap a player row to change its input", W/2, 96); ctx.textAlign = "left";
+  for (let s=0;s<4;s++){
+    const r = PLAY_ROWS[s], on = seatActive(s), sel = seatFocus === s;
+    ctx.fillStyle = sel ? "rgba(245,230,102,.24)" : on ? "rgba(245,230,102,.14)" : "rgba(255,255,255,.07)";
+    rr(r.x, r.y, r.w, r.h, 10); ctx.fill();
+    ctx.strokeStyle = sel ? "#f5e642" : on ? "rgba(245,230,102,.75)" : "rgba(255,255,255,.35)"; ctx.lineWidth = sel ? 4 : 2; ctx.stroke();
+    ctx.fillStyle = on ? "#fff" : "rgba(255,255,255,.55)"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
+    ctx.fillText(seatLabel(s), W/2, r.y + 30); ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "12px Courier New";
+    ctx.fillText("TAP \u25b8", r.x + r.w - 44, r.y + 29);
   }
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New"; ctx.textAlign = "center";
-  ctx.fillText("each player gets the next hero: Floppy, Grump Jr, Mobop, Sprinkles • change anytime: pause → PLAYERS", W/2, 352); ctx.textAlign = "left";
+  ctx.fillText("P1 is auto-detected \u2022 touchscreen & keyboard seats share the same controls \u2022 change anytime: pause \u2192 \ud83d\udc65 PLAYERS", W/2, 362); ctx.textAlign = "left";
   ctx.fillStyle = "rgba(245,230,102,.25)"; rr(PLAY_START_BTN.x, PLAY_START_BTN.y, PLAY_START_BTN.w, PLAY_START_BTN.h, 12); ctx.fill();
   ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New"; ctx.textAlign = "center";
-  ctx.fillText("CHOOSE LEVEL ▶", W/2, PLAY_START_BTN.y + 31); ctx.textAlign = "left";
+  ctx.fillText("CHOOSE HEROES ▶", W/2, PLAY_START_BTN.y + 31); ctx.textAlign = "left";
   ctx.fillStyle = "rgba(255,255,255,.12)"; rr(PLAY_BACK_BTN.x, PLAY_BACK_BTN.y, PLAY_BACK_BTN.w, PLAY_BACK_BTN.h, 12); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New"; ctx.textAlign = "center";
@@ -1196,7 +1276,8 @@ function die(){
 
 // --- character select ---
 // Carousel: one hero at a time, ◀ ▶ arrows to flip (Steve 2026-12-07) — new heroes just extend HEROES
-const cards = [{ x: W/2-160, y: 118, w: 320, h: 280 }];
+const cards = [{ x: W/2-160, y: 118, w: 320, h: 280 }]; // (legacy carousel box — unused since the 4-up hero grid)
+const HERO_CARDS = HEROES.map((h,i) => ({ x: W/2-412 + i*208, y: 112, w: 196, h: 240 }));
 const HERO_ARROWS = { left: { x: W/2-160-104, y: 222, w: 84, h: 72 }, right: { x: W/2+160+20, y: 222, w: 84, h: 72 } };
 const START_BTN = { x: W/2-150, y: 404, w: 300, h: 56 };
 cvs.addEventListener("pointerdown", e=>{
@@ -1204,10 +1285,10 @@ cvs.addEventListener("pointerdown", e=>{
   const r = cvs.getBoundingClientRect();
   const mx = (e.clientX - r.left) * (W / r.width), my = (e.clientY - r.top) * (H / r.height);
   if (state === "select"){
-    const c0 = cards[0];
-    if (mx>=c0.x && mx<=c0.x+c0.w && my>=c0.y && my<=c0.y+c0.h){ beep(660+heroIdx*120,.12,"square",.12); } // tapping the card just confirms the shown hero
-    if (mx>=HERO_ARROWS.left.x && mx<=HERO_ARROWS.left.x+HERO_ARROWS.left.w && my>=HERO_ARROWS.left.y && my<=HERO_ARROWS.left.y+HERO_ARROWS.left.h){ heroIdx = (heroIdx+HEROES.length-1)%HEROES.length; beep(500,.08,"square",.1); } // ◀ previous hero
-    if (mx>=HERO_ARROWS.right.x && mx<=HERO_ARROWS.right.x+HERO_ARROWS.right.w && my>=HERO_ARROWS.right.y && my<=HERO_ARROWS.right.y+HERO_ARROWS.right.h){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); } // ▶ next hero
+    for (let i=0;i<HERO_CARDS.length;i++){ // tap a hero: the focus seat claims it (one holder per hero)
+      const c = HERO_CARDS[i];
+      if (mx>=c.x && mx<=c.x+c.w && my>=c.y && my<=c.y+c.h){ const s = touchPickSeat(); selCur[s] = i; toggleSelClaim(s); }
+    }
     if (mx>=W-250 && mx<=W-40 && my>=24 && my<=64){ // difficulty toggle: EASY → MEDIUM → HARD → EASY (Josh 2026-12-04)
       if (easyMode){ easyMode = false; }        // easy -> medium
       else if (!hardMode){ hardMode = true; }   // medium -> hard
@@ -1223,7 +1304,7 @@ cvs.addEventListener("pointerdown", e=>{
     if (mx>=400 && mx<=570 && my>=488 && my<=530){ // wish wall
       wishReturn = "select"; state = "wish"; beep(880,.08,"triangle",.1);
     }
-    if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){ state = "players"; beep(760,.12,"triangle",.12); }
+    if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){ proceedToLevelSel(); }
   } else if (state === "title"){
     endTitle(); // any tap skips the intro
   } else if (state === "cut"){
@@ -1262,26 +1343,29 @@ cvs.addEventListener("pointerdown", e=>{
       }
     }
     if (mx>=BACK_BTN.x && mx<=BACK_BTN.x+BACK_BTN.w && my>=BACK_BTN.y && my<=BACK_BTN.y+BACK_BTN.h){
-      state = "select"; beep(300,.1,"square",.08);
+      gotoSelect(); beep(300,.1,"square",.08);
     }
   } else if (state === "players"){
+    for (let s=0;s<4;s++){ const r = PLAY_ROWS[s]; // tap a player row to cycle its input type
+      if (mx>=r.x && mx<=r.x+r.w && my>=r.y && my<=r.y+r.h){ seatFocus = s; cycleSeat(s); }
+    }
     if (mx>=PLAY_START_BTN.x && mx<=PLAY_START_BTN.x+PLAY_START_BTN.w && my>=PLAY_START_BTN.y && my<=PLAY_START_BTN.y+PLAY_START_BTN.h){
-      state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12);
+      applySeatConfig(); gotoSelect(false); beep(760,.12,"triangle",.12);
     }
     if (mx>=PLAY_BACK_BTN.x && mx<=PLAY_BACK_BTN.x+PLAY_BACK_BTN.w && my>=PLAY_BACK_BTN.y && my<=PLAY_BACK_BTN.y+PLAY_BACK_BTN.h){
-      state = "select"; beep(300,.1,"square",.08);
+      startTitle(); beep(300,.1,"square",.08);
     }
   } else if (paused){
     if (pauseSub === "code"){
       const br = { x: W/2-120, y: 360, w: 240, h: 48 };
       if (mx>=br.x && mx<=br.x+br.w && my>=br.y && my<=br.y+br.h){ pauseSub = null; }
     } else if (pauseSub === "players"){
-      for (let s=2;s<=4;s++){
+      for (let s=2;s<=4;s++){ // tap a seat row to cycle its input type (same as the controller select screen)
         const pr = { x: W/2-230, y: 190 + (s-2)*56, w: 460, h: 48 };
-        if (mx>=pr.x && mx<=pr.x+pr.w && my>=pr.y && my<=pr.y+pr.h && mates.find(mm => mm.seat === s)) dropSeat(s);
+        if (mx>=pr.x && mx<=pr.x+pr.w && my>=pr.y && my<=pr.y+pr.h){ cycleSeat(s-1); }
       }
       const pbr = { x: W/2-120, y: 366, w: 240, h: 48 };
-      if (mx>=pbr.x && mx<=pbr.x+pbr.w && my>=pbr.y && my<=pbr.y+pbr.h){ pauseSub = null; }
+      if (mx>=pbr.x && mx<=pbr.x+pbr.w && my>=pbr.y && my<=pbr.y+pbr.h){ closePlayersSub(); }
     } else if (pauseSub === "cuts"){
       const items = cutItems(), rects = cutRects();
       for (let i=0;i<items.length;i++){
@@ -1319,9 +1403,40 @@ cvs.addEventListener("pointerdown", e=>{
   }
 });
 function selectKey(e){
-  if (e.key === "ArrowLeft" || e.key === "a"){ heroIdx = (heroIdx+HEROES.length-1)%HEROES.length; beep(500,.08,"square",.1); }
-  if (e.key === "ArrowRight" || e.key === "d"){ heroIdx = (heroIdx+1)%HEROES.length; beep(600,.08,"square",.1); }
-  if (e.key === " " || e.key === "Enter"){ state = "players"; }
+  if (e.key === "ArrowLeft" || e.key === "a") moveSelCur(0,-1);
+  else if (e.key === "ArrowRight" || e.key === "d") moveSelCur(0,1);
+  else if (e.key === " " || e.key === "Enter") toggleSelClaim(0);
+  else if (e.key === "Escape" || e.key === "Backspace"){ state = "players"; }
+}
+// --- shared hero pick (Steve 2026-12-20): all four heroes shown; every player picks; one holder per hero ---
+let selCur = [0,0,0,0], selClaim = [null,null,null,null];
+let selSyncPending = false;
+const SEAT_COLORS = ["#f5e642","#7fd97f","#6fb7ff","#ff9f6e"];
+function gotoSelect(sync){ // sync=true: re-entry (keep current picks); sync=false: fresh pick from the players screen
+  if (sync === undefined) sync = true;
+  if (!sync){ selClaim = [null,null,null,null]; selCur = [0,0,0,0]; }
+  selSyncPending = sync; state = "select"; selT = 0;
+}
+function activeSeats(){ return [0,1,2,3].filter(seatActive); }
+function heroOwner(i){ return selClaim.findIndex((c,si) => c === i); }
+function moveSelCur(s,d){ selCur[s] = (selCur[s]+d+HEROES.length)%HEROES.length; beep(560,.06,"square",.08); }
+function toggleSelClaim(s){
+  const i = selCur[s], o = heroOwner(i);
+  if (o === s){ selClaim[s] = null; beep(240,.09,"square",.1); }
+  else if (o >= 0){ beep(180,.12,"square",.12); } // another player holds this hero
+  else { selClaim[s] = i; beep(760,.1,"triangle",.12); }
+}
+function allClaimed(){ return activeSeats().every(s => selClaim[s] !== null); }
+function proceedToLevelSel(){
+  if (!allClaimed()){ const waiting = activeSeats().filter(s => selClaim[s] === null).map(s => "P"+(s+1)).join(", ");
+    banner = "WAITING: " + waiting + " — LOCK IN A HERO!"; bannerT = 1.8; beep(200,.12,"square",.1); return; }
+  heroIdx = selClaim[0];
+  for (const m of mates){ if (selClaim[m.seat-1] !== null) m.skinIdx = selClaim[m.seat-1]; }
+  state = "levelsel"; selLevel = Math.min(selLevel, unlockedLevel); beep(760,.12,"triangle",.12);
+}
+function touchPickSeat(){ // seat a tap applies to: first active touch/key seat without a claim, else P1
+  for (const s of activeSeats()){ if (s>0 && (seatCfg[s] === "touch" || seatCfg[s] === "key") && selClaim[s] === null) return s; }
+  return 0;
 }
 function retryLevel(){
   if (state === "gameover"){ score = 0; levelStartScore = 0; state = "play"; loadLevel(1); }
@@ -1332,6 +1447,15 @@ function retryLevel(){
 
 // --- update ---
 // --- co-op buddy simulation: own physics, candy throws, stomp kills; respawns beside P1 when down ---
+function mateInput(m){ // input source per seat type: pad / keyboard / touchscreen mirror
+  const off = { l:false, r:false, jump:false, throwB:false };
+  if (m.inSrc){
+    if (m.inSrc.t === "pad") return padSnap[m.inSrc.i] || off;
+    if (m.inSrc.t === "key") return { l: keys["arrowleft"] || keys["a"], r: keys["arrowright"] || keys["d"], jump: keys[" "] || keys["w"] || keys["arrowup"], throwB: !!keys["x"] };
+    if (m.inSrc.t === "touch") return { l: !!tkeys["arrowleft"], r: !!tkeys["arrowright"], jump: !!tkeys[" "], throwB: !!tkeys["x"] };
+  }
+  return (m.padIdx >= 0 && padSnap[m.padIdx]) ? padSnap[m.padIdx] : off;
+}
 function updateMate(m, dt){
   const B = m.B;
   if (m.respT > 0){
@@ -1340,7 +1464,7 @@ function updateMate(m, dt){
     return;
   }
   B.invT = Math.max(0, B.invT - dt); B.stunT = Math.max(0, B.stunT - dt); B.throwCd = Math.max(0, B.throwCd - dt);
-  const g = (m.padIdx >= 0 && padSnap[m.padIdx]) ? padSnap[m.padIdx] : { l:false, r:false, jump:false, throwB:false };
+  const g = mateInput(m);
   const acc = 2600, fr = .82;
   if (B.stunT <= 0){ if (g.l){ B.vx -= acc*dt; B.face = -1; } if (g.r){ B.vx += acc*dt; B.face = 1; } }
   if (!g.l && !g.r) B.vx *= fr;
@@ -1453,7 +1577,7 @@ function update(dt){
   for (const m of mates) updateMate(m, dt); // co-op buddies move on their own pads
 
   // throw candy cane
-  if ((keys["x"] || GP.throwB) && !hero._xlock){
+  if (throwHeld() && !hero._xlock){
     hero._xlock = true;
     if (elfMode){ // elf hat: fling a ball — AOE burst on impact
       projectiles.push({x:hero.x+hero.w/2, y:hero.y+16, vx:hero.face*430, vy:-220, t:2.2, type:"ball", spin:0});
@@ -1479,7 +1603,7 @@ function update(dt){
       beep(900,.09,"square",.12);
     }
   }
-  if (!keys["x"] && !GP.throwB) hero._xlock = false;
+  if (!throwHeld()) hero._xlock = false;
 
   // projectiles
   for (const pr of projectiles){
@@ -2802,18 +2926,14 @@ function drawWorld(){
 }
 
 const OPENER_IMG = new Image(); OPENER_IMG.src = "xmas-scene-opener.jpg"; // scene art from the family Drive folder (Josh 2026-12-06)
+const BG_IMG = new Image(); BG_IMG.src = "veenter-bg.jpg"; // controller select + character select background (Steve 2026-12-20)
 function drawSelect(){
   const t = Date.now()/1000;
-  if (OPENER_IMG.complete && OPENER_IMG.naturalWidth){
-    // scene picture as the opener backdrop (cover-fit)
-    const sc = Math.max(W/OPENER_IMG.naturalWidth, H/OPENER_IMG.naturalHeight);
-    const dw = OPENER_IMG.naturalWidth*sc, dh = OPENER_IMG.naturalHeight*sc;
-    ctx.drawImage(OPENER_IMG, (W-dw)/2, (H-dh)/2, dw, dh);
-    ctx.fillStyle = "rgba(10,20,48,.45)"; ctx.fillRect(0,0,W,H); // readability veil
-  } else {
-    const g = ctx.createLinearGradient(0,0,0,H);
-    g.addColorStop(0, "#0a1430"); g.addColorStop(1, "#1d4a6e");
-    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  drawBgCover(BG_IMG, .45); // family background art (Steve 2026-12-20)
+  if (selSyncPending){ // entering the screen: claim each seat's current hero so re-picking works
+    selSyncPending = false;
+    selClaim[0] = heroIdx;
+    for (const m of mates) selClaim[m.seat-1] = m.skinIdx;
   }
   ctx.fillStyle = "#fff";
   for (const s of snow){ ctx.beginPath(); ctx.arc(s.x, (s.y + Date.now()/40*s.v)%H, s.s, 0, 7); ctx.fill(); }
@@ -2822,31 +2942,36 @@ function drawSelect(){
   ctx.fillText("VEENTER GAMES", W/2, 66);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
   ctx.fillText("Save Santa's presents!", W/2, 96);
-  // carousel: only the selected hero is shown (Steve 2026-12-07)
+  // all four heroes shown at once; every active player picks; one holder per hero (Steve 2026-12-20)
   {
-    const c = cards[0], H2 = HEROES[heroIdx];
-    ctx.fillStyle = "rgba(245,230,102,.16)"; rr(c.x, c.y, c.w, c.h, 14); ctx.fill();
-    ctx.strokeStyle = "#f5e642"; ctx.lineWidth = 4; ctx.stroke();
-    // character anchored high & scaled down so it sits INSIDE the box, not below it (Steve 2026-12-07)
-    const hop = Math.abs(Math.sin(t*4))*8;
-    ctx.save(); ctx.translate(c.x + c.w/2 + H2.poseDx, c.y + 125 - hop);
-    ctx.scale(H2.poseScale*0.75, H2.poseScale*0.75);
-    drawHero(0, 0, 1, t*3 + heroIdx, heroIdx);
-    ctx.restore();
-    ctx.fillStyle = "#fff"; ctx.font = "bold 22px Courier New";
-    ctx.fillText(H2.name + " ✓", c.x+c.w/2, c.y + 232);
-    ctx.fillStyle = "#f5e642"; ctx.font = "14px Courier New";
-    ctx.fillText("Best: " + (bestScores[heroIdx]||0), c.x+c.w/2, c.y + 258);
-    ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
-    ctx.fillText("hero " + (heroIdx+1) + " / " + HEROES.length, c.x+c.w/2, c.y + 276);
-    // ◀ ▶ arrows on either side
-    for (const side of ["left","right"]){
-      const a = HERO_ARROWS[side];
-      ctx.fillStyle = "rgba(255,255,255,.14)"; rr(a.x, a.y, a.w, a.h, 12); ctx.fill();
-      ctx.strokeStyle = "rgba(245,230,102,.8)"; ctx.lineWidth = 3; ctx.stroke();
-      ctx.fillStyle = "#f5e642"; ctx.font = "bold 40px Courier New";
-      ctx.fillText(side === "left" ? "◀" : "▶", a.x + a.w/2, a.y + a.h/2 + 14);
+    for (let i=0;i<HERO_CARDS.length;i++){
+      const c = HERO_CARDS[i], owner = heroOwner(i);
+      const cursors = [0,1,2,3].filter(s => seatActive(s) && selCur[s] === i);
+      ctx.fillStyle = owner >= 0 ? "rgba(245,230,102,.16)" : "rgba(255,255,255,.08)";
+      rr(c.x, c.y, c.w, c.h, 14); ctx.fill();
+      ctx.strokeStyle = owner >= 0 ? SEAT_COLORS[owner] : "rgba(255,255,255,.35)";
+      ctx.lineWidth = owner >= 0 ? 4 : 2; ctx.stroke();
+      const hop = Math.abs(Math.sin(t*4))*8;
+      ctx.save(); ctx.translate(c.x + c.w/2 + HEROES[i].poseDx, c.y + 108 - hop);
+      ctx.scale(HEROES[i].poseScale*0.55, HEROES[i].poseScale*0.55);
+      drawHero(0, 0, 1, t*3 + i, i);
+      ctx.restore();
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fff"; ctx.font = "bold 16px Courier New";
+      ctx.fillText(HEROES[i].name, c.x + c.w/2, c.y + 196);
+      if (owner >= 0){ ctx.fillStyle = SEAT_COLORS[owner]; ctx.font = "bold 15px Courier New"; ctx.fillText("P" + (owner+1) + " \u2713", c.x + c.w/2, c.y + 220); }
+      else { ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.font = "13px Courier New"; ctx.fillText("open", c.x + c.w/2, c.y + 220); }
+      cursors.forEach((s,k) => { // whose cursor is resting here
+        ctx.fillStyle = SEAT_COLORS[s]; ctx.font = "bold 13px Courier New";
+        ctx.fillText("\u25b2P" + (s+1), c.x + 30 + k*34, c.y + 18);
+      });
+      ctx.textAlign = "left";
     }
+    const waiting = activeSeats().filter(s => selClaim[s] === null).map(s => "P" + (s+1));
+    ctx.textAlign = "center";
+    ctx.fillStyle = waiting.length ? "#ff9f6e" : "#7fd97f"; ctx.font = "bold 16px Courier New";
+    ctx.fillText(waiting.length ? ("waiting: " + waiting.join(", ") + " \u2014 lock in a hero") : "all heroes locked in!", W/2, 376);
+    ctx.textAlign = "left";
   }
   // big visible START button (works for touch)
   const hot = selT % 1 < .6;
@@ -2873,9 +2998,9 @@ function drawSelect(){
   ctx.strokeStyle = "rgba(245,230,102,.7)"; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.fillText("💡 WISHES", 485, 515);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
-  ctx.fillText("pick a hero • tap START, SPACE, or gamepad A", W/2, 524);
+  ctx.fillText("\u25c0 \u25b6 browse \u2022 SPACE / gamepad A lock in \u2022 tap a hero \u2022 every player picks, one hero each", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v37 — clean initials check", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v38 — controller select + shared hero pick", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -3045,16 +3170,15 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
       ctx.fillStyle = "#f5e642"; ctx.font = "bold 26px Courier New"; ctx.textAlign = "center";
       ctx.fillText("PLAYERS", W/2, 160); ctx.textAlign = "left";
       ctx.fillStyle = "#a8d8ff"; ctx.font = "14px Courier New"; ctx.textAlign = "center";
-      ctx.fillText("🎮 " + padSnap.filter(Boolean).length + " controller(s) detected — press A on a controller to join", W/2, 188); ctx.textAlign = "left";
+      ctx.fillText("🎮 " + padSnap.filter(Boolean).length + " controller(s) detected — press A on a controller to join the first empty seat", W/2, 188); ctx.textAlign = "left";
       for (let s=2;s<=4;s++){
         const pr = { x: W/2-230, y: 190 + (s-2)*56, w: 460, h: 48 };
-        const m = mates.find(mm => mm.seat === s);
         const sel = pauseSel3 === s-2;
-        ctx.fillStyle = sel ? "rgba(245,230,102,.22)" : (m ? "rgba(245,230,102,.10)" : "rgba(255,255,255,.06)");
+        ctx.fillStyle = sel ? "rgba(245,230,102,.22)" : (seatActive(s-1) ? "rgba(245,230,102,.10)" : "rgba(255,255,255,.06)");
         rr(pr.x, pr.y, pr.w, pr.h, 12); ctx.fill();
-        ctx.strokeStyle = sel ? "#f5e642" : (m ? "rgba(245,230,102,.6)" : "rgba(255,255,255,.3)"); ctx.lineWidth = sel ? 4 : 2; ctx.stroke();
-        ctx.fillStyle = m ? "#fff" : "rgba(255,255,255,.55)"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
-        ctx.fillText(m ? ("P" + s + " — CONTROLLER " + (m.padIdx+1) + " · " + HEROES[m.skinIdx].name + "  (ENTER: leave)") : ("P" + s + " — PRESS A ON A CONTROLLER TO JOIN"), W/2, pr.y + 30);
+        ctx.strokeStyle = sel ? "#f5e642" : (seatActive(s-1) ? "rgba(245,230,102,.6)" : "rgba(255,255,255,.3)"); ctx.lineWidth = sel ? 4 : 2; ctx.stroke();
+        ctx.fillStyle = seatActive(s-1) ? "#fff" : "rgba(255,255,255,.55)"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
+        ctx.fillText(seatLabel(s-1) + "  (A / TAP: change)", W/2, pr.y + 30);
         ctx.textAlign = "left";
       }
       const pbr = { x: W/2-120, y: 366, w: 240, h: 48 };
