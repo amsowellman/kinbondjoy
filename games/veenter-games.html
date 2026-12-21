@@ -38,7 +38,7 @@
   <canvas id="game" width="960" height="540"></canvas>
   <div id="hud"></div>
 </div>
-<div id="hint"><span id="keysHint">Arrows / A-D / gamepad move &nbsp;•&nbsp; Space / W / Up / gamepad A = jump (double-jump!) &nbsp;•&nbsp; X / gamepad X = throw candy cane &nbsp;•&nbsp; P = pause &nbsp;•&nbsp; M = mute</span><span id="touchHint">Use the buttons to move, jump (double-jump!) &amp; throw candy canes • tap screen to retry</span></div>
+<div id="hint"><span id="keysHint">Arrows / A-D / gamepad move &nbsp;•&nbsp; Space / W / Up / gamepad A = jump (double-jump!) &nbsp;•&nbsp; X / gamepad X = throw candy cane &nbsp;•&nbsp; Z / gamepad L1 = punch &nbsp;•&nbsp; P = pause &nbsp;•&nbsp; M = mute</span><span id="touchHint">Use the buttons to move, jump (double-jump!) &amp; throw candy canes • tap screen to retry</span></div>
 <div id="rotate">🔄 Rotate to landscape to save the holidays 🎄</div>
 <div id="cut"><video id="cutv" playsinline></video></div>
 <button id="cutSkip">Skip ▶</button>
@@ -48,7 +48,7 @@
     <div class="btn" id="bL">◀</div><div class="btn" id="bR">▶</div>
   </div>
   <div class="grp">
-    <div class="btn" id="bS">🍬</div><div class="btn" id="bJ">⤒</div><div class="btn" id="bW" style="width:11vw;height:11vw;max-width:60px;max-height:60px;font-size:min(5vw,26px)">🔄</div>
+    <div class="btn" id="bS">🍬</div><div class="btn" id="bJ">⤒</div><div class="btn" id="bPn">🥊</div><div class="btn" id="bW" style="width:11vw;height:11vw;max-width:60px;max-height:60px;font-size:min(5vw,26px)">🔄</div>
   </div>
 </div>
 <div class="btn" id="bP" style="position:fixed;top:8px;left:50%;transform:translateX(-50%);width:9vw;height:9vw;max-width:44px;max-height:44px;font-size:min(4.5vw,22px);opacity:.8;">⏸</div>
@@ -416,7 +416,7 @@ function bindBtn(id, code){
   el.addEventListener("mouseleave", off);
 }
 bindBtn("bL","arrowleft"); bindBtn("bR","arrowright");
-bindBtn("bJ"," "); bindBtn("bS","x");
+bindBtn("bJ"," "); bindBtn("bS","x"); bindBtn("bPn","z"); // punch (Steve 2026-12-20)
 document.getElementById("bW").addEventListener("touchstart", e=>{ e.preventDefault(); cycleWeapon(); }, {passive:false});
 document.getElementById("bW").addEventListener("mousedown", ()=>cycleWeapon());
 document.getElementById("bP").addEventListener("touchstart", e=>{ e.preventDefault(); if (state==="play") paused = !paused; }, {passive:false});
@@ -461,6 +461,10 @@ function throwHeld(){ const s = p1Src(); const kb = !!keys["x"], tc = !!tkeys["x
   if (s.kb) return kb; if (s.tc) return tc;
   if (s.pad !== undefined) return padSnap[s.pad] ? padBtn(s.pad,"t") : (kb || tc || GP.throwB);
   return kb || tc || GP.throwB; }
+function punchHeld(){ const s = p1Src(); const kb = !!keys["z"], tc = !!tkeys["z"];
+  if (s.kb) return kb; if (s.tc) return tc;
+  if (s.pad !== undefined) return padSnap[s.pad] ? padBtn(s.pad,"p") : (kb || tc || GP.punch);
+  return kb || tc || GP.punch; }
 // --- gamepad (touchscreen / keyboard / gamepad all supported) ---
 const GP = { l:false, r:false, jump:false, throwB:false, aPrev:false, startPrev:false, lPrev:false, rPrev:false, yPrev:false, xPrev:false, uPrev:false, dPrev:false };
 function pollGamepad(){
@@ -477,6 +481,7 @@ function pollGamepad(){
         r: ax > 0.3 || !!(g.buttons[15] && g.buttons[15].pressed),
         jump: !!(g.buttons[0]&&g.buttons[0].pressed) || !!(g.buttons[1]&&g.buttons[1].pressed) || !!(g.buttons[12]&&g.buttons[12].pressed),
         throwB: !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[3]&&g.buttons[3].pressed) || !!(g.buttons[5]&&g.buttons[5].pressed),
+        punch: !!(g.buttons[4]&&g.buttons[4].pressed) || !!(g.buttons[7]&&g.buttons[7].pressed), // L1 / ZR = punch (Steve 2026-12-20)
         start: !!(g.buttons[9] && g.buttons[9].pressed),
         du: !!(g.buttons[12] && g.buttons[12].pressed) || (g.axes[1]||0) < -0.5,
         dd: !!(g.buttons[13] && g.buttons[13].pressed) || (g.axes[1]||0) > 0.5,
@@ -793,7 +798,7 @@ let selT = 0, deadT = 0, winT = 0;
 if (!/[?&]notitle\b/.test(location.search)) startTitle(); // fly the title card in on first page load (?notitle skips it for tests)
 let score = 0, hp = 5, maxHP = 5, canes = 3;
 let level = 1, levelStartScore = 0; // score banked when the current level began (Josh 2026-12-05 death rules)
-let hero = { x:100, y:400, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0 };
+let hero = { x:100, y:400, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0, punchCd:0, punchAnim:0, _plock:false };
 // --- couch co-op (Steve 2026-12-19): P1 = keyboard (+ first unclaimed controller); P2-P4 join by pressing A on their own pad ---
 let mates = [];        // { B: body, skinIdx, padIdx, seat, respT }
 let padClaims = {};    // padIndex -> seat number (2..4)
@@ -826,7 +831,49 @@ function applySeatConfig(){ // rebuild the live roster from the controller selec
   }
 }
 function closePlayersSub(){ pauseSub = null; pauseSel3 = 0; applySeatConfig(); }
-function makeHeroBody(x, y){ return { x, y, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0, stunT:0, hp:5, invT:0, _jlock:false, _xlock:false, throwCd:0 }; }
+// --- primary player (Steve 2026-12-20): halo + camera follow; rotates when the leader is down ---
+let primarySeat = 1;
+function primaryBody(){ if (primarySeat === 1) return hero; const m = mates.find(mm => mm.seat === primarySeat); return m ? m.B : hero; }
+function camTargetX(){ return Math.max(0, Math.min(worldEnd - W, primaryBody().x - W*0.4)); }
+function setPrimary(s){ if (primarySeat === s) return; primarySeat = s; banner = "P" + s + " LEADS THE WAY!"; bannerT = 2; beep(880,.15,"triangle",.12); }
+function rotatePrimaryIfDown(){
+  let down;
+  if (primarySeat === 1) down = hp <= 0;
+  else { const m = mates.find(mm => mm.seat === primarySeat); down = !m || m.respT > 0; }
+  if (!down) return;
+  for (const s of [1,2,3,4]){
+    if (s === primarySeat) continue;
+    if (s === 1){ if (hp > 0){ setPrimary(1); return; } }
+    else { const m = mates.find(mm => mm.seat === s); if (m && m.respT <= 0){ setPrimary(s); return; } }
+  }
+}
+// --- punch (Steve 2026-12-20): hits + pushes back at the same time ---
+function punchHit(B, face){
+  const box = { x: face > 0 ? B.x + B.w - 4 : B.x - 44, y: B.y + 2, w: 48, h: B.h - 4 };
+  let hitAny = false;
+  for (const e of enemies){
+    if (e.dead || e.good) continue;
+    if (aabb(box, { x:e.x-24, y:e.y-52, w:48, h:52 })){
+      hitAny = true; e.hp--; e.x += face*20; e.dir = face; // damage + knockback
+      if (e.hp <= 0 && !e.dead){ e.dead = true; score += 25; }
+    }
+  }
+  if (boss && !boss.dead && aabb(box, boss)){
+    hitAny = true;
+    if (boss.hurtT <= 0){ boss.hp -= 1; boss.hurtT = .6; noiseBurst(.15,.2); }
+  }
+  if (B !== hero && aabb(box, hero)){ hero.vx = face*260; hero.vy = Math.min(hero.vy, -120); hitAny = true; } // shove teammates, no damage
+  for (const m of mates){ const B2 = m.B; if (B2 === B || m.respT > 0) continue;
+    if (aabb(box, B2)){ B2.vx = face*260; B2.vy = Math.min(B2.vy, -120); hitAny = true; } }
+  if (hitAny){ noiseBurst(.1,.12); beep(240,.08,"square",.12); vib(15); }
+}
+function doPunchTick(B, held, dt, face){
+  B.punchCd = Math.max(0, (B.punchCd||0) - dt);
+  B.punchAnim = Math.max(0, (B.punchAnim||0) - dt);
+  if (held && !B._plock && (B.punchCd||0) <= 0){ B._plock = true; B.punchCd = .4; B.punchAnim = .18; punchHit(B, face); }
+  if (!held) B._plock = false;
+}
+function makeHeroBody(x, y){ return { x, y, w:44, h:52, vx:0, vy:0, onGround:false, face:1, jumps:0, walk:0, stunT:0, hp:5, invT:0, _jlock:false, _xlock:false, throwCd:0, punchCd:0, punchAnim:0, _plock:false }; }
 function addMate(padIdx, quiet){
   if (mates.length >= 3) return null;
   const used = [heroIdx, ...mates.map(m => m.skinIdx)];
@@ -1295,13 +1342,10 @@ cvs.addEventListener("pointerdown", e=>{
       else { hardMode = false; easyMode = true; } // hard -> easy
       saveProgress(); beep(easyMode?740:hardMode?300:440,.12,"square",.12);
     }
-    if (mx>=40 && mx<=210 && my>=488 && my<=530){ // codeword entry
-      codeEntry = ""; codeMsg = ""; codeCursor = 0; state = "codescr"; beep(600,.08,"square",.1);
-    }
-    if (mx>=220 && mx<=390 && my>=488 && my<=530){ // leaderboard
+    if (mx>=40 && mx<=210 && my>=488 && my<=530){ // leaderboard (codeword button removed from select, Steve 2026-12-20)
       boardReturn = "select"; remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1);
     }
-    if (mx>=400 && mx<=570 && my>=488 && my<=530){ // wish wall
+    if (mx>=220 && mx<=390 && my>=488 && my<=530){ // wish wall
       wishReturn = "select"; state = "wish"; beep(880,.08,"triangle",.1);
     }
     if (mx>=START_BTN.x && mx<=START_BTN.x+START_BTN.w && my>=START_BTN.y && my<=START_BTN.y+START_BTN.h){ proceedToLevelSel(); }
@@ -1451,8 +1495,8 @@ function mateInput(m){ // input source per seat type: pad / keyboard / touchscre
   const off = { l:false, r:false, jump:false, throwB:false };
   if (m.inSrc){
     if (m.inSrc.t === "pad") return padSnap[m.inSrc.i] || off;
-    if (m.inSrc.t === "key") return { l: keys["arrowleft"] || keys["a"], r: keys["arrowright"] || keys["d"], jump: keys[" "] || keys["w"] || keys["arrowup"], throwB: !!keys["x"] };
-    if (m.inSrc.t === "touch") return { l: !!tkeys["arrowleft"], r: !!tkeys["arrowright"], jump: !!tkeys[" "], throwB: !!tkeys["x"] };
+    if (m.inSrc.t === "key") return { l: keys["arrowleft"] || keys["a"], r: keys["arrowright"] || keys["d"], jump: keys[" "] || keys["w"] || keys["arrowup"], throwB: !!keys["x"], punch: !!keys["z"] };
+    if (m.inSrc.t === "touch") return { l: !!tkeys["arrowleft"], r: !!tkeys["arrowright"], jump: !!tkeys[" "], throwB: !!tkeys["x"], punch: !!tkeys["z"] };
   }
   return (m.padIdx >= 0 && padSnap[m.padIdx]) ? padSnap[m.padIdx] : off;
 }
@@ -1494,6 +1538,7 @@ function updateMate(m, dt){
     beep(900,.09,"square",.12);
   }
   if (!g.throwB) B._xlock = false;
+  doPunchTick(B, g.punch, dt, B.face); // punch (Steve 2026-12-20)
   for (const hz of hazards){
     const hb = { x:hz.x, y:hz.y, w:hz.w, h:hz.h };
     if (!aabb(B, hb)) continue;
@@ -1604,6 +1649,7 @@ function update(dt){
     }
   }
   if (!throwHeld()) hero._xlock = false;
+  doPunchTick(hero, punchHeld(), dt, hero.face); // punch (Steve 2026-12-20)
 
   // projectiles
   for (const pr of projectiles){
@@ -1710,6 +1756,23 @@ function update(dt){
     for (const c of coins){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; score += 10; beep(1040+Math.random()*200,.07,"triangle",.1); } }
     for (const c of hearts){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; m.B.hp = Math.min(maxHPFor(), m.B.hp+2); beep(520,.2,"sine",.15); } }
     for (const c of canePicks){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; canes += 3; score += 5; beep(880,.1,"square",.12); } }
+    for (const c of jetpacks){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 46){ c.got = true; jetpackT = 5; beep(300,.4,"sawtooth",.12); } } // buddies fuel the shared jetpack
+    for (const pu of powerups){ // buddies pick up every power-up; team-wide effects (Steve 2026-12-20)
+      if (!pu.got && Math.hypot(pu.x-bx, pu.y-by) < 44){
+        pu.got = true; score += 25; vib(20);
+        if (pu.type === "L"){ lemonT = 10; banner = "\ud83c\udf8b LEMON WATER! SUPER SPEED + JUMP (10s)"; }
+        else if (pu.type === "E"){ eggT = 15; banner = "\ud83e\udd5a SUPER PROTEIN! DOUBLE SIZE!"; }
+        else if (pu.type === "R"){ roses++; banner = "\ud83c\udf39 ROSE! TOUCH A BADDIE TO TURN IT GOOD"; }
+        else if (pu.type === "P"){ peaceT = 10; banner = "\u269d\ufe0f PEACE! INVULNERABLE 10s"; }
+        else if (pu.type === "T"){ waves += 10; weaponIdx = 1; banner = "\ud83c\udf0a ROLL TIDE! 10 WAVES"; }
+        else if (pu.type === "B"){ bolts += 10; weaponIdx = 2; banner = "\u26a1 LIGHTNING! 10 BOLTS"; }
+        else if (pu.type === "F"){ elfMode = true; banner = "\ud83e\udddd ELF HAT! FLING BALLS UNTIL HIT"; }
+        else if (pu.type === "W"){ arrows += 12; weaponIdx = 3; banner = "\ud83c\udff9 HOLIDAY BOW! 12 RAINBOW ARROWS"; }
+        else if (pu.type === "C"){ candyArrows += 10; weaponIdx = 4; banner = "\ud83c\udf80 CANDY-CANE BOW! 10 CONFETTI ARROWS"; }
+        bannerT = 2.5;
+        beep(700,.1,"triangle",.12); beep(1000,.12,"triangle",.1);
+      }
+    }
     for (const hpx of hiddenPresents){ if (!hpx.got && Math.hypot(hpx.x-bx, hpx.y-by) < 42){ hpx.got = true; hiddenGot++; score += 100; beep(1320,.1,"triangle",.12); vib(15); if (hiddenGot === 5){ score += 500; banner = "ALL 5 HIDDEN PRESENTS! +500"; bannerT = 3; } } }
   }
   // family-designed power-ups
@@ -1949,8 +2012,26 @@ function update(dt){
   }
 
   // camera
-  const target = Math.max(0, Math.min(worldEnd - W, hero.x - W*0.4));
+  const target = camTargetX();
   camX += (target - camX) * Math.min(1, dt*6);
+
+  rotatePrimaryIfDown();
+  // offscreen secondaries (including P1 when not primary) warp to the primary (Steve 2026-12-20)
+  if (state === "play"){
+    const pb = primaryBody();
+    const roster = [[hero, 1]].concat(mates.map(m => [m.B, m.seat]));
+    for (const ent of roster){
+      const B = ent[0], seat = ent[1];
+      if (seat === primarySeat) continue;
+      if (seat !== 1){ const mm = mates.find(x => x.B === B); if (mm && mm.respT > 0) continue; }
+      if (B.x + B.w < camX - 60 || B.x > camX + W + 60 || B.y > H + 40){
+        B.x = Math.max(10, pb.x + (B.x <= pb.x ? -52 : 52)); B.y = pb.y - 10;
+        B.vx = 0; B.vy = 0; if (B.jumps !== undefined) B.jumps = 0;
+        B.invT = 1.2;
+        confettiBurst(B.x + 22, B.y + 20); beep(700,.1,"triangle",.1);
+      }
+    }
+  }
 }
 
 // --- drawing helpers ---
@@ -2989,18 +3070,14 @@ function drawSelect(){
   // codeword restore + leaderboard buttons (bottom left)
   ctx.fillStyle = "rgba(255,255,255,.12)"; rr(40, 488, 170, 42, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.stroke();
-  ctx.fillStyle = "#fff"; ctx.font = "bold 16px Courier New";
-  ctx.fillText("🔑 CODE", 125, 515);
-  ctx.fillStyle = "rgba(255,255,255,.12)"; rr(220, 488, 170, 42, 10); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.stroke();
-  ctx.fillStyle = "#fff"; ctx.fillText("🏆 BOARD", 305, 515);
-  ctx.fillStyle = "rgba(245,230,102,.25)"; rr(400, 488, 170, 42, 10); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.fillText("🏆 BOARD", 125, 515);
+  ctx.fillStyle = "rgba(245,230,102,.25)"; rr(220, 488, 170, 42, 10); ctx.fill();
   ctx.strokeStyle = "rgba(245,230,102,.7)"; ctx.stroke();
-  ctx.fillStyle = "#fff"; ctx.fillText("💡 WISHES", 485, 515);
+  ctx.fillStyle = "#fff"; ctx.fillText("💡 WISHES", 305, 515);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("\u25c0 \u25b6 browse \u2022 SPACE / gamepad A lock in \u2022 tap a hero \u2022 every player picks, one hero each", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v38 — controller select + shared hero pick", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v39 — punch + primary player", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -3031,12 +3108,39 @@ function draw(){
     ctx.scale(1.9, 1.9); ctx.translate(-(hero.x - camX + hero.w/2), -(hero.y + hero.h));
   }
   drawHero(hero.x - camX, hero.y, hero.face, hero.walk, heroIdx);
+  if (eggT > 0) ctx.restore(); // BUGFIX: egg-power scale must not swallow the buddies (drew huge, looked like sinking through the floor)
   for (const m of mates){ // co-op buddies with seat tags (Steve 2026-12-19)
     if (m.respT > 0) continue;
     drawHero(m.B.x - camX, m.B.y, m.B.face, m.B.walk, m.skinIdx, m.B.invT);
     ctx.fillStyle = "#fff"; ctx.font = "bold 11px Courier New"; ctx.textAlign = "center";
     ctx.fillText("P" + m.seat, m.B.x - camX + m.B.w/2, m.B.y - 8);
     ctx.textAlign = "left";
+  }
+  // primary halo: rotating multicolor ring above the leader (Steve 2026-12-20)
+  {
+    const pb = primaryBody();
+    const hx = pb.x - camX + pb.w/2, hy = pb.y - 16, tt = Date.now()/1000;
+    ctx.lineWidth = 4;
+    for (let i=0;i<6;i++){
+      ctx.strokeStyle = "hsl(" + ((tt*140 + i*60) % 360) + ",90%,60%)";
+      ctx.beginPath(); ctx.arc(hx, hy, 16, tt*3 + i*1.05, tt*3 + i*1.05 + .8); ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+  }
+  // punch flash
+  {
+    const flashes = [[hero, hero.face]].concat(mates.filter(m => m.respT <= 0).map(m => [m.B, m.B.face]));
+    for (const pair of flashes){
+      const B = pair[0], face = pair[1];
+      if (!(B.punchAnim > 0)) continue;
+      const k = B.punchAnim / .18;
+      const fx = B.x - camX + B.w/2 + face*(30 + (1-k)*16), fy = B.y + 22;
+      ctx.fillStyle = "rgba(255,255,255," + (k*.9).toFixed(2) + ")";
+      ctx.beginPath(); ctx.arc(fx, fy, 10, 0, 7); ctx.fill();
+      ctx.strokeStyle = "rgba(255,233,168," + (k*.8).toFixed(2) + ")"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(fx - face*10, fy, 15, face > 0 ? -.9 : 2.2, face > 0 ? .9 : 4.1); ctx.stroke();
+      ctx.lineWidth = 1;
+    }
   }
   // held candy-cane bow (the family's real bow, Steve 2026-12-17)
   if (state === "play" && weaponIdx === 4 && candyArrows > 0 && !elfMode && CNBOW_IMG.complete && CNBOW_IMG.naturalWidth){
