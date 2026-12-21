@@ -38,6 +38,10 @@
     display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .size.sel { border-color: var(--accent); background: #55449f; }
   .dot { border-radius: 50%; background: #fff; }
+  .filter { background:#3d2f7d; color:#fff; border:2px solid #5a48b8; border-radius:999px;
+    padding:7px 14px; font-family:inherit; font-size:13px; cursor:pointer; }
+  .filter.sel { background:var(--accent2); border-color:var(--accent); font-weight:bold; }
+  .filter-clear { background:#241a52; color:#9db4c9; border-style:dashed; }
   .desc-row { margin-top: 10px; display: flex; gap: 8px; }
   input[type=text] { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 12px; border: 3px solid #5a48b8;
     background: #241a52; color: #fff; font-family: inherit; font-size: 16px; outline: none; }
@@ -92,16 +96,10 @@
       <button class="btn" id="cropApply">✂️ Crop it!</button>
       <button class="btn secondary" id="cropCancel">✕ Never mind</button>
     </div>
-    <div class="desc-row">
-      <input type="text" id="desc" maxlength="300" placeholder="What do you want changed? Leave empty + 'Keep it as drawn' for no changes" autocomplete="off">
-      <select id="style" style="padding:12px 10px;border-radius:12px;border:3px solid #5a48b8;background:#241a52;color:#fff;font-family:inherit;font-size:15px;outline:none">
-        <option value="none" selected>🎨 Keep it as drawn (no edits)</option>
-        <option value="ghibli">🖌️ Ghibli / watercolor</option>
-        <option value="photo">📷 Photorealistic</option>
-        <option value="cartoon">😊 Bright cartoon</option>
-        <option value="pixel">👾 Pixel art</option>
-      </select>
-      <button class="btn" id="go">✨ Bring it to life!</button>
+    <div class="desc-row" style="flex-wrap:wrap">
+      <input type="text" id="desc" style="flex:1 1 100%" maxlength="300" placeholder="Optional: describe changes — or just pick a look below" autocomplete="off">
+      <div class="filters" id="filters" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+      <button class="btn" id="go" style="margin-top:8px">✨ Bring it to life!</button>
     </div>
     <p class="msg" id="msg"></p>
   </div>
@@ -342,6 +340,35 @@
   pad.addEventListener("pointercancel", end);
 
   // ---- stages ----
+  var FILTERS = [
+    ["none", "🚫 No changes"],
+    ["ghibli", "🖌️ Watercolor storybook"],
+    ["anime", "🎌 Anime"],
+    ["photo", "📷 Photorealistic"],
+    ["cartoon", "😊 Bright cartoon"],
+    ["pixel", "👾 Pixel art"],
+    ["comic", "💥 Comic book"],
+    ["crayon", "🖍️ Crayon"],
+    ["chalk", "🎨 Chalk pastel"],
+    ["oil", "🖼️ Oil painting"],
+    ["sketch", "✏️ Pencil sketch"],
+    ["watercolor", "💧 Watercolor"],
+    ["pop", "🌟 Pop art"]
+  ];
+  var filtersBox = document.getElementById("filters");
+  FILTERS.forEach(function (f, i) {
+    var b = document.createElement("button");
+    b.className = "filter" + (i === 0 ? " sel filter-clear" : "");
+    b.textContent = f[1];
+    b.dataset.style = f[0];
+    b.type = "button";
+    b.addEventListener("click", function () {
+      [].forEach.call(filtersBox.children, function (x) { x.classList.remove("sel"); });
+      b.classList.add("sel");
+    });
+    filtersBox.appendChild(b);
+  });
+
   var drawStage = document.getElementById("drawStage");
   var resultStage = document.getElementById("resultStage");
   var msg = document.getElementById("msg");
@@ -360,12 +387,13 @@
 
   goBtn.addEventListener("click", function () {
     var desc = document.getElementById("desc").value.trim();
-    var style = document.getElementById("style").value;
+    var style = "none";
+    var sel = document.querySelector(".filter.sel:not(.filter-clear)");
+    if (sel) style = sel.dataset.style;
     if (!desc && style === "none") {
-      showMsg("Type what you want (or leave it empty to keep your drawing exactly as it is — just pick 'Keep it as drawn').", "err");
+      showMsg("Type what you want, or tap a look below — or tap 'No changes' to keep your drawing exactly as it is. ✏️", "err");
       return;
     }
-    if (!desc) { /* empty + a style = keep drawing, just restyle it */ }
 
     // quick sanity: is there actual ink on the page?
     var d = ctx.getImageData(0, 0, W, H).data, ink = 0;
