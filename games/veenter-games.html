@@ -38,7 +38,7 @@
   <canvas id="game" width="960" height="540"></canvas>
   <div id="hud"></div>
 </div>
-<div id="hint"><span id="keysHint">Arrows / A-D / gamepad move &nbsp;•&nbsp; Space / W / Up / gamepad A = jump (double-jump!) &nbsp;•&nbsp; X / gamepad X = throw candy cane &nbsp;•&nbsp; Z / gamepad L1 = punch &nbsp;•&nbsp; P = pause &nbsp;•&nbsp; M = mute</span><span id="touchHint">Use the buttons to move, jump (double-jump!) &amp; throw candy canes • tap screen to retry</span></div>
+<div id="hint"><span id="keysHint">Arrows / A-D / gamepad move &nbsp;•&nbsp; Space / W / Up / gamepad A = jump (double-jump!) &nbsp;•&nbsp; X / gamepad X·LT·LB = throw &nbsp;•&nbsp; Z / gamepad B·RB = punch &nbsp;•&nbsp; P = pause &nbsp;•&nbsp; M = mute</span><span id="touchHint">Use the buttons to move, jump (double-jump!) &amp; throw candy canes • tap screen to retry</span></div>
 <div id="rotate">🔄 Rotate to landscape to save the holidays 🎄</div>
 <div id="cut"><video id="cutv" playsinline></video></div>
 <button id="cutSkip">Skip ▶</button>
@@ -479,9 +479,9 @@ function pollGamepad(){
       padSnap[pi] = {
         l: ax < -0.3 || !!(g.buttons[14] && g.buttons[14].pressed),
         r: ax > 0.3 || !!(g.buttons[15] && g.buttons[15].pressed),
-        jump: !!(g.buttons[0]&&g.buttons[0].pressed) || !!(g.buttons[1]&&g.buttons[1].pressed) || !!(g.buttons[12]&&g.buttons[12].pressed),
-        throwB: !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[3]&&g.buttons[3].pressed) || !!(g.buttons[5]&&g.buttons[5].pressed),
-        punch: !!(g.buttons[4]&&g.buttons[4].pressed) || !!(g.buttons[7]&&g.buttons[7].pressed), // L1 / ZR = punch (Steve 2026-12-20)
+        jump: !!(g.buttons[0]&&g.buttons[0].pressed) || !!(g.buttons[12]&&g.buttons[12].pressed),
+        throwB: !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[3]&&g.buttons[3].pressed) || !!(g.buttons[6]&&g.buttons[6].pressed) || !!(g.buttons[4]&&g.buttons[4].pressed), // X / Y / LT / LB = shoot
+        punch: !!(g.buttons[1]&&g.buttons[1].pressed) || !!(g.buttons[5]&&g.buttons[5].pressed), // B / RB = punch (Steve 2026-12-20)
         start: !!(g.buttons[9] && g.buttons[9].pressed),
         du: !!(g.buttons[12] && g.buttons[12].pressed) || (g.axes[1]||0) < -0.5,
         dd: !!(g.buttons[13] && g.buttons[13].pressed) || (g.axes[1]||0) > 0.5,
@@ -1091,8 +1091,9 @@ function cutRects(){ return cutItems().map((_,i)=>({ x: W/2-230, y: 130+i*56, w:
 // --- level select screen ---
 const LEVEL_NAMES = ["NORTH POLE","GIG HARBOR","FROSTBITE PEAKS","SANTA'S WORKSHOP","KRAMPUS'S LAIR"];
 function levelRects(){
-  return [0,1,2,3,4].map(i=>({ x: W/2-450 + (i%3)*305, y: 130 + Math.floor(i/3)*130, w: 280, h: 100 }));
+  return [0,1,2,3,4].map(i=>({ x: W/2-450 + (i%3)*305, y: 126 + Math.floor(i/3)*172, w: 280, h: 158 })); // taller cards for thumbnails (Steve 2026-12-20)
 }
+const LEVEL_THUMBS = [1,2,3,4,5].map(n => { const im = new Image(); im.src = "level-" + n + ".jpg"; return im; }); // stills captured from each level (Steve 2026-12-20)
 const BACK_BTN = { x: 40, y: 480, w: 180, h: 44 };
 const CODE_KEYS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".split("");
 function codeKeyRects(){
@@ -1272,17 +1273,23 @@ function drawLevelSel(){
     const r = rects[i], locked = i+1 > unlockedLevel, sel = selLevel === i+1;
     ctx.fillStyle = locked ? "rgba(255,255,255,.05)" : (sel ? "rgba(245,230,102,.18)" : "rgba(255,255,255,.08)");
     rr(r.x, r.y, r.w, r.h, 12); ctx.fill();
+    const th = LEVEL_THUMBS[i];
+    if (!locked && th.complete && th.naturalWidth){ // level thumbnail: real still from the level (Steve 2026-12-20)
+      ctx.save(); rr(r.x, r.y, r.w, 100, 12); ctx.clip();
+      const sc = Math.max(r.w/th.naturalWidth, 100/th.naturalHeight);
+      const dw2 = th.naturalWidth*sc, dh2 = th.naturalHeight*sc;
+      ctx.drawImage(th, r.x + (r.w-dw2)/2, r.y + (100-dh2)/2, dw2, dh2);
+      ctx.fillStyle = "rgba(10,20,48,.22)"; ctx.fillRect(r.x, r.y, r.w, 100);
+      ctx.restore();
+    }
     ctx.strokeStyle = locked ? "rgba(255,255,255,.2)" : (sel ? "#f5e642" : "rgba(255,255,255,.35)");
     ctx.lineWidth = sel && !locked ? 4 : 2; ctx.stroke();
     ctx.fillStyle = locked ? "rgba(255,255,255,.35)" : "#fff";
-    ctx.font = "bold 22px Courier New";
-    ctx.fillText((locked ? "🔒 " : "") + "LEVEL " + (i+1), r.x+r.w/2, r.y+42);
-    ctx.font = "15px Courier New"; ctx.fillStyle = locked ? "rgba(255,255,255,.3)" : "#a8d8ff";
-    ctx.fillText(locked ? "LOCKED" : LEVEL_NAMES[i], r.x+r.w/2, r.y+70);
-    if (!locked){
-      ctx.fillStyle = "#f5e642"; ctx.font = "12px Courier New";
-      ctx.fillText("🎁 best " + (bestPresents[i]||0) + "/5", r.x+r.w/2, r.y+90);
-    }
+    ctx.font = "bold 21px Courier New"; ctx.textAlign = "center";
+    ctx.fillText(locked ? ("🔒 LEVEL " + (i+1)) : LEVEL_NAMES[i], r.x+r.w/2, r.y+126);
+    ctx.font = "13px Courier New"; ctx.fillStyle = locked ? "rgba(255,255,255,.3)" : "#f5e642";
+    ctx.fillText(locked ? "LOCKED" : ("🎁 best " + (bestPresents[i]||0) + "/5"), r.x+r.w/2, r.y+147);
+    ctx.textAlign = "left";
   }
   ctx.fillStyle = "rgba(255,255,255,.15)"; rr(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h, 10); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
@@ -3090,7 +3097,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("\u25c0 \u25b6 browse \u2022 SPACE / gamepad A lock in \u2022 tap a hero \u2022 every player picks, one hero each", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v40 — halo fix + handoff + buddy pickups", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v41 — button remap + level thumbnails", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
