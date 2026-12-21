@@ -53,14 +53,14 @@ fetch(API + "?n=50").then(r=>r.json()).then(d=>{
   g.innerHTML="";
   d.items.forEach(it=>{
     const c=document.createElement("div"); c.className="card";
-    const img=document.createElement("img"); img.src=it.image; img.loading="lazy"; img.alt=it.prompt;
+    const img=document.createElement("img"); img.src=it.doodle || it.image; img.loading="lazy"; img.alt=it.prompt;
     const cap=document.createElement("div"); cap.className="cap"; cap.textContent='"'+it.prompt+'"';
     const when=document.createElement("div"); when.className="when";
     when.textContent=new Date(it.ts).toLocaleString();
     if(it.num){ const num=document.createElement("div"); num.className="num"; num.textContent="#"+it.num; c.append(num); }
     c.append(img,cap,when);
-    c.onclick=()=>{ document.getElementById("big").src=it.image;
-      document.getElementById("bigDoodle").src=it.doodle;
+    c.onclick=()=>{ document.getElementById("bigDoodle").src=it.doodle || it.image;
+      document.getElementById("big").src=it.image;
       document.getElementById("bigcap").textContent=(it.num ? "#"+it.num+" — " : "")+'"'+it.prompt+'"';
       document.getElementById("dlg").showModal(); };
     g.appendChild(c);
