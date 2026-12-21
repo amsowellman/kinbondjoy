@@ -839,7 +839,7 @@ function setPrimary(s){ if (primarySeat === s) return; primarySeat = s; banner =
 function rotatePrimaryIfDown(){
   let down;
   if (primarySeat === 1) down = hp <= 0;
-  else { const m = mates.find(mm => mm.seat === primarySeat); down = !m || m.respT > 0; }
+  else { const m = mates.find(mm => mm.seat === primarySeat); down = !m || m.respT > 0 || m.B.y > H + 60; } // fallen in a hole counts as down
   if (!down) return;
   for (const s of [1,2,3,4]){
     if (s === primarySeat) continue;
@@ -1301,6 +1301,18 @@ function hit(dmg){
   if (hp <= 0){ hp = 0; die(); }
 }
 function die(){
+  // primary handoff: P1 down but a buddy is alive -> buddy leads, P1 rejoins beside them (Steve 2026-12-20)
+  const crew = mates.filter(m => m.respT <= 0);
+  if (state === "play" && crew.length && !hardMode){
+    hp = maxHPFor(); invT = 2.5;
+    const s = crew[0];
+    hero.x = Math.max(10, s.B.x - 46); hero.y = s.B.y - 8; hero.vx = 0; hero.vy = 0; hero.jumps = 0;
+    eggT = 0; jetpackT = 0;
+    setPrimary(s.seat);
+    banner = "P" + s.seat + " LEADS THE WAY! P1 BACK IN A FLASH!"; bannerT = 2.5;
+    confettiBurst(hero.x + 22, hero.y + 20); noiseBurst(.2,.2);
+    return;
+  }
   // checkpoint respawn: keep pickups, reset enemies + boss, full health (skipped in HARD)
   if (checkpoint && checkpoint.active && state === "play" && !hardMode){
     hp = maxHP; hero.x = checkpoint.x - 20; hero.y = checkpoint.y - hero.h - 4;
@@ -1757,6 +1769,7 @@ function update(dt){
     for (const c of hearts){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; m.B.hp = Math.min(maxHPFor(), m.B.hp+2); beep(520,.2,"sine",.15); } }
     for (const c of canePicks){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 42){ c.got = true; canes += 3; score += 5; beep(880,.1,"square",.12); } }
     for (const c of jetpacks){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 46){ c.got = true; jetpackT = 5; beep(300,.4,"sawtooth",.12); } } // buddies fuel the shared jetpack
+    for (const c of discos){ if (!c.got && Math.hypot(c.x-bx, c.y-by) < 48){ c.got = true; discoT = 10; score += 50; banner = "\ud83e\udda9 DISCO TIME! ENEMIES ARE DANCING!"; bannerT = 3; speak("disco"); startDiscoMusic(); for (let k=0;k<6;k++) beep(600+k*150,.1,"square",.1); } } // disco party is for everyone
     for (const pu of powerups){ // buddies pick up every power-up; team-wide effects (Steve 2026-12-20)
       if (!pu.got && Math.hypot(pu.x-bx, pu.y-by) < 44){
         pu.got = true; score += 25; vib(20);
@@ -3077,7 +3090,7 @@ function drawSelect(){
   ctx.fillStyle = "#a8d8ff"; ctx.font = "13px Courier New";
   ctx.fillText("\u25c0 \u25b6 browse \u2022 SPACE / gamepad A lock in \u2022 tap a hero \u2022 every player picks, one hero each", W/2, 524);
   ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "11px Courier New"; ctx.textAlign = "right";
-  ctx.fillText("v39 — punch + primary player", W-16, 530); ctx.textAlign = "left";
+  ctx.fillText("v40 — halo fix + handoff + buddy pickups", W-16, 530); ctx.textAlign = "left";
   ctx.textAlign = "left";
 }
 function wrapText(text, x, y, maxW, lh){
@@ -3119,11 +3132,12 @@ function draw(){
   // primary halo: rotating multicolor ring above the leader (Steve 2026-12-20)
   {
     const pb = primaryBody();
-    const hx = pb.x - camX + pb.w/2, hy = pb.y - 16, tt = Date.now()/1000;
-    ctx.lineWidth = 4;
+    const hx = pb.x - camX + pb.w/2, hy = pb.y - 26, tt = Date.now()/1000;
+    const spin = (tt*2.2) % (Math.PI*2); // normalize! raw epoch radians vanish in float32 (halo bug, Steve 2026-12-20)
+    ctx.lineWidth = 5;
     for (let i=0;i<6;i++){
       ctx.strokeStyle = "hsl(" + ((tt*140 + i*60) % 360) + ",90%,60%)";
-      ctx.beginPath(); ctx.arc(hx, hy, 16, tt*3 + i*1.05, tt*3 + i*1.05 + .8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hx, hy, 18, spin + i*1.047, spin + i*1.047 + .78); ctx.stroke();
     }
     ctx.lineWidth = 1;
   }
