@@ -302,7 +302,8 @@ function endTitle(){
   if (state !== "title") return;
   titleEl.classList.remove("fly"); titleEl.classList.add("fade");
   setTimeout(()=>{ titleEl.style.display = "none"; titleEl.classList.remove("fade"); }, 620);
-  state = "players"; seatFocus = 0; // controller select comes first (Steve 2026-12-20)
+  gotoSelect(false); // straight to hero pick: default is 1 player, auto-detected input (Steve 2026-12-22)
+  // full controller select still available in-game: pause -> PLAYERS
 }
 titleEl.addEventListener("pointerdown", e=>{ e.preventDefault(); ensureAudio(); endTitle(); }); // tap to skip
 
@@ -333,6 +334,8 @@ addEventListener("keydown", e=>{
     } else if (pauseSub === "players"){
       if (e.key === "ArrowUp" || e.key === "w"){ pauseSel3 = (pauseSel3+3)%4; }
       else if (e.key === "ArrowDown" || e.key === "s"){ pauseSel3 = (pauseSel3+1)%4; }
+      else if (e.key === "ArrowLeft"){ cycleSeatHero(pauseSel3+1, -1); }
+      else if (e.key === "ArrowRight"){ cycleSeatHero(pauseSel3+1, 1); }
       else if (e.key === " " || e.key === "Enter"){
         if (pauseSel3 >= 3){ closePlayersSub(); }
         else if (!dropSeat(pauseSel3+2)){ beep(200,.08,"square",.08); } // empty seat: nothing to remove
@@ -514,6 +517,8 @@ function pollGamepad(){
         } else if (pauseSub === "players"){
           if (du && !GP.uPrev){ pauseSel3 = (pauseSel3+3)%4; }
           if (dd && !GP.dPrev){ pauseSel3 = (pauseSel3+1)%4; }
+          if (GP.l && !GP.lPrev) cycleSeatHero(pauseSel3+1, -1);
+          if (GP.r && !GP.rPrev) cycleSeatHero(pauseSel3+1, 1);
           if (confirmEdge){
             if (pauseSel3 >= 3){ closePlayersSub(); }
             else { cycleSeat(pauseSel3+1); } // confirm cycles the seat's input type (Steve 2026-12-20)
@@ -810,6 +815,7 @@ const padPrevA = {};   // per-pad A-button edge memory for seat claims
 // Values: "auto" | "empty" | "touch" | "key" | "pad:<index>"
 let seatCfg = ["auto","empty","empty","empty"];
 let seatFocus = 0; // keyboard/highlight focus on the controller select screen
+let seatHero = [null,null,null,null]; // per-seat hero pick (index into HEROES, null = auto-assign)
 const padSelPrevL = {}, padSelPrevR = {}, padSelPrevA = {}; // per-pad edges for the shared hero pick
 function padCountNow(){ try{ let n=0; const gs = navigator.getGamepads ? navigator.getGamepads() : []; for (const g of gs) if (g && g.connected) n++; return n; }catch(e){ return padSnap.filter(Boolean).length; } }
 function seatOpts(s){ const pads = []; for (let i=0;i<padCountNow();i++) pads.push("pad:"+i);
@@ -820,14 +826,25 @@ function seatLabel(s){ const c = seatCfg[s];
   if (c === "empty") return "P" + (s+1) + " — EMPTY · TAP TO SET";
   if (c === "touch") return "P" + (s+1) + " — TOUCHSCREEN";
   if (c === "key") return "P" + (s+1) + " — KEYBOARD";
-  const pi = +c.slice(4); return "P" + (s+1) + " — CONTROLLER " + (pi+1) + (padSnap[pi] ? "" : " (not detected)"); }
+  const pi = +c.slice(4);
+  const h = seatHero[s] !== null ? " · " + HEROES[seatHero[s]].name : "";
+  return "P" + (s+1) + " — CONTROLLER " + (pi+1) + (padSnap[pi] ? "" : " (not detected)") + h; }
 function seatActive(s){ return s === 0 || seatCfg[s] !== "empty"; }
+function cycleSeatHero(s, d){ // hero pick per seat in the pause PLAYERS sub (Steve 2026-12-22)
+  if (s < 0) return;
+  const cur = seatHero[s] === null ? 0 : seatHero[s];
+  seatHero[s] = (cur + d + HEROES.length) % HEROES.length;
+  beep(660,.07,"triangle",.1);
+  applySeatConfig(); // rebuild the roster so the new hero appears immediately
+}
 function applySeatConfig(){ // rebuild the live roster from the controller select config
   mates.length = 0; padClaims = {};
   for (let s=1;s<4;s++){
     const c = seatCfg[s]; if (c === "empty") continue;
-    if (c.startsWith("pad:")){ const pi = +c.slice(4); const m = addMate(pi, true); if (m) padClaims[pi] = m.seat; }
-    else { const m = addMate(-1, true); if (m) m.inSrc = { t:c }; }
+    let m = null;
+    if (c.startsWith("pad:")){ const pi = +c.slice(4); m = addMate(pi, true); if (m) padClaims[pi] = m.seat; }
+    else { m = addMate(-1, true); if (m) m.inSrc = { t:c }; }
+    if (m && seatHero[s] !== null) m.skinIdx = seatHero[s]; // player-chosen hero wins over auto-assign
   }
 }
 function closePlayersSub(){ pauseSub = null; pauseSel3 = 0; applySeatConfig(); }
@@ -1423,9 +1440,11 @@ cvs.addEventListener("pointerdown", e=>{
       const br = { x: W/2-120, y: 360, w: 240, h: 48 };
       if (mx>=br.x && mx<=br.x+br.w && my>=br.y && my<=br.y+br.h){ pauseSub = null; }
     } else if (pauseSub === "players"){
-      for (let s=2;s<=4;s++){ // tap a seat row to cycle its input type (same as the controller select screen)
+      for (let s=2;s<=4;s++){ // tap the row to cycle input; tap the hero pill to cycle character (Steve 2026-12-22)
         const pr = { x: W/2-230, y: 190 + (s-2)*56, w: 460, h: 48 };
-        if (mx>=pr.x && mx<=pr.x+pr.w && my>=pr.y && my<=pr.y+pr.h){ cycleSeat(s-1); }
+        if (mx>=pr.x && mx<=pr.x+pr.w && my>=pr.y && my<=pr.y+pr.h){
+          if (mx >= pr.x + pr.w - 190) cycleSeatHero(s-1, 1); else cycleSeat(s-1);
+        }
       }
       const pbr = { x: W/2-120, y: 366, w: 240, h: 48 };
       if (mx>=pbr.x && mx<=pbr.x+pbr.w && my>=pbr.y && my<=pbr.y+pbr.h){ closePlayersSub(); }
@@ -3303,7 +3322,13 @@ hud.innerHTML = (discoT>0 ? "🪩 " : "") + "❤️".repeat(Math.max(0,hp)) + "�
         rr(pr.x, pr.y, pr.w, pr.h, 12); ctx.fill();
         ctx.strokeStyle = sel ? "#f5e642" : (seatActive(s-1) ? "rgba(245,230,102,.6)" : "rgba(255,255,255,.3)"); ctx.lineWidth = sel ? 4 : 2; ctx.stroke();
         ctx.fillStyle = seatActive(s-1) ? "#fff" : "rgba(255,255,255,.55)"; ctx.font = "bold 17px Courier New"; ctx.textAlign = "center";
-        ctx.fillText(seatLabel(s-1) + "  (A / TAP: change)", W/2, pr.y + 30);
+        ctx.fillText(seatLabel(s-1) + "  (A / TAP: change)", W/2 - 90, pr.y + 30);
+        const hp = HEROES[(seatHero[s-1] === null ? 0 : seatHero[s-1])].name;
+        const hAuto = seatHero[s-1] === null;
+        ctx.fillStyle = "rgba(124,92,255,.4)"; rr(pr.x + pr.w - 186, pr.y + 7, 180, 34, 9); ctx.fill();
+        ctx.strokeStyle = hAuto ? "rgba(255,255,255,.35)" : "#f5e642"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = hAuto ? "rgba(255,255,255,.65)" : "#f5e642"; ctx.font = "bold 15px Courier New";
+        ctx.fillText((hAuto ? "HERO: AUTO" : "HERO: " + hp) + " ◦ TAP", pr.x + pr.w - 96, pr.y + 29);
         ctx.textAlign = "left";
       }
       const pbr = { x: W/2-120, y: 366, w: 240, h: 48 };
