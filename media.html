@@ -55,6 +55,24 @@
     text-decoration: none;
     font-weight: bold;
   }
+  .doodle-cta {
+    display: inline-block;
+    background: linear-gradient(180deg, #e8825d, var(--ember));
+    color: #fff;
+    font-size: 1.35rem;
+    font-weight: bold;
+    text-decoration: none;
+    padding: 16px 34px;
+    border-radius: 999px;
+    box-shadow: 0 4px 14px rgba(224, 98, 61, 0.4);
+    letter-spacing: 0.3px;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .doodle-cta:hover {
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 7px 18px rgba(224, 98, 61, 0.5);
+  }
+  .doodle-cta:active { transform: translateY(1px); }
   .back:hover { text-decoration: underline; }
   footer { text-align: center; padding: 30px 16px; font-size: 0.9rem; opacity: 0.7; }
 </style>
@@ -69,7 +87,7 @@
   <section class="video-card">
     <h2>🎨 Doodle Alive!</h2>
     <p class="desc">Draw anything and watch it turn into a Ghibli-style picture — or browse the family gallery of doodles brought to life.</p>
-    <p><a class="back" href="/media/doodle-alive/" style="margin-top:0">Open Doodle Alive →</a></p>
+    <p><a class="doodle-cta" href="/media/doodle-alive/">🎨 Open Doodle Alive →</a></p>
     <p class="made-note">Studio to draw &amp; magic · Gallery to show off</p>
   </section>
 
