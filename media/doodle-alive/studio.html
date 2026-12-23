@@ -97,6 +97,10 @@
       <button class="btn secondary" id="cropCancel">✕ Never mind</button>
     </div>
     <div class="desc-row" style="flex-wrap:wrap">
+      <div id="modeRow" style="flex:1 1 100%;display:flex;gap:8px;align-items:center">
+        <button class="filter" id="modeAI" type="button">🪄 AI-Augmentation</button>
+        <button class="filter sel" id="modeOriginal" type="button">🖼️ Just Original</button>
+      </div>
       <input type="text" id="desc" style="flex:1 1 100%" maxlength="300" placeholder="Optional: describe changes — or just pick a look below" autocomplete="off">
       <div class="filters" id="filters" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
       <button class="btn" id="go" style="margin-top:8px">Submit</button>
@@ -374,9 +378,20 @@
   var resultStage = document.getElementById("resultStage");
   var msg = document.getElementById("msg");
   var descBox = document.getElementById("desc");
-  // button label follows the description: empty -> "Submit" (post as-is / filter), filled -> "Bring it to life!" (2026-12-22, Steve)
+  // mode toggle (2026-12-22, Steve): Just Original = post the drawing as drawn (no AI);
+  // AI-Augmentation = run the magic. Label follows the mode: Submit vs Bring it to life!
+  var aiMode = false;
+  var modeAI = document.getElementById("modeAI"), modeOriginal = document.getElementById("modeOriginal");
+  function setMode(ai) {
+    aiMode = ai;
+    modeAI.classList.toggle("sel", ai);
+    modeOriginal.classList.toggle("sel", !ai);
+    syncGoLabel();
+  }
+  modeAI.addEventListener("click", function(){ setMode(true); });
+  modeOriginal.addEventListener("click", function(){ setMode(false); });
   function syncGoLabel() {
-    goBtn.textContent = descBox.value.trim() ? "✨ Bring it to life!" : "Submit";
+    goBtn.textContent = (aiMode || descBox.value.trim()) ? "✨ Bring it to life!" : "Submit";
   }
   descBox.addEventListener("input", syncGoLabel);
   var spin = document.getElementById("spin");
@@ -394,10 +409,12 @@
   }
 
   goBtn.addEventListener("click", function () {
-    var desc = document.getElementById("desc").value.trim();
+    var desc = descBox.value.trim();
     var style = "none";
     var sel = document.querySelector(".filter.sel:not(.filter-clear)");
     if (sel) style = sel.dataset.style;
+    if (!aiMode) { style = "none"; desc = ""; } // Just Original: post exactly as drawn, no AI
+    else if (!desc) { desc = "Make this drawing look its best in a whimsical Ghibli-inspired style, keeping every shape, color, and layout of the original."; } // AI with no words still runs
     // quick sanity: is there actual ink on the page?
     var d = ctx.getImageData(0, 0, W, H).data, ink = 0;
     for (var i = 0; i < d.length; i += 40) { if (d[i] < 250 || d[i + 1] < 250 || d[i + 2] < 250) ink++; }
