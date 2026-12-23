@@ -427,8 +427,8 @@
     syncGoLabel();
   }
   modeSlider.addEventListener("input", function(){ setMode(modeSlider.value === "1"); });
-  setMode(false);
   function syncGoLabel() {
+    if (!goBtn) return; // var-hoisting guard: setMode() can run before goBtn exists (2026-12-23 boot crash)
     goBtn.textContent = (aiMode || descBox.value.trim()) ? "✨ Bring it to life!" : "Submit";
   }
   descBox.addEventListener("input", syncGoLabel);
@@ -437,7 +437,7 @@
   var resultImg = document.getElementById("resultImg");
   var resultSolo = document.getElementById("resultSolo");
   var goBtn = document.getElementById("go");
-  syncGoLabel(); // initial state: description empty -> Submit (after goBtn exists)
+  setMode(false); // initial state: Just Original — AFTER goBtn exists, or syncGoLabel crashes the whole page
   var SPIN_TEXTS = ["Mixing the magic paints…", "Talking to the art robot…", "Adding sparkles…", "Shh… it's thinking…"];
   var spinTimer = null;
 
