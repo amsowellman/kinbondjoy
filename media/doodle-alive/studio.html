@@ -125,7 +125,7 @@
     <p class="msg" id="rmsg"></p>
   </div>
 
-  <p class="home-link"><a href="/media.html">← back to Media</a></p>
+  <p class="home-link"><a href="/">← back to kinbondjoy.pw</a></p>
   <footer>Doodle Alive! · a kinbondjoy.pw game · drawings stay on your device until you press the magic button</footer>
 
 <script>
@@ -365,6 +365,7 @@
     b.addEventListener("click", function () {
       [].forEach.call(filtersBox.children, function (x) { x.classList.remove("sel"); });
       b.classList.add("sel");
+      if (typeof syncGoLabel === "function") syncGoLabel();
     });
     filtersBox.appendChild(b);
   });
@@ -372,11 +373,18 @@
   var drawStage = document.getElementById("drawStage");
   var resultStage = document.getElementById("resultStage");
   var msg = document.getElementById("msg");
+  var descBox = document.getElementById("desc");
+  // button label follows the description: empty -> "Submit" (post as-is / filter), filled -> "Bring it to life!" (2026-12-22, Steve)
+  function syncGoLabel() {
+    goBtn.textContent = descBox.value.trim() ? "✨ Bring it to life!" : "Submit";
+  }
+  descBox.addEventListener("input", syncGoLabel);
   var spin = document.getElementById("spin");
   var spinText = document.getElementById("spinText");
   var resultImg = document.getElementById("resultImg");
   var resultSolo = document.getElementById("resultSolo");
   var goBtn = document.getElementById("go");
+  syncGoLabel(); // initial state: description empty -> Submit (after goBtn exists)
   var SPIN_TEXTS = ["Mixing the magic paints…", "Talking to the art robot…", "Adding sparkles…", "Shh… it's thinking…"];
   var spinTimer = null;
 
@@ -390,11 +398,6 @@
     var style = "none";
     var sel = document.querySelector(".filter.sel:not(.filter-clear)");
     if (sel) style = sel.dataset.style;
-    if (!desc && style === "none") {
-      showMsg("Type what you want, or tap a look below — or tap 'No changes' to keep your drawing exactly as it is. ✏️", "err");
-      return;
-    }
-
     // quick sanity: is there actual ink on the page?
     var d = ctx.getImageData(0, 0, W, H).data, ink = 0;
     for (var i = 0; i < d.length; i += 40) { if (d[i] < 250 || d[i + 1] < 250 || d[i + 2] < 250) ink++; }
