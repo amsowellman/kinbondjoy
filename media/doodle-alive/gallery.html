@@ -9,8 +9,8 @@
   * { box-sizing: border-box; }
   body { margin:0; background:radial-gradient(1000px 700px at 50% -10%, #3b2a80 0%, var(--bg) 60%);
     color:#fff; font-family:'Comic Sans MS','Segoe UI',system-ui,sans-serif; min-height:100dvh; text-align:center; }
-  h1 { margin:18px 0 2px; color:var(--accent); text-shadow:0 3px 0 #7a4d00; }
-  .sub { opacity:.85; margin:0 0 16px; }
+  h1 { margin:12px 0 2px; color:var(--accent); text-shadow:0 3px 0 #7a4d00; font-size:clamp(28px,6.5vw,44px); }
+  .sub { opacity:.9; margin:0 0 14px; font-size:clamp(15px,3.2vw,19px); }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px;
     max-width:1100px; margin:0 auto; padding:0 18px 40px; }
   .card { background:var(--panel); border-radius:14px; padding:10px; border:2px solid #4a3aa0; cursor:pointer;
@@ -20,15 +20,15 @@
   .num { position:absolute; top:14px; left:14px; background:var(--accent); color:#4a2b00;
     font-weight:bold; font-size:13px; border-radius:9px; padding:2px 9px;
     box-shadow:0 2px 6px rgba(0,0,0,.4); }
-  .cap { font-size:13px; opacity:.9; margin-top:8px; min-height:32px; }
-  .when { font-size:11px; opacity:.55; margin-top:3px; }
-  .home { display:inline-block; margin:6px 0 20px; color:var(--accent); text-decoration:none; font-size:14px; }
+  .cap { font-size:16px; opacity:.92; margin-top:8px; min-height:40px; line-height:1.4; }
+  .when { font-size:13px; opacity:.6; margin-top:4px; }
+  .home { display:inline-block; margin:4px 0 16px; color:var(--accent); text-decoration:none; font-size:17px; }
   dialog { max-width:92vw; border:none; border-radius:16px; background:#241a52; color:#fff; padding:16px; }
   dialog img { max-width:100%; border-radius:10px; }
   .pairview { display:flex; gap:8px; }
   .pairview figure { flex:1; margin:0; min-width:0; }
   .pairview img { width:100%; border-radius:10px; }
-  .pairview figcaption { font-size:11px; opacity:.7; margin-top:3px; text-align:center; }
+  .pairview figcaption { font-size:14px; opacity:.75; margin-top:3px; text-align:center; }
   .empty { opacity:.6; padding:40px 0; }
   .studio-link { display:inline-block; margin:4px 8px 18px; background:linear-gradient(180deg,#ffd95a,#ffb02e);
     color:#4a2b00; font-weight:bold; text-decoration:none; border-radius:12px; padding:10px 18px;
@@ -46,7 +46,7 @@
     <figure><img id="bigDoodle" alt="original doodle"><figcaption>original doodle</figcaption></figure>
     <figure><img id="big" alt="Ghibli picture"><figcaption>magical version ✨</figcaption></figure>
   </div>
-  <p id="bigcap" style="font-size:14px"></p>
+  <p id="bigcap" style="font-size:18px"></p>
   <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
 </dialog>
 <script>
