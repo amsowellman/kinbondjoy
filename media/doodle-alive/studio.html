@@ -143,12 +143,19 @@
   var color = COLORS[0], lineWidth = SIZES[1], eraser = false;
 
   var undoStack = [];
+  var baseSnap; // clean reset point: dims + content as of boot / photo place / last clear (2026-12-22, Steve: Clear undoes crops)
+  function saveBase() {
+    baseSnap = document.createElement("canvas");
+    baseSnap.width = W; baseSnap.height = H;
+    baseSnap.getContext("2d").drawImage(pad, 0, 0);
+  }
   var drawing = false, lastX = 0, lastY = 0;
   var pointers = new Map();
 
   pad.width = W; pad.height = H;
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
   ctx.lineCap = "round"; ctx.lineJoin = "round";
+  saveBase();
 
   // ---- UI build ----
   var swBox = document.getElementById("swatches");
@@ -197,6 +204,15 @@
     ctx.putImageData(undoStack.pop(), 0, 0);
   });
   document.getElementById("clear").addEventListener("click", function () {
+    if (baseSnap){ // Clear = full reset to the last clean state: undoes crops and restores original dimensions (Steve 2026-12-22)
+      W = baseSnap.width; H = baseSnap.height;
+      pad.width = W; pad.height = H;
+      ctx = pad.getContext("2d", { willReadFrequently: false });
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.drawImage(baseSnap, 0, 0);
+      undoStack.length = 0; // dims may have changed; old snapshots no longer match
+      return;
+    }
     snapshot();
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
   });
@@ -224,6 +240,7 @@
         undoStack.length = 0; // dims changed; old snapshots no longer match
         ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
         ctx.drawImage(img, 0, 0, W, H);
+        saveBase(); // the placed photo becomes the new reset point (Clear returns here)
         showMsg("Photo placed! Doodle on top, then describe it and bring it to life. 📷✏️", "info");
       };
       img.onerror = function () { showMsg("Couldn't read that picture. Try another one!", "err"); };
