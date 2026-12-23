@@ -42,6 +42,9 @@
     padding:10px 16px; font-family:inherit; font-size:16px; cursor:pointer; }
   .filter.sel { background:var(--accent2); border-color:var(--accent); font-weight:bold; }
   .filter-clear { background:#241a52; color:#9db4c9; border-style:dashed; }
+  .section { background: rgba(42,30,92,.45); border: 2px solid #4a3aa0; border-radius: 16px; padding: 12px 14px; margin-top: 10px; }
+  .section-title { font-size: clamp(18px,4vw,22px); font-weight: bold; color: var(--accent); margin: 0 0 10px; }
+  .hint { font-size: 14px; opacity: .78; line-height: 1.45; }
   .desc-row { margin-top: 10px; display: flex; gap: 8px; }
   input[type=text] { flex: 1; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 3px solid #5a48b8;
     background: #241a52; color: #fff; font-family: inherit; font-size: 18px; outline: none; }
@@ -81,29 +84,42 @@
   <!-- ============ DRAW STAGE ============ -->
   <div class="stage active" id="drawStage">
     <div class="canvas-wrap"><canvas id="pad"></canvas></div>
-    <div class="toolbar">
-      <div class="swatches" id="swatches"></div>
-      <div class="sizes" id="sizes"></div>
-      <button class="tool" id="eraser">🧽 Eraser</button>
-      <button class="tool" id="undo">↩ Undo</button>
-      <button class="tool" id="clear">🗑 Clear</button>
-      <button class="tool" id="photo">📷 Photo base</button>
-      <button class="tool" id="crop">✂️ Crop</button>
-      <input type="file" id="photoInput" accept="image/*" style="display:none">
+    <div class="section">
+      <div class="section-title">🧰 Tools</div>
+      <div class="toolbar">
+        <div class="swatches" id="swatches"></div>
+        <div class="sizes" id="sizes"></div>
+        <button class="tool" id="eraser" title="Erase parts of your drawing">🧽 Eraser</button>
+        <button class="tool" id="undo" title="Go back one step">↩ Undo</button>
+        <button class="tool" id="clear" title="Start a blank page">🗑 Clear</button>
+        <button class="tool" id="photo" title="Use a photo of a paper drawing as your starting point">📷 Photo Upload</button>
+        <button class="tool" id="crop" title="Cut the picture down to just the part you want">✂️ Crop</button>
+        <input type="file" id="photoInput" accept="image/*" style="display:none">
+      </div>
     </div>
     <div class="desc-row" id="cropRow" style="display:none">
       <span style="align-self:center;font-size:14px;opacity:.9">Drag a box on the picture, then:</span>
       <button class="btn" id="cropApply">✂️ Crop it!</button>
       <button class="btn secondary" id="cropCancel">✕ Never mind</button>
     </div>
-    <div class="desc-row" style="flex-wrap:wrap">
-      <div id="modeRow" style="flex:1 1 100%;display:flex;gap:8px;align-items:center">
-        <button class="filter" id="modeAI" type="button">🪄 AI-Augmentation</button>
-        <button class="filter sel" id="modeOriginal" type="button">🖼️ Just Original</button>
+    <div class="section">
+      <div class="section-title">✏️ Describe Your Changes</div>
+      <div class="desc-row" style="flex-wrap:wrap">
+        <input type="text" id="desc" style="flex:1 1 100%;font-size:20px;padding:16px 18px" maxlength="300" placeholder="Describe what to change — or leave empty to keep it as drawn" autocomplete="off">
+        <div id="modeRow" style="flex:1 1 100%;display:flex;gap:12px;align-items:center;margin-top:10px;background:rgba(36,26,82,.6);border-radius:12px;padding:10px 14px">
+          <span style="font-size:15px;opacity:.9;white-space:nowrap">✨ Description strength:</span>
+          <input type="range" id="modeSlider" min="0" max="1" step="1" value="0" style="flex:1;accent-color:#7c5cff;height:28px">
+          <span id="modeLabel" style="font-size:16px;font-weight:bold;color:var(--accent);white-space:nowrap">🖼️ Just Original</span>
+        </div>
+        <p class="hint" id="modeHint" style="flex:1 1 100%;margin:6px 0 0;font-size:14px;opacity:.75;line-height:1.4"></p>
       </div>
-      <input type="text" id="desc" style="flex:1 1 100%" maxlength="300" placeholder="Optional: describe changes — or just pick a look below" autocomplete="off">
-      <div class="filters" id="filters" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
-      <button class="btn" id="go" style="margin-top:8px">Submit</button>
+    </div>
+
+    <div class="section">
+      <div class="section-title">🎨 Filters</div>
+      <p class="hint" style="margin:0 0 10px;font-size:14px;opacity:.75;line-height:1.4">Tap a look to apply it — your drawing stays, the style changes. Combine with a description above for more control. Pick 🚫 No changes to keep your drawing exactly as it is.</p>
+      <div class="filters" id="filters" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      <button class="btn" id="go" style="margin-top:12px">Submit</button>
     </div>
     <p class="msg" id="msg"></p>
   </div>
@@ -398,15 +414,20 @@
   // mode toggle (2026-12-22, Steve): Just Original = post the drawing as drawn (no AI);
   // AI-Augmentation = run the magic. Label follows the mode: Submit vs Bring it to life!
   var aiMode = false;
-  var modeAI = document.getElementById("modeAI"), modeOriginal = document.getElementById("modeOriginal");
+  var modeSlider = document.getElementById("modeSlider");
+  var modeLabel = document.getElementById("modeLabel");
+  var modeHint = document.getElementById("modeHint");
   function setMode(ai) {
     aiMode = ai;
-    modeAI.classList.toggle("sel", ai);
-    modeOriginal.classList.toggle("sel", !ai);
+    modeSlider.value = ai ? 1 : 0;
+    modeLabel.textContent = ai ? "🪄 AI-Augmentation" : "🖼️ Just Original";
+    modeHint.textContent = ai
+      ? "Your drawing goes through the AI studio — filters and descriptions will be applied."
+      : "Your drawing is posted exactly as drawn — no filters, no AI, no changes.";
     syncGoLabel();
   }
-  modeAI.addEventListener("click", function(){ setMode(true); });
-  modeOriginal.addEventListener("click", function(){ setMode(false); });
+  modeSlider.addEventListener("input", function(){ setMode(modeSlider.value === "1"); });
+  setMode(false);
   function syncGoLabel() {
     goBtn.textContent = (aiMode || descBox.value.trim()) ? "✨ Bring it to life!" : "Submit";
   }
