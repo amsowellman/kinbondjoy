@@ -58,7 +58,7 @@ var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://do
 var cursor = null;
 var g = document.getElementById("grid");
 function loadPage() {
-  var url = APIBASE + "/api/gallery-lite?n=12" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+  var url = APIBASE + "/api/gallery-lite?n=12" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
   fetch(url).then(function (r) { return r.json(); }).then(function (d) {
     var empty = g.querySelector(".empty"); if (empty) empty.remove();
     if ((!d.items || !d.items.length) && !cursor) { g.innerHTML = '<p class="empty">No doodles yet — be the first artist!</p>'; return; }
