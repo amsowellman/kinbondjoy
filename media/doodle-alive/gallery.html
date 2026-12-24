@@ -50,26 +50,45 @@
   <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
 </dialog>
 <script>
-var API = location.hostname.indexOf("workers.dev") !== -1 ? "/api/gallery" : "https://doodle-alive.amsowellman.workers.dev/api/gallery";
-fetch(API + "?n=50").then(r=>r.json()).then(d=>{
-  const g=document.getElementById("grid");
-  if(!d.items||!d.items.length){ g.innerHTML='<p class="empty">No doodles yet — be the first artist!</p>'; return; }
-  g.innerHTML="";
-  d.items.forEach(it=>{
-    const c=document.createElement("div"); c.className="card";
-    const img=document.createElement("img"); img.src=it.doodle || it.image; img.loading="lazy"; img.alt=it.prompt;
-    const cap=document.createElement("div"); cap.className="cap"; cap.textContent='"'+it.prompt+'"';
-    const when=document.createElement("div"); when.className="when";
-    when.textContent=new Date(it.ts).toLocaleString();
-    if(it.num){ const num=document.createElement("div"); num.className="num"; num.textContent="#"+it.num; c.append(num); }
-    c.append(img,cap,when);
-    c.onclick=()=>{ document.getElementById("bigDoodle").src=it.doodle || it.image;
-      document.getElementById("big").src=it.image;
-      document.getElementById("bigcap").textContent=(it.num ? "#"+it.num+" — " : "")+'"'+it.prompt+'"';
-      document.getElementById("dlg").showModal(); };
-    g.appendChild(c);
+var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+// 2026-12-23: the gallery loads metadata pages (/api/gallery-lite) and each
+// card's two images come from /api/item/<id>/img|doodle — one small KV read
+// per request, so no single response carries megabytes of JSON anymore (the
+// old all-in-one call started dying mid-response and broke the gallery).
+var cursor = null;
+var g = document.getElementById("grid");
+function loadPage() {
+  var url = APIBASE + "/api/gallery-lite?n=12" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+  fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+    var empty = g.querySelector(".empty"); if (empty) empty.remove();
+    if ((!d.items || !d.items.length) && !cursor) { g.innerHTML = '<p class="empty">No doodles yet — be the first artist!</p>'; return; }
+    var more = document.getElementById("moreBtn"); if (more) more.remove();
+    (d.items || []).forEach(function (it) {
+      var c = document.createElement("div"); c.className = "card";
+      var img = document.createElement("img");
+      img.src = APIBASE + "/api/item/" + it.id + "/doodle"; img.loading = "lazy"; img.alt = it.prompt;
+      var cap = document.createElement("div"); cap.className = "cap"; cap.textContent = '"' + it.prompt + '"';
+      var when = document.createElement("div"); when.className = "when"; when.textContent = new Date(it.ts).toLocaleString();
+      if (it.num) { var num = document.createElement("div"); num.className = "num"; num.textContent = "#" + it.num; c.append(num); }
+      c.append(img, cap, when);
+      c.onclick = function () {
+        document.getElementById("bigDoodle").src = APIBASE + "/api/item/" + it.id + "/doodle";
+        document.getElementById("big").src = APIBASE + "/api/item/" + it.id + "/img";
+        document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") + '"' + it.prompt + '"';
+        document.getElementById("dlg").showModal();
+      };
+      g.appendChild(c);
+    });
+    cursor = d.cursor || null;
+    if (cursor) {
+      var btn = document.createElement("button"); btn.id = "moreBtn"; btn.className = "btn"; btn.textContent = "⬇️ Load more doodles";
+      btn.onclick = loadPage; g.appendChild(btn);
+    }
+  }).catch(function () {
+    if (!g.children.length) document.getElementById("grid").innerHTML = '<p class="empty">Gallery couldn\'t load. Try again soon!</p>';
   });
-}).catch(()=>{ document.getElementById("grid").innerHTML='<p class="empty">Gallery couldn\'t load. Try again soon!</p>'; });
+}
+loadPage();
 </script>
 </body>
 </html>
