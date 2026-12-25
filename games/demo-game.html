@@ -591,11 +591,14 @@ function pollGamepad(){
 // 0 Floppy: cream bunny w/ blue outline, tall ears, yellow duck feet, ornament-string tail
 // 1 Grump Jr: pink round grump, green eyes, tan jagged frown, blue teardrop (yes, the boss's kid)
 // 2 Patch: pumpkin-head scarecrow, red dress, quilted sleeves, green stem
+// 3 Sprinkles: chocolate donut bunny
+// 4 Seahorse: rainbow watercolor seahorse w/ flower buddies in its belly (Steve 2026-12-24, image sprite)
 const HEROES = [
   { name:"FLOPPY",   feet:"#f5e642", accent:"#7fb6d9", poseScale:2.1, poseDx:-14 },
   { name:"GRUMP JR", feet:"#e8a0b4", accent:"#e8a0b4", poseScale:2.6, poseDx:0 },
   { name:"MOBOP",    feet:"#c0392b", accent:"#e07b39", poseScale:2.4, poseDx:0 },  // pumpkin-head scarecrow (renamed from PATCH at owner request 2026-12-13)
   { name:"SPRINKLES", feet:"#6b3a1e", accent:"#f2b8c6", poseScale:2.3, poseDx:0 }, // chocolate donut bunny (Steve 2026-12-09)
+  { name:"SEAHORSE", feet:"#3fd0b8", accent:"#e0407a", poseScale:2.4, poseDx:0 }, // rainbow watercolor seahorse — image sprite (Steve 2026-12-24)
 ];
 let heroIdx = 0;
 
@@ -1361,7 +1364,7 @@ function die(){
 // --- character select ---
 // Carousel: one hero at a time, ◀ ▶ arrows to flip (Steve 2026-12-07) — new heroes just extend HEROES
 const cards = [{ x: W/2-160, y: 118, w: 320, h: 280 }]; // (legacy carousel box — unused since the 4-up hero grid)
-const HERO_CARDS = HEROES.map((h,i) => ({ x: W/2-412 + i*208, y: 112, w: 196, h: 240 }));
+const HERO_CARDS = HEROES.map((h,i) => ({ x: W/2-466 + i*184, y: 112, w: 196, h: 240 })); // 5 cards: tighter 184px pitch so the row still fits (seahorse hero 2026-12-24)
 const HERO_ARROWS = { left: { x: W/2-160-104, y: 222, w: 84, h: 72 }, right: { x: W/2+160+20, y: 222, w: 84, h: 72 } };
 const START_BTN = { x: W/2-150, y: 404, w: 300, h: 56 };
 cvs.addEventListener("pointerdown", e=>{
@@ -2228,6 +2231,16 @@ function drawHero(x, y, face, walk, idx, blinkT){
     // smile
     ctx.strokeStyle = "#7a4a2a"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0+bob, 7, 0.2, Math.PI-0.2); ctx.stroke();
+  } else if (idx === 4){ // SEAHORSE the rainbow watercolor seahorse — image sprite (Steve 2026-12-24)
+    const bb = bob + Math.abs(Math.sin(walk*1.4))*3; // seahorses bob
+    if (SEAHORSE_IMG.complete && SEAHORSE_IMG.naturalWidth){
+      const dh = 92, dw = dh * SEAHORSE_IMG.naturalWidth / SEAHORSE_IMG.naturalHeight;
+      ctx.drawImage(SEAHORSE_IMG, -dw/2, 48 - dh + bb, dw, dh); // tail rests on the ground line like the other heroes
+    } else { // fallback while the png loads: little teal blob
+      ctx.fillStyle = "#3fd0b8";
+      ctx.beginPath(); ctx.ellipse(0, 20+bb, 20, 26, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#1a1a1a"; ctx.lineWidth = 2.5; ctx.stroke();
+    }
   } else { // SPRINKLES the chocolate donut bunny (from Steve's picture, 2026-12-09)
     const bb = bob + Math.abs(Math.sin(walk*1.4))*3; // donuts bounce
     // fluffy tail (behind)
@@ -2419,6 +2432,7 @@ function confettiBurst(x, y){
   noiseBurst(.3,.22); beep(300,.15,"triangle",.12); vib(30);
 } // the family's handmade holiday bow (Steve 2026-12-10)
 const MOCHI_IMG = new Image(); MOCHI_IMG.src = "mochi.png"; // the family ragdoll cat Mochi (Steve 2026-12-10)
+const SEAHORSE_IMG = new Image(); SEAHORSE_IMG.src = "seahorse.png"; // rainbow seahorse hero, image sprite (Steve 2026-12-24)
 function drawBoss(){
   // health bar FIRST, in world screen coords (before the boss-center translate) — fixes the
   // bar drawing at doubled offsets / off-screen (Josh 2026-12-06: needs to be visible in the lair)
