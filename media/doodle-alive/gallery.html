@@ -20,6 +20,8 @@
   .num { position:absolute; top:14px; left:14px; background:var(--accent); color:#4a2b00;
     font-weight:bold; font-size:13px; border-radius:9px; padding:2px 9px;
     box-shadow:0 2px 6px rgba(0,0,0,.4); }
+  .voice-badge { position:absolute; top:14px; right:14px; background:#7ad0ff; color:#00344a;
+    font-size:15px; border-radius:9px; padding:2px 8px; box-shadow:0 2px 6px rgba(0,0,0,.4); }
   .cap { font-size:16px; opacity:.92; margin-top:8px; min-height:40px; line-height:1.4; }
   .when { font-size:13px; opacity:.6; margin-top:4px; }
   .home { display:inline-block; margin:4px 0 16px; color:var(--accent); text-decoration:none; font-size:17px; }
@@ -47,6 +49,7 @@
     <figure><img id="big" alt="Ghibli picture"><figcaption>magical version ✨</figcaption></figure>
   </div>
   <p id="bigcap" style="font-size:18px"></p>
+  <audio id="bigAudio" controls style="display:none;width:100%;margin-top:8px"></audio>
   <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
 </dialog>
 <script>
@@ -70,11 +73,17 @@ function loadPage() {
       var cap = document.createElement("div"); cap.className = "cap"; cap.textContent = '"' + it.prompt + '"';
       var when = document.createElement("div"); when.className = "when"; when.textContent = new Date(it.ts).toLocaleString();
       if (it.num) { var num = document.createElement("div"); num.className = "num"; num.textContent = "#" + it.num; c.append(num); }
+      if (it.voice) { // doodle carries a recorded/uploaded voice clip (Steve 2026-12-24)
+        var vb = document.createElement("div"); vb.className = "voice-badge"; vb.textContent = "🔊"; c.append(vb);
+      }
       c.append(img, cap, when);
       c.onclick = function () {
         document.getElementById("bigDoodle").src = APIBASE + "/api/item/" + it.id + "/doodle";
         document.getElementById("big").src = APIBASE + "/api/item/" + it.id + "/img";
         document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") + '"' + it.prompt + '"';
+        var ba = document.getElementById("bigAudio");
+        if (it.voice) { ba.src = APIBASE + "/api/item/" + it.id + "/audio"; ba.style.display = "block"; }
+        else { ba.style.display = "none"; ba.removeAttribute("src"); }
         document.getElementById("dlg").showModal();
       };
       g.appendChild(c);
@@ -89,6 +98,9 @@ function loadPage() {
   });
 }
 loadPage();
+document.getElementById("dlg").addEventListener("close", function () { // stop playback when the viewer closes
+  var ba = document.getElementById("bigAudio"); ba.pause(); ba.removeAttribute("src");
+});
 </script>
 </body>
 </html>

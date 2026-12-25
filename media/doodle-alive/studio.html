@@ -142,6 +142,17 @@
       <button class="btn secondary" id="download">⬇️ Save picture</button>
       <a class="btn secondary" href="gallery.html" style="text-decoration:none">🖼️ See gallery</a>
     </div>
+    <div id="voiceBox" style="display:none;margin-top:10px;padding:10px 14px;border:2px dashed #ffb02e;border-radius:14px;background:rgba(255,176,46,.08);text-align:center">
+      <div style="font-weight:bold">🎙️ Give your doodle a voice! (optional)</div>
+      <div style="font-size:13px;opacity:.85;margin:4px 0 8px">Record a shout, a name or a catchphrase — it plays in the gallery and becomes the character's voice in our games.</div>
+      <button class="btn secondary" id="recBtn">🎙️ Record</button>
+      <button class="btn secondary" id="uplBtn">📂 Upload audio</button>
+      <input type="file" id="voiceFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" style="display:none">
+      <button class="btn secondary" id="attachBtn" style="display:none">💾 Attach voice</button>
+      <button class="btn secondary" id="voiceDel" style="display:none">✖️ Try again</button>
+      <audio id="voicePrev" controls style="display:none;max-width:100%;margin-top:8px"></audio>
+      <div id="voiceMsg" style="font-size:13px;margin-top:6px;min-height:16px"></div>
+    </div>
     <p class="msg" id="rmsg"></p>
   </div>
 
@@ -505,6 +516,7 @@
         document.getElementById("resultSolo").style.display = "none";
         document.getElementById("rmsg").textContent = "";
         document.getElementById("rmsg").className = "msg";
+        showVoicePanel(res.j.id); // saved id -> the voice panel can attach a clip to this doodle (Steve 2026-12-24)
       } else {
         resultImg.removeAttribute("src");
         // Show the error on the DRAW panel — rmsg lives in the hidden result
@@ -526,8 +538,97 @@
   function backToDraw() {
     resultStage.classList.remove("active");
     drawStage.classList.add("active");
+    resetVoice();
   }
   document.getElementById("again").addEventListener("click", backToDraw);
+
+  // ---- voice clip: record with the mic or upload a file, then attach it to the saved
+  // doodle (Steve 2026-12-24). The clip plays in the gallery and is served to games
+  // via /api/item/<id>/audio as the character's voice.
+  var voiceBox = document.getElementById("voiceBox");
+  var recBtn = document.getElementById("recBtn");
+  var uplBtn = document.getElementById("uplBtn");
+  var voiceFile = document.getElementById("voiceFile");
+  var attachBtn = document.getElementById("attachBtn");
+  var voiceDel = document.getElementById("voiceDel");
+  var voicePrev = document.getElementById("voicePrev");
+  var voiceMsgEl = document.getElementById("voiceMsg");
+  var voiceClip = null, voiceId = null, vRec = null, vChunks = [], vStream = null, vRecording = false;
+  function vmsg(t, err) { voiceMsgEl.textContent = t; voiceMsgEl.style.color = err ? "#ff8a8a" : ""; }
+  function resetVoice() {
+    voiceClip = null; voiceId = null;
+    voiceBox.style.display = "none";
+    voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+    attachBtn.style.display = "none"; voiceDel.style.display = "none";
+    recBtn.textContent = "🎙️ Record";
+    vmsg("");
+  }
+  function showVoicePanel(id) {
+    voiceId = id || null;
+    if (!voiceId) return; // nothing saved -> nothing to attach to
+    voiceBox.style.display = "block";
+    vmsg("");
+  }
+  function setClip(dataUrl, label) {
+    voiceClip = dataUrl;
+    voicePrev.src = dataUrl; voicePrev.style.display = "block";
+    attachBtn.style.display = "inline-block"; voiceDel.style.display = "inline-block";
+    vmsg(label + " ready — play it back, then tap Attach!");
+  }
+  recBtn.addEventListener("click", function () {
+    if (vRecording) { vRec.stop(); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { vmsg("Recording isn't supported here — try Upload instead.", true); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
+      vStream = st; vChunks = [];
+      try { vRec = new MediaRecorder(st); } catch (e) {
+        st.getTracks().forEach(function (t) { t.stop(); });
+        vmsg("Recording isn't supported here — try Upload instead.", true); return;
+      }
+      vRec.ondataavailable = function (e) { if (e.data && e.data.size) vChunks.push(e.data); };
+      vRec.onstop = function () {
+        vRecording = false; recBtn.textContent = "🎙️ Record";
+        vStream.getTracks().forEach(function (t) { t.stop(); });
+        var blob = new Blob(vChunks, { type: vRec.mimeType || "audio/webm" });
+        if (blob.size > 1600000) { vmsg("That recording is too long — try a shorter one!", true); return; }
+        var fr = new FileReader();
+        fr.onload = function () { setClip(fr.result, "Recording"); };
+        fr.readAsDataURL(blob);
+      };
+      vRec.start();
+      vRecording = true; recBtn.textContent = "⏹️ Stop";
+      vmsg("Recording… say something fun!");
+    }).catch(function () { vmsg("Couldn't reach the microphone. Check permissions or use Upload.", true); });
+  });
+  uplBtn.addEventListener("click", function () { voiceFile.value = ""; voiceFile.click(); });
+  voiceFile.addEventListener("change", function () {
+    var f = voiceFile.files && voiceFile.files[0]; if (!f) return;
+    if (f.size > 1600000) { vmsg("That file is too big — keep it under about 1.5 MB.", true); return; }
+    var fr = new FileReader();
+    fr.onload = function () { setClip(fr.result, "Upload"); };
+    fr.readAsDataURL(f);
+  });
+  attachBtn.addEventListener("click", function () {
+    if (!voiceClip || !voiceId) return;
+    attachBtn.disabled = true;
+    var APIV = location.hostname.indexOf("workers.dev") !== -1 ? "/api/voice"
+      : "https://doodle-alive.amsowellman.workers.dev/api/voice";
+    fetch(APIV, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: voiceId, audio: voiceClip }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        attachBtn.disabled = false;
+        if (res.ok) {
+          vmsg("✅ Voice attached! Tap your doodle in the gallery to hear it.");
+          attachBtn.style.display = "none";
+        } else vmsg((res.j && res.j.error) || "Couldn't attach the voice. Try again!", true);
+      })
+      .catch(function () { attachBtn.disabled = false; vmsg("Couldn't reach the magic. Check the internet and try again!", true); });
+  });
+  voiceDel.addEventListener("click", function () {
+    voiceClip = null;
+    voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+    attachBtn.style.display = "none";
+    vmsg("");
+  });
   document.getElementById("download").addEventListener("click", function () {
     if (!resultImg.src) return;
     var a = document.createElement("a");
