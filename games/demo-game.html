@@ -2437,7 +2437,7 @@ function confettiBurst(x, y){
   noiseBurst(.3,.22); beep(300,.15,"triangle",.12); vib(30);
 } // the family's handmade holiday bow (Steve 2026-12-10)
 const MOCHI_IMG = new Image(); MOCHI_IMG.src = "mochi.png"; // the family ragdoll cat Mochi (Steve 2026-12-10)
-const SEAHORSE_IMG = new Image(); SEAHORSE_IMG.src = "seahorse.png"; // rainbow seahorse hero, image sprite (Steve 2026-12-24)
+const SEAHORSE_IMG = new Image(); SEAHORSE_IMG.src = "seahorse.png?v=2"; // rainbow seahorse hero, image sprite (Steve 2026-12-24); ?v=2 busts a cached 404 from early propagation (blue-egg bug)
 function drawBoss(){
   // health bar FIRST, in world screen coords (before the boss-center translate) — fixes the
   // bar drawing at doubled offsets / off-screen (Josh 2026-12-06: needs to be visible in the lair)
