@@ -251,6 +251,23 @@ function speak(name){
     if (a.paused || a.ended){ a.currentTime = 0; a.volume = .9*volScale(); a.play().catch(()=>{}); }
   } catch(e){}
 }
+// --- gallery voice clips (Doodle Alive, Steve 2026-12-24): kids' recordings become game voices. ---
+// Heroes say theirs when selected on the select screen; NPCs say theirs the first time they walk on screen.
+let gVoices = []; // [{id,num,ts}] newest-first from the Doodle Alive worker
+try {
+  fetch("https://doodle-alive.amsowellman.workers.dev/api/voices").then(r => r.json()).then(d => { if (d && d.items) gVoices = d.items; }).catch(()=>{});
+} catch(e){}
+const gVoiceEls = {};
+function playGalleryVoice(idx){
+  if (muted || !gVoices.length) return;
+  const it = gVoices[((idx % gVoices.length) + gVoices.length) % gVoices.length];
+  if (!it) return;
+  try {
+    let a = gVoiceEls[it.id];
+    if (!a){ a = new Audio("https://doodle-alive.amsowellman.workers.dev/api/item/" + it.id + "/audio"); a.preload = "auto"; gVoiceEls[it.id] = a; }
+    if (a.paused || a.ended){ a.currentTime = 0; a.volume = .9*volScale(); a.play().catch(()=>{}); }
+  } catch(e){}
+}
 // --- cutscenes (grok-imagine via Venice) ---
 const cutEl = document.getElementById("cut"), cutV = document.getElementById("cutv"), cutSkip = document.getElementById("cutSkip");
 function startCutscene(n, next){
@@ -1509,7 +1526,7 @@ function toggleSelClaim(s){
   const i = selCur[s], o = heroOwner(i);
   if (o === s){ proceedToLevelSel(); return; } // A/Space on your own locked hero: start when everyone's in, else show who's waiting (Steve 2026-12-24 — pads/keys had no start path)
   else if (o >= 0){ beep(180,.12,"square",.12); } // another player holds this hero
-  else { selClaim[s] = i; beep(760,.1,"triangle",.12); }
+  else { selClaim[s] = i; beep(760,.1,"triangle",.12); playGalleryVoice(i); } // hero says their gallery voice when picked (Steve 2026-12-24)
 }
 function allClaimed(){ return activeSeats().every(s => selClaim[s] !== null); }
 function proceedToLevelSel(){
@@ -1853,6 +1870,7 @@ function update(dt){
   // enemies (during disco they groove in place — no hurt, big style)
   for (const e of enemies){
     e.t += dt;
+    if (!e.seen && e.x > camX - 60 && e.x < camX + W + 60){ e.seen = true; playGalleryVoice(e.type + 1); } // NPC says its voice the first time it's seen (Steve 2026-12-24)
     if (discoT > 0){ e.x += Math.sin(e.t*9)*30*dt; } // grooving — but still hittable (owner 2026-12-13: no more disco invincibility)
     else if (e.good){ e.x += e.dir * 12 * dt; } // turned good: just moseys
     else {
