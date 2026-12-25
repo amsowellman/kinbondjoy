@@ -314,7 +314,7 @@ addEventListener("keydown", e=>{
   keys[e.key.toLowerCase()] = true;
   if (e.key.toLowerCase() === "m") toggleMute();
   if (state === "title"){ endTitle(); return; } // any key skips the intro video
-  if (e.key.toLowerCase() === "c" && state === "play") cycleWeapon();
+  if ((e.key.toLowerCase() === "c" || e.key.toLowerCase() === "y") && state === "play") cycleWeapon(); // C or Y swaps weapons (Y matches gamepad, Steve 2026-12-24)
   if (state === "select" && !window._selSpoke){ window._selSpoke = true; setTimeout(()=>{ if (state === "select") speak("select"); }, 300); }
   if (e.key.toLowerCase() === "p" && state === "play"){ paused = !paused; pausedSel = 0; return; }
   if (paused && state === "play"){
@@ -483,7 +483,7 @@ function pollGamepad(){
         l: ax < -0.3 || !!(g.buttons[14] && g.buttons[14].pressed),
         r: ax > 0.3 || !!(g.buttons[15] && g.buttons[15].pressed),
         jump: !!(g.buttons[0]&&g.buttons[0].pressed) || !!(g.buttons[12]&&g.buttons[12].pressed),
-        throwB: !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[3]&&g.buttons[3].pressed) || !!(g.buttons[6]&&g.buttons[6].pressed) || !!(g.buttons[4]&&g.buttons[4].pressed), // X / Y / LT / LB = shoot
+        throwB: !!(g.buttons[2]&&g.buttons[2].pressed) || !!(g.buttons[6]&&g.buttons[6].pressed) || !!(g.buttons[4]&&g.buttons[4].pressed), // X / LT / LB = shoot (Y moved to weapon-swap, Steve 2026-12-24)
         punch: !!(g.buttons[1]&&g.buttons[1].pressed) || !!(g.buttons[5]&&g.buttons[5].pressed), // B / RB = punch (Steve 2026-12-20)
         start: !!(g.buttons[9] && g.buttons[9].pressed),
         du: !!(g.buttons[12] && g.buttons[12].pressed) || (g.axes[1]||0) < -0.5,
@@ -494,6 +494,9 @@ function pollGamepad(){
       const aEdge = padSnap[pi].jump && !padPrevA[pi];
       padPrevA[pi] = padSnap[pi].jump;
       if (aEdge && padClaims[pi] === undefined && (state === "players" || (paused && state === "play" && pauseSub === "players"))) claimNextSeat(pi);
+      const yEdge = padSnap[pi].y && !padPrevY[pi]; // Y on any seated pad swaps the shared weapon (Steve 2026-12-24)
+      padPrevY[pi] = padSnap[pi].y;
+      if (yEdge && state === "play" && !paused) cycleWeapon(); // any connected pad's Y swaps the shared weapon
       if (p0 < 0 && padClaims[pi] === undefined) p0 = pi; // P1 drives the lowest unclaimed pad
     }
     for (const k in padClaims){ if (!(pads[k] && pads[k].connected)) delete padClaims[k]; } // a dropped pad frees its seat
@@ -569,8 +572,7 @@ function pollGamepad(){
         GP.xPrev = xb;
       }
       const yb = !!g0 && g0.y;
-      if (yb && !GP.yPrev && state === "play" && !paused) cycleWeapon();
-      GP.yPrev = yb;
+      GP.yPrev = yb; // legacy: per-pad Y edge in readPads now handles weapon swap (Steve 2026-12-24)
       if (state === "select"){ // shared hero pick: each claimed pad drives its own seat's cursor (Steve 2026-12-20)
         for (let pi=0; pi<padSnap.length; pi++){
           const g = padSnap[pi]; if (!g) continue;
@@ -810,6 +812,7 @@ let padClaims = {};    // padIndex -> seat number (2..4)
 let padSnap = [];      // per-pad input snapshot for this frame
 let p1PadIdx = -1;     // pad currently driving P1 (-1 = keyboard only)
 const padPrevA = {};   // per-pad A-button edge memory for seat claims
+const padPrevY = {};   // per-pad Y-button edge memory for weapon swap (Steve 2026-12-24)
 // --- seat configuration: controller select screen (Steve 2026-12-20) ---
 // P1 is auto-detected (keyboard + touch + first free gamepad); P2-P4 start EMPTY.
 // Values: "auto" | "empty" | "touch" | "key" | "pad:<index>"
@@ -2359,7 +2362,7 @@ function drawEnemy(e){
     const yetiW = 64, yetiH = yetiW * YETI_IMG.naturalHeight / YETI_IMG.naturalWidth;
     const bob2 = Math.abs(Math.sin(e.t*7))*2;
     ctx.save();
-    if (e.dir < 0){ ctx.translate(0, 0); ctx.scale(-1,1); }
+    if (e.dir > 0){ ctx.translate(0, 0); ctx.scale(-1,1); } // yeti art faces LEFT natively — mirror when moving right (Steve 2026-12-24)
     if (YETI_IMG.complete && YETI_IMG.naturalWidth) ctx.drawImage(YETI_IMG, -yetiW/2, -yetiH+bob2, yetiW, yetiH);
     ctx.restore();
   } else { // type 4: ZOMBIE wind-up elf (Santa's workshop — Josh 2026-12-06)
