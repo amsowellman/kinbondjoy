@@ -3082,6 +3082,7 @@ function drawSelect(){
   ctx.fillText("DEMO GAME", W/2, 66);
   ctx.fillStyle = "#a8d8ff"; ctx.font = "18px Courier New";
   ctx.fillText("Sandbox build — engine test, not the real game!", W/2, 96);
+  ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.font = "12px Courier New"; ctx.fillText("build v40b — dec 24, 5:45pm", W-14, H-10); // visible version marker: proves a fresh page load (cache debugging, Steve 2026-12-24)
   // all four heroes shown at once; every active player picks; one holder per hero (Steve 2026-12-20)
   {
     for (let i=0;i<HERO_CARDS.length;i++){
