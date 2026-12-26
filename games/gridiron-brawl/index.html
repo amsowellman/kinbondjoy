@@ -3,19 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Gridiron Brawl — 2P Football</title>
+<title>Gridiron Brawl 3D — 2P Football</title>
 <style>
-  html,body{margin:0;padding:0;background:#0a1a0a;height:100%;overflow:hidden;touch-action:none;}
+  html,body{margin:0;padding:0;background:#071407;height:100%;overflow:hidden;touch-action:none;font-family:monospace;}
   #game{width:100%;height:100%;}
   canvas{display:block;}
-  #rotate{position:fixed;inset:0;background:#0a1a0a;color:#fff;display:none;align-items:center;justify-content:center;
-    font:bold 22px monospace;z-index:10;text-align:center;padding:20px;}
+  /* ---- DOM menu overlays (crisper text than in-canvas) ---- */
+  .overlay{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse at center,#123312 0%,#071407 80%);z-index:5;color:#fff;}
+  .overlay.show{display:flex;}
+  .title{font:bold 64px monospace;color:#ffe14d;text-shadow:0 4px 0 #7a5a00, 0 8px 24px #000;letter-spacing:4px;margin-bottom:8px;}
+  .subtitle{font:18px monospace;color:#9fd4aa;margin-bottom:34px;}
+  .btn{font:bold 22px monospace;color:#fff;background:#1f7a3d;border:3px solid #9be8b4;border-radius:14px;
+    padding:14px 42px;margin:8px;min-width:340px;text-align:center;cursor:pointer;user-select:none;}
+  .btn.sel{background:#ffe14d;color:#1a3a1a;border-color:#fff;box-shadow:0 0 18px #ffe14d88;}
+  .btn.small{font-size:16px;min-width:260px;padding:10px 28px;}
+  .hint{position:fixed;bottom:18px;width:100%;text-align:center;color:#ffffff88;font:14px monospace;z-index:6;}
+  #mapTable{font:16px monospace;color:#dfffe0;border-collapse:collapse;margin-top:12px;}
+  #mapTable td{padding:6px 18px;border-bottom:1px solid #ffffff22;}
+  #mapTable td:first-child{color:#ffe14d;font-weight:bold;text-align:right;}
+  .section{font:bold 18px monospace;color:#9be8b4;margin-top:18px;}
+  #rotate{position:fixed;inset:0;background:#071407;color:#fff;display:none;align-items:center;justify-content:center;
+    font:bold 22px monospace;z-index:20;text-align:center;padding:20px;}
   @media (orientation:portrait){ #rotate{display:flex;} }
 </style>
-<script src="phaser.min.js"></script>
+<script src="three.min.js"></script>
 </head>
 <body>
 <div id="game"></div>
+
+<div id="menu" class="overlay show">
+  <div class="title">GRIDIRON BRAWL</div>
+  <div class="subtitle">3D two-player arcade football — made-up teams, real bragging rights</div>
+  <div class="btn sel" data-act="start">▶ START GAME</div>
+  <div class="btn" data-act="controls">🎮 CONTROLLER MAPPING</div>
+  <div class="btn" data-act="teams">🏈 TEAM SELECT</div>
+</div>
+
+<div id="controls" class="overlay">
+  <div class="title" style="font-size:40px;">CONTROLLER MAPPING</div>
+  <div class="section">GAMEPAD (each player, pad 1 = P1, pad 2 = P2)</div>
+  <table id="mapTable">
+    <tr><td>Left stick</td><td>Move (up = downfield)</td></tr>
+    <tr><td>A / Cross</td><td>Snap the ball (P1 only, presnap)</td></tr>
+    <tr><td>Y / Triangle</td><td>Switch controlled teammate</td></tr>
+    <tr><td>B / Circle</td><td>Juke burst (with direction)</td></tr>
+    <tr><td>RT / R2</td><td>Sprint</td></tr>
+    <tr><td>Start</td><td>Pause</td></tr>
+  </table>
+  <div class="section">KEYBOARD</div>
+  <table id="mapTable2">
+    <tr><td>P1</td><td>WASD move • Space snap • Shift sprint</td></tr>
+    <tr><td>P2</td><td>Arrows move • Enter snap</td></tr>
+    <tr><td>Shared</td><td>P pause</td></tr>
+  </table>
+  <div class="btn small" data-act="back" style="margin-top:26px;">◀ BACK</div>
+</div>
+
+<div id="teams" class="overlay">
+  <div class="title" style="font-size:40px;">TEAM SELECT</div>
+  <div class="subtitle">P1 picks first, then P2</div>
+  <div id="teamBtns"></div>
+  <div class="btn small" data-act="back" style="margin-top:20px;">◀ BACK</div>
+</div>
+
+<div class="hint" id="menuHint">⬆⬇ or D-pad to choose • A / Enter to select</div>
+
 <div id="rotate">🔄 Turn your phone sideways to play!<br><small>Bluetooth controllers: press any button to connect</small></div>
 <script src="client.js"></script>
 </body>
