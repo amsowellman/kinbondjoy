@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Gridiron Brawl — 2P Football</title>
+<style>
+  html,body{margin:0;padding:0;background:#0a1a0a;height:100%;overflow:hidden;touch-action:none;}
+  #game{width:100%;height:100%;}
+  canvas{display:block;}
+  #rotate{position:fixed;inset:0;background:#0a1a0a;color:#fff;display:none;align-items:center;justify-content:center;
+    font:bold 22px monospace;z-index:10;text-align:center;padding:20px;}
+  @media (orientation:portrait){ #rotate{display:flex;} }
+</style>
+<script src="phaser.min.js"></script>
+</head>
+<body>
+<div id="game"></div>
+<div id="rotate">🔄 Turn your phone sideways to play!<br><small>Bluetooth controllers: press any button to connect</small></div>
+<script src="client.js"></script>
+</body>
+</html>
