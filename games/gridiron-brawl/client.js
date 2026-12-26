@@ -86,7 +86,10 @@ function menuActivate(act){
   else if (act==="back"){ teamPick = { home:null, away:null, turn:"home" }; showScreen("menu"); }
 }
 document.querySelectorAll(".btn").forEach(b=>{
-  b.addEventListener("click", ()=> menuActivate(b.dataset.act));
+  b.addEventListener("click", ()=>{
+    if (b.dataset.act==="back" && pauseReturn && (screen==="controls")){ pauseReturn=false; openPause(); showScreen("none"); if (touchUI) touchUI.style.display="none"; return; }
+    menuActivate(b.dataset.act);
+  });
 });
 function buildTeamButtons(){
   const wrap = document.getElementById("teamBtns"); wrap.innerHTML="";
@@ -115,6 +118,7 @@ function startGame(){
   if (!renderer) initThree();
   resetMatch(teamPick.home||"gulls", teamPick.away||"squatch");
   running = true;
+  showTouchUI(true);
 }
 
 // ---------------- three.js world ----------------
@@ -303,7 +307,14 @@ function setMsg(s){
 const keys = {};
 addEventListener("keydown", e=>{ keys[e.key.toLowerCase()] = true; if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
   if (screen!=="none"){ menuKey(e); return; }
-  if (e.key.toLowerCase()==="p" && P){ P.paused = !P.paused; }
+  if (e.key.toLowerCase()==="p" && P && !pauseOpen){ openPause(); }
+  else if (e.key.toLowerCase()==="p" && pauseOpen){ closePause(); }
+  if (pauseOpen){
+    if (e.key==="ArrowUp"||e.key==="w"){ pauseSel=(pauseSel+3)%4; refreshPauseSel(); }
+    else if (e.key==="ArrowDown"||e.key==="s"){ pauseSel=(pauseSel+1)%4; refreshPauseSel(); }
+    else if (e.key===" "||e.key==="Enter"){ pauseAction(pauseSel); }
+    return;
+  }
 });
 addEventListener("keyup", e=>{ keys[e.key.toLowerCase()] = false; });
 
@@ -330,7 +341,10 @@ function padMenuNav(){
     if (dd&&!padMenuPrev.d){ menuSel=(menuSel+1)%menuActs().length; refreshMenuSel(); }
     if (a&&!padMenuPrev.a){ menuActivate(menuActs()[menuSel].dataset.act); }
   } else if (screen!=="none"){
-    if (b&&!padMenuPrev.b){ menuActivate("back"); }
+    if (b&&!padMenuPrev.b){
+      if (pauseReturn){ pauseReturn=false; openPause(); showScreen("none"); if (touchUI) touchUI.style.display="none"; }
+      else menuActivate("back");
+    }
     else if (a&&!padMenuPrev.a&&(screen==="controls")){ menuActivate("back"); }
     else if (a&&!padMenuPrev.a&&(screen==="teams")){
       // pads pick teams too: A cycles to first un-picked team for current turn
@@ -356,6 +370,139 @@ function padSnapshot(i){
   };
 }
 
+// ---------------- touch controls (Android) ----------------
+// Fixed left analog stick = move; right cluster: SPRINT (hold), JUKE (tap), SWITCH (tap), SNAP (presnap)
+const touch = { active:false, id:null, baseX:0, baseY:0, dx:0, dy:0, sprint:false, juke:false, jukeEdge:false, snap:false, switchEdge:false, pauseEdge:false };
+let pauseSel = 0; // 0 resume, 1 restart, 2 controls, 3 quit
+let pauseOpen = false;
+let padStartPrev = false, padPausePrev = {u:false,d:false,a:false,b:false};
+let pauseReturn = false; // controls screen was opened from in-game pause
+let touchUI = null;
+function buildPauseMenu(){
+  if (document.getElementById("pauseMenu")) return;
+  const el = document.createElement("div");
+  el.id = "pauseMenu";
+  el.style.cssText = "position:fixed;inset:0;z-index:8;display:none;flex-direction:column;align-items:center;justify-content:center;background:#071407dd;";
+  el.innerHTML = '<div style="font:bold 40px monospace;color:#ffe14d;margin-bottom:18px;">⏸ PAUSED</div>'
+    + ['▶ RESUME','🔄 RESTART DRIVE','🎮 CONTROLLER MAPPING','🚪 QUIT TO MENU']
+        .map((t,i)=>'<div class="btn'+(i===0?' sel':'')+'" data-pi="'+i+'" style="min-width:320px;">'+t+'</div>').join('');
+  document.body.appendChild(el);
+  el.querySelectorAll(".btn").forEach(b=>{
+    b.addEventListener("click", ()=> pauseAction(parseInt(b.dataset.pi)));
+  });
+}
+function openPause(){
+  if (P.state!=="live" && P.state!=="presnap" && P.state!=="tackle_pause") return;
+  pauseOpen = true; P.paused = true; pauseSel = 0;
+  buildPauseMenu();
+  const el = document.getElementById("pauseMenu");
+  el.style.display = "flex";
+  refreshPauseSel();
+  if (touchUI) touchUI.style.display = "none";
+}
+function closePause(){
+  pauseOpen = false; P.paused = false;
+  const el = document.getElementById("pauseMenu");
+  if (el) el.style.display = "none";
+  if (touchUI) touchUI.style.display = "block";
+}
+function refreshPauseSel(){
+  const el = document.getElementById("pauseMenu");
+  if (!el) return;
+  el.querySelectorAll(".btn").forEach((b,i)=> b.classList.toggle("sel", i===pauseSel));
+}
+function pauseAction(i){
+  if (i===0){ closePause(); }
+  else if (i===1){ closePause(); P.possession = P.possession; P.down=1; P.toGo=10; P.ballOn = P.possession==="home"?25:75; lineSet(); setMsg("RESTARTED"); }
+  else if (i===2){ closePause(); pauseReturn = true; showScreen("controls"); running = true; }
+  else if (i===3){ closePause(); running = false; showScreen("menu"); }
+}
+function buildTouchUI(){
+  if (touchUI) return;
+  const st = document.createElement("style");
+  st.textContent = `
+  #tui{position:fixed;inset:0;z-index:3;display:none;pointer-events:none;}
+  #tui .stick{position:fixed;left:70px;bottom:56px;width:130px;height:130px;border-radius:50%;
+    background:radial-gradient(circle,#ffffff22,#ffffff0a);border:2px solid #ffffff44;pointer-events:none;}
+  #tui .knob{position:fixed;left:70px;bottom:56px;width:56px;height:56px;border-radius:50%;
+    background:#ffe14dcc;border:2px solid #fff;pointer-events:none;transform:translate(37px,37px);}
+  #tui .tbtn{position:fixed;width:74px;height:74px;border-radius:50%;font:bold 13px monospace;color:#fff;
+    background:#00000088;border:2px solid #ffffff66;display:flex;align-items:center;justify-content:center;
+    pointer-events:auto;user-select:none;-webkit-user-select:none;touch-action:none;}
+  #tui .bSprint{right:36px;bottom:150px;border-color:#9be8b4;}
+  #tui .bJuke{right:126px;bottom:60px;border-color:#ffb46b;}
+  #tui .bSwitch{right:36px;bottom:270px;border-color:#6fb7ff;font-size:11px;}
+  #tui .bSnap{right:126px;bottom:180px;width:86px;height:86px;font-size:15px;border-color:#ffe14d;display:none;}
+  #tui .bPause{left:50%;transform:translateX(-50%);top:12px;bottom:auto;width:56px;height:44px;border-radius:10px;font-size:18px;}
+  `;
+  document.head.appendChild(st);
+  const tui = document.createElement("div"); tui.id="tui";
+  tui.innerHTML = '<div class="stick"></div><div class="knob" id="tknob"></div>'
+    + '<div class="tbtn bSprint" id="tbSprint">SPRINT</div>'
+    + '<div class="tbtn bJuke" id="tbJuke">JUKE</div>'
+    + '<div class="tbtn bSwitch" id="tbSwitch">SWITCH</div>'
+    + '<div class="tbtn bSnap" id="tbSnap">SNAP!</div>'
+    + '<div class="tbtn bPause" id="tbPause">⏸</div>';
+  document.body.appendChild(tui);
+  touchUI = tui;
+  // wire buttons
+  const snapEl = document.getElementById("tbSnap");
+  const jukeEl = document.getElementById("tbJuke");
+  const swEl = document.getElementById("tbSwitch");
+  const bind = (el, on, off) => {
+    el.addEventListener("touchstart", e=>{ e.preventDefault(); on(); }, {passive:false});
+    el.addEventListener("touchend", e=>{ e.preventDefault(); off(); }, {passive:false});
+    el.addEventListener("touchcancel", e=>{ e.preventDefault(); off(); }, {passive:false});
+  };
+  bind(jukeEl, ()=>{ touch.juke=true; touch.jukeEdge=true; }, ()=>{ touch.juke=false; });
+  bind(swEl, ()=>{ touch.switchEdge=true; }, ()=>{});
+  bind(snapEl, ()=>{ touch.snap=true; }, ()=>{ touch.snap=false; });
+  const sprintEl = document.getElementById("tbSprint");
+  bind(sprintEl, ()=>{ touch.sprint=true; }, ()=>{ touch.sprint=false; });
+  const pauseEl = document.getElementById("tbPause");
+  bind(pauseEl, ()=>{ if (!pauseOpen) openPause(); }, ()=>{});
+  // stick: first finger in the left half
+  const area = renderer ? renderer.domElement : document.getElementById("game");
+  area.addEventListener("touchstart", e=>{
+    e.preventDefault();
+    for (const t of e.changedTouches){
+      if (touch.id===null && t.clientX < innerWidth*0.55){
+        touch.id = t.identifier; touch.active = true;
+        touch.baseX = 70+65; touch.baseY = innerHeight-56-65;
+        updateKnob(t.clientX, t.clientY);
+      }
+    }
+  }, {passive:false});
+  area.addEventListener("touchmove", e=>{
+    e.preventDefault();
+    for (const t of e.changedTouches){
+      if (t.identifier===touch.id) updateKnob(t.clientX, t.clientY);
+    }
+  }, {passive:false});
+  const endT = e=>{ e.preventDefault();
+    for (const t of e.changedTouches){
+      if (t.identifier===touch.id){ touch.id=null; touch.active=false; touch.dx=0; touch.dy=0; setKnob(0,0); }
+    }
+  };
+  area.addEventListener("touchend", endT, {passive:false});
+  area.addEventListener("touchcancel", endT, {passive:false});
+}
+function setKnob(nx, ny){ // normalized -1..1
+  const k = document.getElementById("tknob");
+  if (k) k.style.transform = "translate(" + (37+nx*38) + "px," + (37+ny*38) + "px)";
+}
+function updateKnob(cx, cy){
+  let dx = (cx-touch.baseX)/52, dy = (cy-touch.baseY)/52;
+  const m = Math.hypot(dx,dy); if (m>1){ dx/=m; dy/=m; }
+  touch.dx = Math.abs(dx)<0.22?0:dx; touch.dy = Math.abs(dy)<0.22?0:dy;
+  setKnob(dx, dy);
+}
+function showTouchUI(on){
+  if (!("ontouchstart" in window) && !/[?&]touiforce\b/.test(location.search)) return;
+  buildTouchUI();
+  touchUI.style.display = on ? "block" : "none";
+}
+
 // ---------------- gameplay loop ----------------
 let lastT = 0;
 function loop(t){
@@ -363,13 +510,30 @@ function loop(t){
   if (!running){ return; }
   const dt = Math.min((t-lastT)/1000, .05); lastT = t;
   padMenuNav();
-  if (screen!=="none"){ renderer.render(scene,camera); return; }
+  if (screen!=="none"){ if (touchUI) touchUI.style.display="none"; renderer.render(scene,camera); return; }
   update(dt);
   renderer.render(scene, camera);
 }
 
 function update(dt){
-  if (P.paused) return;
+  const padsPre = [padSnapshot(0), padSnapshot(1)];
+  // pause toggling via Start button (either pad)
+  for (const pd of padsPre){
+    if (pd && pd.start && !padStartPrev){ if (pauseOpen) closePause(); else openPause(); }
+  }
+  padStartPrev = padsPre.some(p=>p&&p.start);
+  if (pauseOpen){
+    const pd = padsPre[0]||padsPre[1];
+    if (pd){
+      const du=pd.ay<-0.5, dd=pd.ay>0.5;
+      if (du && !padPausePrev.u){ pauseSel=(pauseSel+3)%4; refreshPauseSel(); }
+      if (dd && !padPausePrev.d){ pauseSel=(pauseSel+1)%4; refreshPauseSel(); }
+      if (pd.a && !padPausePrev.a){ pauseAction(pauseSel); }
+      if (pd.b && !padPausePrev.b){ closePause(); }
+      padPausePrev = {u:du,d:dd,a:pd.a,b:pd.b};
+    }
+    return;
+  }
   if (P.state==="live"){
     P.clock -= dt;
     if (P.clock<=0){ P.clock=0; P.quarter++;
@@ -380,7 +544,7 @@ function update(dt){
   const pads = [padSnapshot(0), padSnapshot(1)];
 
   if (P.state==="presnap"){
-    const p1 = (pads[0]&&pads[0].a) || keys[" "];
+    const p1 = (pads[0]&&pads[0].a) || keys[" "] || touch.snap;
     const p2 = (pads[1]&&pads[1].a) || keys["enter"];
     if (p1 && P.possession==="home") doSnap();
     else if (p2 && P.possession==="away") doSnap();
@@ -414,6 +578,10 @@ function update(dt){
   const cx = P.ball.position.x*.4, cz = P.ball.position.z;
   camera.position.lerp(new THREE.Vector3(cx*.6, 26, cz - 30), .06);
   camera.lookAt(P.ball.position.x*.5, 0, P.ball.position.z*.7);
+  if (touchUI){
+    touchUI.querySelector(".bSnap").style.display = P.state==="presnap" ? "flex" : "none";
+    touchUI.querySelector(".bSwitch").style.display = (P.state==="live" && !P.carrier) ? "flex" : "none";
+  }
   // HUD
   if (hud) hud.textContent =
     TEAMS[P.teams.home].name.split(" ").pop().toUpperCase()+" "+P.score.home
@@ -436,7 +604,13 @@ function doSnap(){
 function drive(group, pad, who, dt){
   let sel;
   if (who==="p1"){
-    sel = (P.carrier && group.includes(P.carrier)) ? P.carrier : nearest(group);
+    // touch SWITCH button cycles controlled teammate (not the carrier)
+    if (touch.switchEdge){
+      const opts = P.offense.filter(p=>p!==P.carrier && p.userData.stunT<=0);
+      if (opts.length){ const i = opts.indexOf(humanOff); humanOff = opts[(i+1)%opts.length]; }
+      touch.switchEdge = false;
+    }
+    sel = (P.carrier && group.includes(P.carrier)) ? P.carrier : (humanOff && P.offense.includes(humanOff) ? humanOff : nearest(group));
     humanOff = sel;
   } else {
     sel = nearest(group); humanDef = sel;
