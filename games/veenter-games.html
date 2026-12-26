@@ -61,6 +61,7 @@
 const cvs = document.getElementById("game"), ctx = cvs.getContext("2d");
 const W = cvs.width, H = cvs.height;
 const GRAV = 1900, MOVE = 340, JUMP = 720, DJUMP = 640;
+const COYOTE = 0.09, JBUF = 0.12; // fluid jump feel (Steve 2026-12-25): 90ms coyote window, 120ms jump buffer
 let muted = false, paused = false;
 let masterVol = 8, musicOn = true; // options menu state (loaded from storage after storeGet below)
 
@@ -319,8 +320,7 @@ function endTitle(){
   if (state !== "title") return;
   titleEl.classList.remove("fly"); titleEl.classList.add("fade");
   setTimeout(()=>{ titleEl.style.display = "none"; titleEl.classList.remove("fade"); }, 620);
-  gotoSelect(false); // straight to hero pick: default is 1 player, auto-detected input (Steve 2026-12-22)
-  // full controller select still available in-game: pause -> PLAYERS
+  gotoPlayers(); // PLAYERS (number of players) is the first menu after the title card (Steve 2026-12-25)
 }
 titleEl.addEventListener("pointerdown", e=>{ e.preventDefault(); ensureAudio(); endTitle(); }); // tap to skip
 
@@ -377,6 +377,7 @@ addEventListener("keydown", e=>{
     else if (e.key === " "){ cycleSeat(seatFocus); } // tap/keypress cycles the row's input type
     else if (e.key === "Enter"){ applySeatConfig(); gotoSelect(false); }
     else if (e.key === "Escape" || e.key === "Backspace"){ startTitle(); }
+  else if (e.key === "l" || e.key === "L"){ boardReturn = "players"; remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1); }
     return;
   }
   else if (state === "codescr"){
@@ -388,7 +389,7 @@ addEventListener("keydown", e=>{
   }
   else if (state === "board"){
     if (e.key === "Escape" || e.key === "Enter" || e.key === " "){
-      if (boardReturn === "pause"){ paused = true; state = "play"; } else if (boardReturn === "select") gotoSelect(); else state = boardReturn;
+      if (boardReturn === "pause"){ paused = true; state = "play"; } else if (boardReturn === "select") gotoSelect(); else if (boardReturn === "players"){ state = "players"; } else state = boardReturn;
     }
     return;
   }
@@ -486,7 +487,7 @@ function punchHeld(){ const s = p1Src(); const kb = !!keys["z"], tc = !!tkeys["z
   if (s.pad !== undefined) return padSnap[s.pad] ? padBtn(s.pad,"p") : (kb || tc || GP.punch);
   return kb || tc || GP.punch; }
 // --- gamepad (touchscreen / keyboard / gamepad all supported) ---
-const GP = { l:false, r:false, jump:false, throwB:false, aPrev:false, startPrev:false, lPrev:false, rPrev:false, yPrev:false, xPrev:false, uPrev:false, dPrev:false };
+const GP = { l:false, r:false, jump:false, throwB:false, b:false, bPrev:false, aPrev:false, startPrev:false, lPrev:false, rPrev:false, yPrev:false, xPrev:false, uPrev:false, dPrev:false };
 function pollGamepad(){
   try {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -520,6 +521,7 @@ function pollGamepad(){
     p1PadIdx = p0;
     const g0 = (p0 >= 0 && padSnap[p0]) ? padSnap[p0] : null;
     GP.l = !!g0 && g0.l; GP.r = !!g0 && g0.r; GP.jump = !!g0 && g0.jump; GP.throwB = !!g0 && g0.throwB;
+    GP.b = !!g0 && g0.punch; // B / RB doubles as BACK on menu screens (never fires in play — punch keeps its meaning there)
     const a = GP.jump, start = !!g0 && g0.start;
     const confirmEdge = (a || start) && !GP.aPrev;
     const du = !!g0 && g0.du, dd = !!g0 && g0.dd;
@@ -565,6 +567,7 @@ function pollGamepad(){
           else if (GP.l && !GP.lPrev){ cycleSeat(seatFocus); }
           else if (GP.r && !GP.rPrev){ cycleSeat(seatFocus); }
           else if (start && !GP.startPrev){ applySeatConfig(); gotoSelect(false); }
+          else if (GP.b && !GP.bPrev){ startTitle(); } // B = back to title (Steve 2026-12-25)
         }
         else if (state === "initials") iniSelect(iniCur);
         else if (state === "dead" || state === "gameover") retryLevel();
@@ -577,6 +580,7 @@ function pollGamepad(){
         else if (dd && !GP.dPrev) iniCur = (iniCur+7)%INI_GRID.length;
       }
       GP.aPrev = a || start;
+      GP.bPrev = GP.b;
       if (start && !GP.startPrev && state === "play" && !paused){ paused = true; pausedSel = 0; }
       GP.startPrev = start;
       GP.uPrev = du; GP.dPrev = dd;
@@ -600,6 +604,16 @@ function pollGamepad(){
           padSelPrevL[pi] = g.l; padSelPrevR[pi] = g.r; padSelPrevA[pi] = g.jump;
         }
         for (const k in padSelPrevA){ if (!padSnap[k]){ delete padSelPrevL[k]; delete padSelPrevR[k]; delete padSelPrevA[k]; } }
+      }
+      { // B = BACK on menu screens (Steve 2026-12-25): select → players; board/wish → their return point
+        const g0b = (p0 >= 0 && padSnap[p0]) ? padSnap[p0] : null;
+        const bNow = !!(g0b && g0b.punch);
+        if (bNow && !padSelPrevB){
+          if (state === "select"){ state = "players"; beep(300,.1,"square",.08); }
+          else if (state === "board"){ if (boardReturn === "pause"){ paused = true; state = "play"; } else if (boardReturn === "players"){ state = "players"; } else state = boardReturn; }
+          else if (state === "wish"){ if (wishReturn === "pause"){ state = "play"; paused = true; } else if (wishReturn === "select") gotoSelect(); else state = wishReturn; }
+        }
+        padSelPrevB = bNow;
       }
       GP.lPrev = GP.l; GP.rPrev = GP.r;
   } catch(e){}
@@ -837,6 +851,7 @@ let seatCfg = ["auto","empty","empty","empty"];
 let seatFocus = 0; // keyboard/highlight focus on the controller select screen
 let seatHero = [null,null,null,null]; // per-seat hero pick (index into HEROES, null = auto-assign)
 const padSelPrevL = {}, padSelPrevR = {}, padSelPrevA = {}; // per-pad edges for the shared hero pick
+let padSelPrevB = false; // B-button edge for menu back navigation (Steve 2026-12-25)
 function padCountNow(){ try{ let n=0; const gs = navigator.getGamepads ? navigator.getGamepads() : []; for (const g of gs) if (g && g.connected) n++; return n; }catch(e){ return padSnap.filter(Boolean).length; } }
 function seatOpts(s){ const pads = []; for (let i=0;i<padCountNow();i++) pads.push("pad:"+i);
   return (s === 0 ? ["auto","touch","key"] : ["empty","touch","key"]).concat(pads); }
@@ -1252,6 +1267,7 @@ function submitCodeEntry(){
 // --- controller select screen (Steve 2026-12-20): tap a player row to cycle EMPTY / TOUCH / KEYBOARD / CONTROLLER ---
 const PLAY_START_BTN = { x: W/2-140, y: 380, w: 280, h: 48 };
 const PLAY_BACK_BTN  = { x: 40, y: 476, w: 180, h: 44 };
+const PLAY_BOARD_BTN = { x: 240, y: 476, w: 260, h: 44 };
 const PLAY_ROWS = [0,1,2,3].map(s => ({ x: W/2-320, y: 118 + s*58, w: 640, h: 48 }));
 function drawBgCover(img, veil){
   ctx.fillStyle = "#071a2e"; ctx.fillRect(0,0,W,H);
@@ -1294,6 +1310,11 @@ function drawPlayers(){
   ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.font = "bold 20px Courier New"; ctx.textAlign = "center";
   ctx.fillText("◀ BACK", PLAY_BACK_BTN.x + PLAY_BACK_BTN.w/2, PLAY_BACK_BTN.y + 31); ctx.textAlign = "left";
+  // 🏆 leaderboard shortcut on the players screen (Steve 2026-12-25)
+  ctx.fillStyle = "rgba(255,255,255,.12)"; rr(PLAY_BOARD_BTN.x, PLAY_BOARD_BTN.y, PLAY_BOARD_BTN.w, PLAY_BOARD_BTN.h, 12); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+  ctx.fillText("🏆 LEADERBOARD", PLAY_BOARD_BTN.x + PLAY_BOARD_BTN.w/2, PLAY_BOARD_BTN.y + 31); ctx.textAlign = "left";
 }
 function drawLevelSel(){
   const t = Date.now()/1000;
@@ -1432,7 +1453,7 @@ cvs.addEventListener("pointerdown", e=>{
     }
   } else if (state === "board"){
     if (mx>=W/2-90 && mx<=W/2+90 && my>=486 && my<=530){
-      if (boardReturn === "pause"){ paused = true; state = "play"; } else state = boardReturn;
+      if (boardReturn === "pause"){ paused = true; state = "play"; } else if (boardReturn === "players"){ state = "players"; } else state = boardReturn;
     }
   } else if (state === "levelsel"){
     const rects = levelRects();
@@ -1454,6 +1475,9 @@ cvs.addEventListener("pointerdown", e=>{
     }
     if (mx>=PLAY_BACK_BTN.x && mx<=PLAY_BACK_BTN.x+PLAY_BACK_BTN.w && my>=PLAY_BACK_BTN.y && my<=PLAY_BACK_BTN.y+PLAY_BACK_BTN.h){
       startTitle(); beep(300,.1,"square",.08);
+    }
+    if (mx>=PLAY_BOARD_BTN.x && mx<=PLAY_BOARD_BTN.x+PLAY_BOARD_BTN.w && my>=PLAY_BOARD_BTN.y && my<=PLAY_BOARD_BTN.y+PLAY_BOARD_BTN.h){
+      boardReturn = "players"; remoteBoard = null; fetchRemoteScores(); state = "board"; beep(700,.08,"square",.1);
     }
   } else if (paused){
     if (pauseSub === "code"){
@@ -1514,6 +1538,7 @@ function selectKey(e){
 let selCur = [0,0,0,0], selClaim = [null,null,null,null];
 let selSyncPending = false;
 const SEAT_COLORS = ["#f5e642","#7fd97f","#6fb7ff","#ff9f6e"];
+function gotoPlayers(){ seatFocus = 0; state = "players"; }
 function gotoSelect(sync){ // sync=true: re-entry (keep current picks); sync=false: fresh pick from the players screen
   if (sync === undefined) sync = true;
   if (!sync){ selClaim = [null,null,null,null]; selCur = [0,0,0,0]; }
@@ -1567,13 +1592,17 @@ function updateMate(m, dt){
   }
   B.invT = Math.max(0, B.invT - dt); B.stunT = Math.max(0, B.stunT - dt); B.throwCd = Math.max(0, B.throwCd - dt);
   const g = mateInput(m);
-  const acc = 2600, fr = .82;
+  const acc = 3200, fr = .80; // fluid movement (Steve 2026-12-25): stronger accel toward cap, same cap — snappier starts, less float
   if (B.stunT <= 0){ if (g.l){ B.vx -= acc*dt; B.face = -1; } if (g.r){ B.vx += acc*dt; B.face = 1; } }
   if (!g.l && !g.r) B.vx *= fr;
   B.vx = Math.max(-MOVE, Math.min(MOVE, B.vx));
-  if (g.jump && B.onGround && !B._jlock){ B.vy = -JUMP; B.onGround = false; B.jumps = 1; B._jlock = true; }
-  else if (g.jump && !B.onGround && B.jumps === 1 && !B._jlock){ B.vy = -DJUMP; B.jumps = 2; B._jlock = true; }
+  // fluid jump (Steve 2026-12-25): coyote time + jump buffering + variable jump height for all bodies
   if (!g.jump) B._jlock = false;
+  if (B.onGround) B._coyote = COYOTE; else if (B._coyote === undefined) B._coyote = 0; else B._coyote = Math.max(0, B._coyote - dt);
+  if (g.jump && !B._jlock){ B._jbuf = JBUF; B._jlock = true; } else if (B._jbuf === undefined) B._jbuf = 0; else B._jbuf = Math.max(0, B._jbuf - dt);
+  if (B._jbuf > 0 && B._coyote > 0 && B.jumps === 0){ B.vy = -JUMP; B.onGround = false; B.jumps = 1; B._coyote = 0; B._jbuf = 0; }
+  else if (B._jbuf > 0 && !B.onGround && B.jumps === 1){ B.vy = -DJUMP; B.jumps = 2; B._jbuf = 0; }
+  if (!g.jump && B.vy < -220) B.vy = -220; // variable height: release early = shorter hop
   B.vy += GRAV*dt; if (B.vy > 900) B.vy = 900;
   const prevBottom = B.y + B.h;
   B.x += B.vx*dt; B.y += B.vy*dt; B.onGround = false;
@@ -1619,7 +1648,7 @@ function update(dt){
   eggT = Math.max(0, eggT - dt);
 
   // hero movement (stunned after a boss ground pound: no control)
-  const acc = 2600, fr = .82;
+  const acc = 3200, fr = .80; // fluid movement (Steve 2026-12-25): stronger accel toward cap, snappier starts
   if (hero.stunT > 0){ hero.stunT -= dt; }
   else {
     if (left()) { hero.vx -= acc*dt; hero.face = -1; }
@@ -1636,9 +1665,13 @@ function update(dt){
   }
   const jumpPow = lemonT > 0 ? JUMP*1.18 : JUMP;
   const djumpPow = lemonT > 0 ? DJUMP*1.18 : DJUMP;
-  if (jumpHeld() && hero.onGround && !hero._jlock){ hero.vy = -jumpPow; hero.onGround = false; hero.jumps = 1; hero._jlock = true; beep(440,.1,"square",.1); }
-  else if (jumpHeld() && !hero.onGround && hero.jumps === 1 && !hero._jlock){ hero.vy = -djumpPow; hero.jumps = 2; hero._jlock = true; beep(660,.1,"square",.1); }
+  // fluid jump (Steve 2026-12-25): coyote time + jump buffering + variable height
   if (!jumpHeld()) hero._jlock = false;
+  if (hero.onGround) hero._coyote = COYOTE; else if (hero._coyote === undefined) hero._coyote = 0; else hero._coyote = Math.max(0, hero._coyote - dt);
+  if (jumpHeld() && !hero._jlock){ hero._jbuf = JBUF; hero._jlock = true; } else if (hero._jbuf === undefined) hero._jbuf = 0; else hero._jbuf = Math.max(0, hero._jbuf - dt);
+  if (hero._jbuf > 0 && hero._coyote > 0 && hero.jumps === 0){ hero.vy = -jumpPow; hero.onGround = false; hero.jumps = 1; hero._coyote = 0; hero._jbuf = 0; beep(440,.1,"square",.1); }
+  else if (hero._jbuf > 0 && !hero.onGround && hero.jumps === 1){ hero.vy = -djumpPow; hero.jumps = 2; hero._jbuf = 0; beep(660,.1,"square",.1); }
+  if (!jumpHeld() && hero.vy < -220 && jetpackT <= 0) hero.vy = -220; // variable height: release early = shorter hop (jetpack keeps its thrust)
   hero.vy += GRAV*dt;
   if (hero.vy > 900) hero.vy = 900;
 
