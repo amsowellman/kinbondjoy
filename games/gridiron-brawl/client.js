@@ -73,6 +73,8 @@ const menuActs = ()=> [...menuEl.querySelectorAll(".btn")];
 function refreshMenuSel(){ menuActs().forEach((b,i)=> b.classList.toggle("sel", i===menuSel)); }
 function showScreen(name){
   screen = name;
+  const setupEl = document.getElementById("setupScr");
+  if (setupEl) setupEl.style.display = "none";
   menuEl.classList.toggle("show", name==="menu");
   controlsEl.classList.toggle("show", name==="controls");
   teamsEl.classList.toggle("show", name==="teams");
@@ -82,6 +84,7 @@ function showScreen(name){
 function menuActivate(act){
   if (act==="start"){ startGame(); }
   else if (act==="controls"){ showScreen("controls"); }
+  else if (act==="setup"){ setupFromGame = false; showSetup(true); }
   else if (act==="teams"){ buildTeamButtons(); showScreen("teams"); }
   else if (act==="back"){ teamPick = { home:null, away:null, turn:"home" }; showScreen("menu"); }
 }
@@ -306,12 +309,23 @@ function setMsg(s){
 // ---------------- input ----------------
 const keys = {};
 addEventListener("keydown", e=>{ keys[e.key.toLowerCase()] = true; if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
+  if (setupOpen){
+    if (e.key==="ArrowUp"||e.key==="w"){ setupFocus=(setupFocus+3)%4; highlightSetup(); }
+    else if (e.key==="ArrowDown"||e.key==="s"){ setupFocus=(setupFocus+1)%4; highlightSetup(); }
+    else if (e.key===" "||e.key==="Enter"){
+      if (setupFocus<2){ cycleSeat(setupFocus); refreshSetupRows(); }
+      else if (setupFocus===2){ applySetup(); }
+      else { setupOpen=false; document.getElementById("setupScr").style.display="none"; document.getElementById("menuHint").textContent="⬆⬇ or D-pad to choose • A / Enter to select"; if (setupFromGame){ setupFromGame=false; openPause(); showScreen("none"); if (touchUI) touchUI.style.display="none"; } }
+    }
+    else if (e.key==="Escape"||e.key==="Backspace"){ setupOpen=false; document.getElementById("setupScr").style.display="none"; document.getElementById("menuHint").textContent="⬆⬇ or D-pad to choose • A / Enter to select"; if (setupFromGame){ setupFromGame=false; openPause(); showScreen("none"); if (touchUI) touchUI.style.display="none"; } else showScreen("menu"); }
+    return;
+  }
   if (screen!=="none"){ menuKey(e); return; }
   if (e.key.toLowerCase()==="p" && P && !pauseOpen){ openPause(); }
   else if (e.key.toLowerCase()==="p" && pauseOpen){ closePause(); }
   if (pauseOpen){
-    if (e.key==="ArrowUp"||e.key==="w"){ pauseSel=(pauseSel+3)%4; refreshPauseSel(); }
-    else if (e.key==="ArrowDown"||e.key==="s"){ pauseSel=(pauseSel+1)%4; refreshPauseSel(); }
+    if (e.key==="ArrowUp"||e.key==="w"){ pauseSel=(pauseSel+4)%5; refreshPauseSel(); }
+    else if (e.key==="ArrowDown"||e.key==="s"){ pauseSel=(pauseSel+1)%5; refreshPauseSel(); }
     else if (e.key===" "||e.key==="Enter"){ pauseAction(pauseSel); }
     return;
   }
@@ -340,6 +354,21 @@ function padMenuNav(){
     if (du&&!padMenuPrev.u){ menuSel=(menuSel+menuActs().length-1)%menuActs().length; refreshMenuSel(); }
     if (dd&&!padMenuPrev.d){ menuSel=(menuSel+1)%menuActs().length; refreshMenuSel(); }
     if (a&&!padMenuPrev.a){ menuActivate(menuActs()[menuSel].dataset.act); }
+  } else if (setupOpen){
+    const rows = 4; // seat0, seat1, done, back
+    if (du&&!padMenuPrev.u){ setupFocus=(setupFocus+rows-1)%rows; highlightSetup(); }
+    if (dd&&!padMenuPrev.d){ setupFocus=(setupFocus+1)%rows; highlightSetup(); }
+    if (a&&!padMenuPrev.a){
+      if (setupFocus<2){ cycleSeat(setupFocus); refreshSetupRows(); }
+      else if (setupFocus===2){ applySetup(); }
+      else { setupOpen=false; document.getElementById("setupScr").style.display="none"; document.getElementById("menuHint").textContent="⬆⬇ or D-pad to choose • A / Enter to select"; document.getElementById("menuHint").style.display="block"; if (setupFromGame){ setupFromGame=false; openPause(); showScreen("none"); if (touchUI) touchUI.style.display="none"; } }
+    }
+    if (b&&!padMenuPrev.b){
+      setupOpen=false; document.getElementById("setupScr").style.display="none";
+      document.getElementById("menuHint").textContent="⬆⬇ or D-pad to choose • A / Enter to select";
+      if (setupFromGame){ setupFromGame=false; openPause(); showScreen("none"); if (touchUI) touchUI.style.display="none"; }
+      else showScreen("menu");
+    }
   } else if (screen!=="none"){
     if (b&&!padMenuPrev.b){
       if (pauseReturn){ pauseReturn=false; openPause(); showScreen("none"); if (touchUI) touchUI.style.display="none"; }
@@ -357,7 +386,10 @@ function padMenuNav(){
 }
 
 function padSnapshot(i){
+  // honor controller-setup mapping: seatCfg[0] = P1 input, seatCfg[1] = P2
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  if (seatCfg[i]==="key") return null; // forced keyboard/touch
+  if (seatCfg[i]==="pad" && !(pads.filter(Boolean)[i])) return null; // forced pad, not present
   const g = [...pads].filter(Boolean)[i];
   if (!g) return null;
   return {
@@ -378,13 +410,78 @@ let pauseOpen = false;
 let padStartPrev = false, padPausePrev = {u:false,d:false,a:false,b:false};
 let pauseReturn = false; // controls screen was opened from in-game pause
 let touchUI = null;
+// ---- controller setup (Veenter-style seat picker) ----
+let seatCfg = ["auto","auto"]; // P1, P2: auto | pad | key
+function buildSetupScreen(){
+  if (document.getElementById("setupScr")) return;
+  const el = document.createElement("div");
+  el.id = "setupScr";
+  el.style.cssText = "position:fixed;inset:0;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#123312 0%,#071407 85%);color:#fff;";
+  el.innerHTML = '<div style="font:bold 34px monospace;color:#ffe14d;">CONTROLLER SETUP</div>'
+    + '<div id="seatRows" style="margin-top:22px;"></div>'
+    + '<div style="font:14px monospace;color:#ffffff99;margin-top:14px;" id="seatHint">tap a row (or D-pad + A) to change its input</div>'
+    + '<div class="btn sel" id="setupStart" style="margin-top:24px;">✔ DONE — START GAME</div>'
+    + '<div class="btn small" id="setupBack" style="margin-top:10px;">◀ BACK</div>';
+  document.body.appendChild(el);
+  const rows = el.querySelector("#seatRows");
+  for (let s2=0; s2<2; s2++){
+    const r = document.createElement("div");
+    r.className = "btn"; r.style.minWidth="420px"; r.style.fontSize="18px";
+    r.dataset.seat = s2;
+    r.onclick = ()=>{ cycleSeat(s2); refreshSetupRows(); };
+    rows.appendChild(r);
+  }
+  el.querySelector("#setupStart").onclick = ()=>{ applySetup(); };
+  el.querySelector("#setupBack").onclick = ()=>{ setupFromGame ? (showSetup(false), openPause()) : (showSetup(false), showScreen("menu")); };
+  refreshSetupRows();
+}
+function refreshSetupRows(){
+  const pads = (navigator.getGamepads?[...navigator.getGamepads()]:[]).filter(Boolean);
+  document.querySelectorAll("#seatRows .btn").forEach((r,i)=>{
+    const mode = seatCfg[i];
+    const padNum = i+1;
+    let txt = "P"+padNum+" — ";
+    if (mode==="auto") txt += "AUTO (gamepad "+padNum+" if present, else keyboard/touch)";
+    else if (mode==="pad") txt += "GAMEPAD "+padNum+(pads[padNum-1]?" ✓ connected":" (not detected yet)");
+    else txt += "KEYBOARD + TOUCH ("+(i===0?"WASD / left stick":"arrows")+")";
+    r.textContent = txt;
+  });
+  const hint = document.getElementById("seatHint");
+  if (hint) hint.textContent = pads.length + " gamepad" + (pads.length===1?"":"s") + " detected • press a button on a pad to wake it";
+}
+function cycleSeat(i){
+  seatCfg[i] = seatCfg[i]==="auto" ? "pad" : seatCfg[i]==="pad" ? "key" : "auto";
+  beepUI();
+}
+function beepUI(){ try { const a=new (window.AudioContext||window.webkitAudioContext)(); } catch(e){} }
+function applySetup(){
+  setupFromGame = false;
+  showSetup(false);
+  startGame();
+}
+let setupOpen = false, setupFocus = -1;
+function highlightSetup(){
+  const rows = document.querySelectorAll("#seatRows .btn");
+  rows.forEach((r,i)=> r.classList.toggle("sel", i===setupFocus));
+  const done = document.getElementById("setupStart"), back = document.getElementById("setupBack");
+  if (done) done.classList.toggle("sel", setupFocus===2);
+  if (back) back.classList.toggle("sel", setupFocus===3);
+}
+function showSetup(on){
+  buildSetupScreen();
+  document.getElementById("setupScr").style.display = on ? "flex" : "none";
+  if (on){ setupOpen = true; setupFocus = 0; refreshSetupRows(); highlightSetup(); }
+  else setupOpen = false;
+  if (on) document.getElementById("menuHint").style.display = "block", document.getElementById("menuHint").textContent = "⬆⬇ choose row • A cycle input • B/ESC back";
+}
+let setupFromGame = false;
 function buildPauseMenu(){
   if (document.getElementById("pauseMenu")) return;
   const el = document.createElement("div");
   el.id = "pauseMenu";
   el.style.cssText = "position:fixed;inset:0;z-index:8;display:none;flex-direction:column;align-items:center;justify-content:center;background:#071407dd;";
   el.innerHTML = '<div style="font:bold 40px monospace;color:#ffe14d;margin-bottom:18px;">⏸ PAUSED</div>'
-    + ['▶ RESUME','🔄 RESTART DRIVE','🎮 CONTROLLER MAPPING','🚪 QUIT TO MENU']
+    + ['▶ RESUME','🔄 RESTART DRIVE','👥 CONTROLLER SETUP','🎮 CONTROLLER MAPPING','🚪 QUIT TO MENU']
         .map((t,i)=>'<div class="btn'+(i===0?' sel':'')+'" data-pi="'+i+'" style="min-width:320px;">'+t+'</div>').join('');
   document.body.appendChild(el);
   el.querySelectorAll(".btn").forEach(b=>{
@@ -414,8 +511,9 @@ function refreshPauseSel(){
 function pauseAction(i){
   if (i===0){ closePause(); }
   else if (i===1){ closePause(); P.possession = P.possession; P.down=1; P.toGo=10; P.ballOn = P.possession==="home"?25:75; lineSet(); setMsg("RESTARTED"); }
-  else if (i===2){ closePause(); pauseReturn = true; showScreen("controls"); running = true; }
-  else if (i===3){ closePause(); running = false; showScreen("menu"); }
+  else if (i===2){ closePause(); setupFromGame = true; showSetup(true); }
+  else if (i===3){ closePause(); pauseReturn = true; showScreen("controls"); running = true; }
+  else if (i===4){ closePause(); running = false; showScreen("menu"); }
 }
 function buildTouchUI(){
   if (touchUI) return;
@@ -433,7 +531,7 @@ function buildTouchUI(){
   #tui .bJuke{right:126px;bottom:60px;border-color:#ffb46b;}
   #tui .bSwitch{right:36px;bottom:270px;border-color:#6fb7ff;font-size:11px;}
   #tui .bSnap{right:126px;bottom:180px;width:86px;height:86px;font-size:15px;border-color:#ffe14d;display:none;}
-  #tui .bPause{left:50%;transform:translateX(-50%);top:12px;bottom:auto;width:56px;height:44px;border-radius:10px;font-size:18px;}
+  #tui .bPause{right:14px;left:auto;transform:none;top:12px;bottom:auto;width:56px;height:44px;border-radius:10px;font-size:18px;z-index:6;}
   `;
   document.head.appendChild(st);
   const tui = document.createElement("div"); tui.id="tui";
@@ -526,8 +624,8 @@ function update(dt){
     const pd = padsPre[0]||padsPre[1];
     if (pd){
       const du=pd.ay<-0.5, dd=pd.ay>0.5;
-      if (du && !padPausePrev.u){ pauseSel=(pauseSel+3)%4; refreshPauseSel(); }
-      if (dd && !padPausePrev.d){ pauseSel=(pauseSel+1)%4; refreshPauseSel(); }
+      if (du && !padPausePrev.u){ pauseSel=(pauseSel+4)%5; refreshPauseSel(); }
+      if (dd && !padPausePrev.d){ pauseSel=(pauseSel+1)%5; refreshPauseSel(); }
       if (pd.a && !padPausePrev.a){ pauseAction(pauseSel); }
       if (pd.b && !padPausePrev.b){ closePause(); }
       padPausePrev = {u:du,d:dd,a:pd.a,b:pd.b};
