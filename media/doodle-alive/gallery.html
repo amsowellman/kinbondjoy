@@ -39,6 +39,13 @@
   .studio-link { display:inline-block; margin:4px 8px 18px; background:linear-gradient(180deg,#ffd95a,#ffb02e);
     color:#4a2b00; font-weight:bold; text-decoration:none; border-radius:12px; padding:10px 18px;
     font-size:15px; box-shadow:0 4px 0 #a86a00; }
+  .ownbar { position:absolute; bottom:56px; left:50%; transform:translateX(-50%); display:flex; gap:6px;
+    z-index:2; }
+  .ownbtn { border:none; border-radius:9px; padding:5px 10px; font-size:14px; font-weight:bold; cursor:pointer;
+    box-shadow:0 2px 6px rgba(0,0,0,.4); }
+  .ownbtn.del { background:#ff7a7a; color:#5a0d0d; }
+  .ownbtn.cap { background:#9fe3ff; color:#00344a; }
+  .ownbtn.rem { background:var(--accent); color:#4a2b00; }
 </style>
 </head>
 <body>
@@ -58,6 +65,25 @@
 </dialog>
 <script>
 var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+// ---- owner token (2026-12-29): doodles you save on this device are marked yours.
+// The token lives in localStorage (first-party, survives on iPads where third-party
+// cookies are blocked) and is sent on every gallery API call; the server only
+// allows delete / caption-edit / remix when it matches the doodle's creator.
+function ownerToken() { try { return localStorage.getItem("da_owner") || ""; } catch (e) { return ""; } }
+function saveOwnerToken(t) { if (t) { try { localStorage.setItem("da_owner", t); } catch (e) {} } }
+function ownHeaders(extra) {
+  var h = extra || {};
+  var t = ownerToken();
+  if (t) h["x-owner-token"] = t;
+  return h;
+}
+function ownerPost(ep, body) {
+  return fetch(APIBASE + ep, {
+    method: "POST",
+    headers: ownHeaders({ "content-type": "application/json" }),
+    body: JSON.stringify(body)
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); });
+}
 // 2026-12-23: the gallery loads metadata pages (/api/gallery-lite) and each
 // card's two images come from /api/item/<id>/img|doodle — one small KV read
 // per request, so no single response carries megabytes of JSON anymore (the
@@ -66,7 +92,7 @@ var cursor = null;
 var g = document.getElementById("grid");
 function loadPage() {
   var url = APIBASE + "/api/gallery-lite?n=12" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
-  fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+  fetch(url, { headers: ownHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
     var empty = g.querySelector(".empty"); if (empty) empty.remove();
     if ((!d.items || !d.items.length) && !cursor) { g.innerHTML = '<p class="empty">No doodles yet — be the first artist!</p>'; return; }
     var more = document.getElementById("moreBtn"); if (more) more.remove();
@@ -105,6 +131,50 @@ function loadPage() {
         c.append(rb);
       }
       c.append(img, cap, when);
+      if (it.mine) { // creator controls — only this device's token unlocks them (2026-12-29)
+        var ownbar = document.createElement("div"); ownbar.className = "ownbar";
+        var capBtn = document.createElement("button"); capBtn.className = "ownbtn cap"; capBtn.textContent = "✏️"; capBtn.title = "Edit description";
+        capBtn.onclick = function (e) {
+          e.stopPropagation();
+          var nt = prompt("Change the description:", it.prompt === "(kept as drawn — no edits)" ? "" : it.prompt);
+          if (nt === null) return;
+          nt = nt.trim();
+          if (!nt) { alert("Type a description first!"); return; }
+          capBtn.disabled = true;
+          ownerPost("/api/desc", { id: it.id, text: nt }).then(function (res) {
+            capBtn.disabled = false;
+            if (res.ok && res.j.prompt) { it.prompt = res.j.prompt; cap.textContent = '"' + res.j.prompt + '"'; img.alt = res.j.prompt; }
+            else alert((res.j && res.j.error) || "Couldn't save — try again!");
+          }).catch(function () { capBtn.disabled = false; alert("Couldn't reach the magic. Try again!"); });
+        };
+        var remBtn = document.createElement("button"); remBtn.className = "ownbtn rem"; remBtn.textContent = "🎨"; remBtn.title = "Remix with the magic (makes a new doodle)";
+        remBtn.onclick = function (e) {
+          e.stopPropagation();
+          var nt = prompt("Describe a new look for this doodle — it makes a BRAND NEW picture (the original stays safe):", it.prompt === "(kept as drawn — no edits)" ? "" : it.prompt);
+          if (nt === null) return;
+          nt = nt.trim();
+          if (!nt) { alert("Type a description first!"); return; }
+          if (!confirm("The magic uses a little credit. Make the new picture?")) return;
+          remBtn.disabled = true; remBtn.textContent = "⏳";
+          ownerPost("/api/remix", { id: it.id, prompt: nt, style: "none" }).then(function (res) {
+            remBtn.disabled = false; remBtn.textContent = "🎨";
+            if (res.ok && res.j.ok) alert(res.j.pending ? (res.j.note || "Saved! Try the magic again from the gallery later.") : "Done! Your new picture is at the top of the gallery ✨");
+            else alert((res.j && res.j.error) || "Couldn't make it — try again later!");
+          }).catch(function () { remBtn.disabled = false; remBtn.textContent = "🎨"; alert("Couldn't reach the magic. Try again!"); });
+        };
+        var delBtn = document.createElement("button"); delBtn.className = "ownbtn del"; delBtn.textContent = "🗑️"; delBtn.title = "Delete this doodle";
+        delBtn.onclick = function (e) {
+          e.stopPropagation();
+          if (!confirm("Delete this doodle for good?")) return;
+          delBtn.disabled = true;
+          ownerPost("/api/delete", { id: it.id }).then(function (res) {
+            if (res.ok && res.j.ok) c.remove();
+            else { delBtn.disabled = false; alert((res.j && res.j.error) || "Couldn't delete — try again!"); }
+          }).catch(function () { delBtn.disabled = false; alert("Couldn't reach the magic. Try again!"); });
+        };
+        ownbar.append(capBtn, remBtn, delBtn);
+        c.append(ownbar);
+      }
       c.onclick = function () {
         document.getElementById("bigDoodle").src = APIBASE + "/api/item/" + it.id + "/doodle";
         document.getElementById("big").src = APIBASE + "/api/item/" + it.id + "/img";

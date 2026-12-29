@@ -500,9 +500,14 @@
     // worker-hosted: same origin. GitHub Pages-hosted: call the worker cross-origin (CORS allows kinbondjoy.pw).
     var API = location.hostname.indexOf("workers.dev") !== -1 ? "/api/generate"
       : "https://doodle-alive.amsowellman.workers.dev/api/generate";
+    // owner token: reuse this device's token so all of this device's doodles share one owner
+    var ownTok = null;
+    try { ownTok = localStorage.getItem("da_owner"); } catch (e) {}
+    var genHeaders = { "content-type": "application/json" };
+    if (ownTok) genHeaders["x-owner-token"] = ownTok;
     fetch(API, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: genHeaders,
       body: JSON.stringify({ image: dataURL, prompt: desc, style: style })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
@@ -510,6 +515,7 @@
       clearInterval(spinTimer);
       spin.style.display = "none";
       if (res.ok && res.j.image) {
+        if (res.j.owner) { try { localStorage.setItem("da_owner", res.j.owner); } catch (e) {} } // ownership for edit/delete in the Gallery (2026-12-29)
         resultImg.src = res.j.image;
         document.getElementById("doodleImg").src = dataURL;
         document.getElementById("pairRow").style.display = "flex";
