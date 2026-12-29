@@ -11,8 +11,8 @@
     color:#fff; font-family:'Comic Sans MS','Segoe UI',system-ui,sans-serif; min-height:100dvh; text-align:center; }
   h1 { margin:12px 0 2px; color:var(--accent); text-shadow:0 3px 0 #7a4d00; font-size:clamp(28px,6.5vw,44px); }
   .sub { opacity:.9; margin:0 0 14px; font-size:clamp(15px,3.2vw,19px); }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px;
-    max-width:1100px; margin:0 auto; padding:0 18px 40px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px;
+    max-width:1200px; margin:0 auto; padding:0 18px 40px; }
   .card { background:var(--panel); border-radius:14px; padding:10px; border:2px solid #4a3aa0; cursor:pointer;
     transition:transform .15s; position:relative; }
   .card:hover { transform:scale(1.03); }
@@ -131,15 +131,26 @@ function ownerPost(ep, body) {
 var cursor = null;
 var g = document.getElementById("grid");
 function loadPage() {
-  var url = APIBASE + "/api/gallery-lite?n=12" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
+  var url = APIBASE + "/api/gallery-lite?n=24" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
   fetch(url, { headers: ownHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
     var empty = g.querySelector(".empty"); if (empty) empty.remove();
     if ((!d.items || !d.items.length) && !cursor) { g.innerHTML = '<p class="empty">No doodles yet — be the first artist!</p>'; return; }
     var more = document.getElementById("moreBtn"); if (more) more.remove();
     (d.items || []).forEach(function (it) {
       var c = document.createElement("div"); c.className = "card";
+      // both versions side by side — doodle and its magic picture, no click needed (2026-12-29)
+      var pv = document.createElement("div"); pv.className = "pairview";
+      var f1 = document.createElement("figure");
       var img = document.createElement("img");
-      img.src = APIBASE + "/api/item/" + it.id + "/doodle"; img.loading = "lazy"; img.alt = it.prompt;
+      img.src = APIBASE + "/api/item/" + it.id + "/doodle"; img.loading = "lazy"; img.alt = it.prompt + " (original doodle)";
+      var fc1 = document.createElement("figcaption"); fc1.textContent = "your doodle";
+      f1.append(img, fc1);
+      var f2 = document.createElement("figure");
+      var img2 = document.createElement("img");
+      img2.src = APIBASE + "/api/item/" + it.id + "/img"; img2.loading = "lazy"; img2.alt = it.prompt + " (magic version)";
+      var fc2 = document.createElement("figcaption"); fc2.textContent = "magic ✨";
+      f2.append(img2, fc2);
+      pv.append(f1, f2);
       var cap = document.createElement("div"); cap.className = "cap"; cap.textContent = '"' + it.prompt + '"';
       var when = document.createElement("div"); when.className = "when"; when.textContent = new Date(it.ts).toLocaleString();
       if (it.num) { var num = document.createElement("div"); num.className = "num"; num.textContent = "#" + it.num; c.append(num); }
@@ -159,7 +170,7 @@ function loadPage() {
             if (res.ok && res.j.image) {
               pb.textContent = "✨ Magic added!";
               rb.remove();
-              img.src = APIBASE + "/api/item/" + it.id + "/img?" + Date.now();
+              img2.src = APIBASE + "/api/item/" + it.id + "/img?" + Date.now();
             } else {
               rb.disabled = false; rb.textContent = "😴 Still resting — try later";
               setTimeout(function () { rb.textContent = "✨ Try the magic again"; }, 3500);
@@ -170,7 +181,7 @@ function loadPage() {
         };
         c.append(rb);
       }
-      c.append(img, cap, when);
+      c.append(pv, cap, when);
       if (it.mine) { // creator controls — only this device's token unlocks them (2026-12-29)
         var ownbar = document.createElement("div"); ownbar.className = "ownbar";
         var capBtn = document.createElement("button"); capBtn.className = "ownbtn cap"; capBtn.textContent = "✏️ Edit words"; capBtn.title = "Edit description";
