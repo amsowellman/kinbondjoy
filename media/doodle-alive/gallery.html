@@ -39,13 +39,25 @@
   .studio-link { display:inline-block; margin:4px 8px 18px; background:linear-gradient(180deg,#ffd95a,#ffb02e);
     color:#4a2b00; font-weight:bold; text-decoration:none; border-radius:12px; padding:10px 18px;
     font-size:15px; box-shadow:0 4px 0 #a86a00; }
-  .ownbar { position:absolute; bottom:56px; left:50%; transform:translateX(-50%); display:flex; gap:6px;
-    z-index:2; }
-  .ownbtn { border:none; border-radius:9px; padding:5px 10px; font-size:14px; font-weight:bold; cursor:pointer;
+  .ownbar { display:flex; gap:8px; justify-content:center; margin-top:8px; flex-wrap:wrap; }
+  .ownbtn { border:none; border-radius:10px; padding:8px 14px; font-size:16px; font-weight:bold; cursor:pointer;
     box-shadow:0 2px 6px rgba(0,0,0,.4); }
   .ownbtn.del { background:#ff7a7a; color:#5a0d0d; }
   .ownbtn.cap { background:#9fe3ff; color:#00344a; }
   .ownbtn.rem { background:var(--accent); color:#4a2b00; }
+  #remixDlg { text-align:left; max-width:92vw; width:420px; }
+  #remixDlg label { font-size:17px; display:block; margin:12px 0 4px; font-weight:bold; }
+  #remixText { width:100%; font-size:17px; padding:9px; border-radius:8px; border:2px solid #4a3aa0;
+    background:#1b1440; color:#fff; font-family:inherit; resize:vertical; }
+  #remixStyle { width:100%; font-size:17px; padding:9px; border-radius:8px; border:2px solid #4a3aa0;
+    background:#1b1440; color:#fff; font-family:inherit; }
+  .rbtns { display:flex; gap:10px; margin-top:16px; }
+  .rbtns button { flex:1; font-size:17px; font-weight:bold; padding:11px; border:none; border-radius:10px;
+    cursor:pointer; }
+  #remixGo { background:linear-gradient(180deg,#ffd95a,#ffb02e); color:#4a2b00; box-shadow:0 3px 0 #a86a00; }
+  #remixGo:disabled { opacity:.6; }
+  #remixCancel { background:#4a3aa0; color:#fff; }
+  #remixMsg { font-size:16px; margin:10px 0 0; min-height:22px; }
 </style>
 </head>
 <body>
@@ -62,6 +74,34 @@
   <p id="bigcap" style="font-size:18px"></p>
   <audio id="bigAudio" controls style="display:none;width:100%;margin-top:8px"></audio>
   <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
+</dialog>
+<dialog id="remixDlg">
+  <h3 style="margin:0 0 4px;color:var(--accent);font-size:22px">🎨 Remix this doodle</h3>
+  <p style="font-size:14px;opacity:.85;margin:4px 0 0">The magic makes a BRAND NEW picture — your original stays safe.</p>
+  <label for="remixText">Describe the new look:</label>
+  <textarea id="remixText" rows="3" placeholder="e.g. give it butterfly wings and a rainbow"></textarea>
+  <label for="remixStyle">Pick a look (optional):</label>
+  <select id="remixStyle">
+    <option value="none">Just clean it up ✨</option>
+    <option value="ghibli">Studio Ghibli</option>
+    <option value="anime">Anime</option>
+    <option value="watercolor">Watercolor</option>
+    <option value="cartoon">Cartoon</option>
+    <option value="photo">Photo-real</option>
+    <option value="pixel">Pixel art</option>
+    <option value="comic">Comic book</option>
+    <option value="crayon">Crayon</option>
+    <option value="chalk">Chalk pastel</option>
+    <option value="oil">Oil painting</option>
+    <option value="sketch">Pencil sketch</option>
+    <option value="pop">Pop art</option>
+  </select>
+  <div class="rbtns">
+    <button id="remixGo" type="button">✨ Make it!</button>
+    <button id="remixCancel" type="button">Cancel</button>
+  </div>
+  <p id="remixMsg"></p>
+  <p style="font-size:12px;opacity:.6;margin-bottom:0">Note: the magic uses a little credit each time.</p>
 </dialog>
 <script>
 var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
@@ -133,7 +173,7 @@ function loadPage() {
       c.append(img, cap, when);
       if (it.mine) { // creator controls — only this device's token unlocks them (2026-12-29)
         var ownbar = document.createElement("div"); ownbar.className = "ownbar";
-        var capBtn = document.createElement("button"); capBtn.className = "ownbtn cap"; capBtn.textContent = "✏️"; capBtn.title = "Edit description";
+        var capBtn = document.createElement("button"); capBtn.className = "ownbtn cap"; capBtn.textContent = "✏️ Edit words"; capBtn.title = "Edit description";
         capBtn.onclick = function (e) {
           e.stopPropagation();
           var nt = prompt("Change the description:", it.prompt === "(kept as drawn — no edits)" ? "" : it.prompt);
@@ -147,22 +187,17 @@ function loadPage() {
             else alert((res.j && res.j.error) || "Couldn't save — try again!");
           }).catch(function () { capBtn.disabled = false; alert("Couldn't reach the magic. Try again!"); });
         };
-        var remBtn = document.createElement("button"); remBtn.className = "ownbtn rem"; remBtn.textContent = "🎨"; remBtn.title = "Remix with the magic (makes a new doodle)";
+        var remBtn = document.createElement("button"); remBtn.className = "ownbtn rem"; remBtn.textContent = "🎨 Remix"; remBtn.title = "Remix with the magic (makes a new doodle)";
         remBtn.onclick = function (e) {
           e.stopPropagation();
-          var nt = prompt("Describe a new look for this doodle — it makes a BRAND NEW picture (the original stays safe):", it.prompt === "(kept as drawn — no edits)" ? "" : it.prompt);
-          if (nt === null) return;
-          nt = nt.trim();
-          if (!nt) { alert("Type a description first!"); return; }
-          if (!confirm("The magic uses a little credit. Make the new picture?")) return;
-          remBtn.disabled = true; remBtn.textContent = "⏳";
-          ownerPost("/api/remix", { id: it.id, prompt: nt, style: "none" }).then(function (res) {
-            remBtn.disabled = false; remBtn.textContent = "🎨";
-            if (res.ok && res.j.ok) alert(res.j.pending ? (res.j.note || "Saved! Try the magic again from the gallery later.") : "Done! Your new picture is at the top of the gallery ✨");
-            else alert((res.j && res.j.error) || "Couldn't make it — try again later!");
-          }).catch(function () { remBtn.disabled = false; remBtn.textContent = "🎨"; alert("Couldn't reach the magic. Try again!"); });
+          remixItem = it;
+          remixText.value = (it.prompt && it.prompt !== "(kept as drawn — no edits)") ? it.prompt : "";
+          remixStyle.value = "none";
+          remixMsg.textContent = "";
+          remixGo.disabled = false;
+          document.getElementById("remixDlg").showModal();
         };
-        var delBtn = document.createElement("button"); delBtn.className = "ownbtn del"; delBtn.textContent = "🗑️"; delBtn.title = "Delete this doodle";
+        var delBtn = document.createElement("button"); delBtn.className = "ownbtn del"; delBtn.textContent = "🗑️ Delete"; delBtn.title = "Delete this doodle";
         delBtn.onclick = function (e) {
           e.stopPropagation();
           if (!confirm("Delete this doodle for good?")) return;
@@ -196,6 +231,34 @@ function loadPage() {
   });
 }
 loadPage();
+// ---- remix dialog wiring (2026-12-29): description + style presets, same looks as the Studio
+var remixItem = null;
+var remixText = document.getElementById("remixText");
+var remixStyle = document.getElementById("remixStyle");
+var remixMsg = document.getElementById("remixMsg");
+var remixGo = document.getElementById("remixGo");
+document.getElementById("remixCancel").addEventListener("click", function () {
+  document.getElementById("remixDlg").close();
+});
+remixGo.addEventListener("click", function () {
+  if (!remixItem) return;
+  var nt = remixText.value.trim();
+  if (!nt) { remixMsg.textContent = "Type a description first!"; return; }
+  remixGo.disabled = true;
+  remixMsg.textContent = "🎨 Working… the magic takes a few seconds";
+  ownerPost("/api/remix", { id: remixItem.id, prompt: nt, style: remixStyle.value }).then(function (res) {
+    if (res.ok && res.j.ok) {
+      remixMsg.textContent = res.j.pending ? (res.j.note || "Saved! Try the magic again from the gallery later.") : "✨ Done! Your new picture is at the top of the gallery.";
+      setTimeout(function () { document.getElementById("remixDlg").close(); location.reload(); }, res.j.pending ? 2500 : 1400);
+    } else {
+      remixMsg.textContent = (res.j && res.j.error) || "Couldn't make it — try again later!";
+      remixGo.disabled = false;
+    }
+  }).catch(function () {
+    remixMsg.textContent = "Couldn't reach the magic. Try again!";
+    remixGo.disabled = false;
+  });
+});
 document.getElementById("dlg").addEventListener("close", function () { // stop playback when the viewer closes
   var ba = document.getElementById("bigAudio"); ba.pause(); ba.removeAttribute("src");
 });
