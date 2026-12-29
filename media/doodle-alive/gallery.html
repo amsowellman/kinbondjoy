@@ -22,6 +22,10 @@
     box-shadow:0 2px 6px rgba(0,0,0,.4); }
   .voice-badge { position:absolute; top:14px; right:14px; background:#7ad0ff; color:#00344a;
     font-size:15px; border-radius:9px; padding:2px 8px; box-shadow:0 2px 6px rgba(0,0,0,.4); }
+  .pending-badge { position:absolute; top:44px; right:14px; background:#ffd66b; color:#4a2b00;
+    font-size:14px; border-radius:9px; padding:2px 8px; box-shadow:0 2px 6px rgba(0,0,0,.4); }
+  .retry-btn { display:block; margin:6px auto 0; font-size:15px; padding:6px 14px; border-radius:10px;
+    border:none; background:var(--accent); color:#4a2b00; cursor:pointer; font-weight:600; }
   .cap { font-size:16px; opacity:.92; margin-top:8px; min-height:40px; line-height:1.4; }
   .when { font-size:13px; opacity:.6; margin-top:4px; }
   .home { display:inline-block; margin:4px 0 16px; color:var(--accent); text-decoration:none; font-size:17px; }
@@ -75,6 +79,30 @@ function loadPage() {
       if (it.num) { var num = document.createElement("div"); num.className = "num"; num.textContent = "#" + it.num; c.append(num); }
       if (it.voice) { // doodle carries a recorded/uploaded voice clip (Steve 2026-12-24)
         var vb = document.createElement("div"); vb.className = "voice-badge"; vb.textContent = "🔊"; c.append(vb);
+      }
+      if (it.aiPending) { // AI step failed at submit time; description+style saved, awaiting retry (2026-12-28)
+        var pb = document.createElement("div"); pb.className = "pending-badge"; pb.textContent = "⏳ waiting for magic"; c.append(pb);
+        var rb = document.createElement("button"); rb.className = "retry-btn"; rb.textContent = "✨ Try the magic again";
+        rb.onclick = function (e) {
+          e.stopPropagation();
+          rb.disabled = true; rb.textContent = "🎨 Working…";
+          fetch(APIBASE + "/api/retry", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id: it.id })
+          }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (res) {
+            if (res.ok && res.j.image) {
+              pb.textContent = "✨ Magic added!";
+              rb.remove();
+              img.src = APIBASE + "/api/item/" + it.id + "/img?" + Date.now();
+            } else {
+              rb.disabled = false; rb.textContent = "😴 Still resting — try later";
+              setTimeout(function () { rb.textContent = "✨ Try the magic again"; }, 3500);
+            }
+          }).catch(function () {
+            rb.disabled = false; rb.textContent = "✨ Try the magic again";
+          });
+        };
+        c.append(rb);
       }
       c.append(img, cap, when);
       c.onclick = function () {

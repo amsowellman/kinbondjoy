@@ -56,7 +56,7 @@
   .btn:disabled { opacity: .55; cursor: wait; }
   .btn.secondary { background: #3d2f7d; color: #fff; box-shadow: 0 4px 0 #241a52; border: 2px solid #5a48b8; }
   .msg { min-height: 24px; margin: 8px 0 0; font-size: 17px; text-align: center; }
-  .msg.err { color: #ff8f8f; } .msg.info { color: var(--accent); }
+  .msg.err { color: #ff8f8f; } .msg.info { color: var(--accent); } .msg.warn { color: #ffb454; }
   .result-wrap { position: relative; }
   .result-wrap img { width: 100%; border-radius: 18px; border: 4px solid var(--good);
     box-shadow: 0 10px 40px rgba(0,0,0,.5); display: block; }
@@ -514,8 +514,15 @@
         document.getElementById("doodleImg").src = dataURL;
         document.getElementById("pairRow").style.display = "flex";
         document.getElementById("resultSolo").style.display = "none";
-        document.getElementById("rmsg").textContent = "";
-        document.getElementById("rmsg").className = "msg";
+        if (res.j.pending) {
+          // AI step failed (credits/service) but the doodle, description and style
+          // were saved as "waiting for magic" — retry lives in the Gallery (2026-12-28).
+          document.getElementById("rmsg").textContent = res.j.note || "Saved as drawn — the magic robot is resting. Your words were kept safe!";
+          document.getElementById("rmsg").className = "msg warn";
+        } else {
+          document.getElementById("rmsg").textContent = "";
+          document.getElementById("rmsg").className = "msg";
+        }
         showVoicePanel(res.j.id); // saved id -> the voice panel can attach a clip to this doodle (Steve 2026-12-24)
       } else {
         resultImg.removeAttribute("src");
