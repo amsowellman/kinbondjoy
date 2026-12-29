@@ -625,7 +625,10 @@
     attachBtn.disabled = true;
     var APIV = location.hostname.indexOf("workers.dev") !== -1 ? "/api/voice"
       : "https://doodle-alive.amsowellman.workers.dev/api/voice";
-    fetch(APIV, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: voiceId, audio: voiceClip }) })
+    // owner token: voice attach is owner-gated server-side, so send this device's token
+    var vHeaders = { "content-type": "application/json" };
+    try { var vTok = localStorage.getItem("da_owner"); if (vTok) vHeaders["x-owner-token"] = vTok; } catch (e) {}
+    fetch(APIV, { method: "POST", headers: vHeaders, body: JSON.stringify({ id: voiceId, audio: voiceClip }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
         attachBtn.disabled = false;
