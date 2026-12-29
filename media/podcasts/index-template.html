@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Podcasts — Family</title>
+<meta name="description" content="Family-friendly podcasts, streamed straight from the shows' own feeds.">
+<style>
+  :root {
+    --ink: #2b2b40;
+    --paper: #fffaf3;
+    --ember: #e0623d;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    background: linear-gradient(180deg, var(--paper) 0%, #fdf3e0 100%);
+    color: var(--ink);
+    line-height: 1.6;
+  }
+  header { text-align: center; padding: 50px 20px 20px; }
+  h1 { font-size: clamp(2rem, 6vw, 3rem); color: var(--ember); }
+  main { max-width: 760px; margin: 0 auto; padding: 10px 20px 60px; }
+  .intro { text-align: center; font-style: italic; opacity: 0.85; margin-bottom: 26px; }
+  .show-card {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: #fff;
+    border-radius: 14px;
+    padding: 20px 22px;
+    box-shadow: 0 4px 14px rgba(43,43,64,0.08);
+    margin-bottom: 22px;
+    text-decoration: none;
+    color: var(--ink);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .show-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 7px 18px rgba(43,43,64,0.14);
+  }
+  .show-card img {
+    width: 120px; height: 120px;
+    border-radius: 12px;
+    object-fit: cover;
+    flex-shrink: 0;
+    box-shadow: 0 3px 10px rgba(43,43,64,0.18);
+  }
+  .show-card .info { flex: 1; min-width: 0; }
+  .show-card h2 { font-size: 1.5rem; color: var(--ink); margin-bottom: 4px; }
+  .show-card .tagline { font-size: 1rem; opacity: 0.85; }
+  .show-card .listen { font-size: 0.95rem; color: var(--ember); font-weight: bold; margin-top: 8px; }
+  .back { display: inline-block; margin-top: 26px; color: var(--ember); text-decoration: none; font-weight: bold; }
+  .back:hover { text-decoration: underline; }
+  footer { text-align: center; padding: 30px 16px; font-size: 0.9rem; opacity: 0.7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎙️ Podcasts</h1>
+</header>
+<main>
+  <p class="intro">Family-friendly listening, streamed straight from each show's own feed.</p>
+  <!--SHOW_CARDS-->
+  <a class="back" href="/media.html">← Back to Media</a>
+</main>
+<footer>
+  Family · built at home, meant for everywhere · est. 2026
+</footer>
+</body>
+</html>

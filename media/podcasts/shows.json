@@ -1,0 +1,30 @@
+[
+  {
+    "slug": "history-snacks",
+    "feed": "history-snacks",
+    "title": "History Snacks",
+    "tagline": "Bite-size chomps of history for kids",
+    "artwork": "https://f.prxu.org/15834/images/49bd2f06-e57a-40de-b04b-5023ccd1b503/History_Snacks_V1_3000x3000-12-22-25.jpg"
+  },
+  {
+    "slug": "story-pirates",
+    "feed": "story-pirates",
+    "title": "Story Pirates",
+    "tagline": "Comedy-music adventures spun from stories written by kids",
+    "artwork": "https://megaphone-images.spotifycdn.com/podcasts/a9e42edc-3a93-11f1-affa-b30a4f4e7cef/image/4121c1db18cdf9420c8718f97787cca8.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress"
+  },
+  {
+    "slug": "terrestrials",
+    "feed": "terrestrials",
+    "title": "Terrestrials",
+    "tagline": "Strange creatures and wild science, from WNYC",
+    "artwork": "https://image.simplecastcdn.com/images/b99b6401-4efd-485f-b744-84da8d6c14f6/eb387430-65c4-4ffd-b803-b07c41a3dce3/3000x3000/terrestrials-showsquare-2025-3000x3000.jpg?aid=rss_feed"
+  },
+  {
+    "slug": "smash-boom-best",
+    "feed": "smash-boom-best",
+    "title": "Smash Boom Best",
+    "tagline": "A funny, smart debate show for kids and family",
+    "artwork": "https://megaphone-images.spotifycdn.com/podcasts/2fb8864a-34fc-11f1-af08-db79e5e99f95/image/338b8c8bc4c97a40dcddfe0ee23d5f6f.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress"
+  }
+]
