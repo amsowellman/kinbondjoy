@@ -612,7 +612,7 @@ document.getElementById("viewCards").addEventListener("click", function () { sho
 document.getElementById("viewThumbs").addEventListener("click", function () { showView("thumbs"); });
 if (viewMode === "thumbs") showView("thumbs"); // restore the saved view on load
 (function walkAll() {
-  var start = 0, batch = 200;
+  var start = 0, batch = 50; // server caps gallery-lite pages at 50 — walk until a short page
   function step() {
     fetch(APIBASE + "/api/gallery-lite?n=" + batch + "&start=" + start, { headers: ownHeaders() })
       .then(function (r) { return r.json(); }).then(function (d) {
