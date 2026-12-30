@@ -289,7 +289,8 @@ function buildWorld() {
     (enemies.length ? enemies.length + " enem" + (enemies.length === 1 ? "y" : "ies") + ", " : "") +
     (sideChars.length ? sideChars.length + " friendl" + (sideChars.length === 1 ? "y character" : "y characters") + ", " : "") +
     (heldItem ? "1 item, " : "") + (bgLevel ? "1 background" : "plain hills") + " — plus a jetpack, portals, and a secret sky island!" +
-    (sideChars.length ? " Tap a name below to make them the hero instead!" : "");
+    (sideChars.length ? " Tap a name below to make them the hero instead!" : "") +
+    ((bgLevel && meta[bgLevel.id] && meta[bgLevel.id].prompt && meta[bgLevel.id].prompt !== "(kept as drawn — no edits)") ? " 🎙️ Your story will be read aloud when you press play!" : "");
   // roster: tap another character to hand them the hero crown (2026-12-30, Steve)
   var roster = document.getElementById("roster");
   var rosterSpans = [];
@@ -399,14 +400,59 @@ function startGame() {
   });
   var p = world.player;
   if (p) { var pa = new Audio(APIBASE + "/api/item/" + p.id + "/audio"); pa.preload = "auto"; p.audioEl = pa; }
+  speakStory(); // read the story/background description aloud — free built-in voice, no AI credits
   document.getElementById("retryBtn").addEventListener("click", resetGame);
   document.getElementById("overBackBtn").addEventListener("click", function () { location.href = GALLERY_URL; });
+}
+
+// ---- Story reader (2026-12-30, Steve): the selected background or story's long
+// description is read aloud when the game starts, using the browser's built-in
+// speech synthesis — zero AI credits, nothing to pay for. The device's most
+// natural voice wins (premium/natural/enhanced/Google voices scored first). ----
+var storyVoices = [];
+try {
+  storyVoices = speechSynthesis.getVoices() || [];
+  speechSynthesis.addEventListener("voiceschanged", function () { try { storyVoices = speechSynthesis.getVoices() || []; } catch (e) {} });
+} catch (e) {}
+function storyVoice() {
+  var en = storyVoices.filter(function (v) { return (v.lang || "").indexOf("en") === 0; });
+  if (!en.length) en = storyVoices.slice();
+  function score(v) {
+    var n = (v.name || "").toLowerCase(), s = 0;
+    if (n.indexOf("natural") > -1) s += 5;
+    if (n.indexOf("premium") > -1) s += 5;
+    if (n.indexOf("enhanced") > -1) s += 4;
+    if (n.indexOf("google") > -1) s += 4;
+    if (n.indexOf("siri") > -1) s += 3;
+    if (n.indexOf("eloquence") > -1) s += 2;
+    if (n.indexOf("samantha") > -1) s += 2;
+    if (n.indexOf("compact") > -1) s -= 2;
+    if (n.indexOf("espeak") > -1) s -= 3;
+    return s;
+  }
+  en.sort(function (a, b) { return score(b) - score(a); });
+  return en[0] || null;
+}
+function speakStory() {
+  try {
+    var bg = world.bgLevel;
+    if (!bg) return;
+    var txt = (meta[bg.id] && meta[bg.id].prompt) || "";
+    if (!txt || txt === "(kept as drawn — no edits)") return;
+    var u = new SpeechSynthesisUtterance("Once upon a time… " + txt);
+    var v = storyVoice();
+    if (v) u.voice = v;
+    u.rate = 0.95; u.pitch = 1.0; u.lang = (v && v.lang) || "en-US";
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) {}
 }
 
 // ---- game over + restart (2026-12-30, Steve: the death screen promised a button
 // that didn't exist — now it has Try again / Back, and Try again resets everything) ----
 function gameOverNow() {
   if (world.over || world.hearts > 0) return; // only the LAST heart ends the game
+  try { speechSynthesis.cancel(); } catch (e) {}
   world.over = true;
   document.getElementById("overMsg").textContent =
     "You collected " + world.stars + " star" + (world.stars === 1 ? "" : "s") + ". " +
