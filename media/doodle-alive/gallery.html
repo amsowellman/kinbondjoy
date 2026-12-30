@@ -158,7 +158,9 @@ function loadPage() {
         // Update buttons (2026-12-30, Steve): open the full Studio with this picture loaded;
         // submitting there makes a brand-new gallery entry (the original stays untouched).
         function editQuery() {
-          return (it.name ? "&name=" + encodeURIComponent(it.name) : "") + (it.type ? "&type=" + encodeURIComponent(it.type) : "");
+          // &t= cache-buster: the same item's studio URL is unique per click, so a stale
+          // cached studio page (GitHub Pages caches HTML for 10 min) can never load
+          return (it.name ? "&name=" + encodeURIComponent(it.name) : "") + (it.type ? "&type=" + encodeURIComponent(it.type) : "") + "&t=" + Date.now();
         }
         var upoBtn = document.createElement("button"); upoBtn.className = "ownbtn upd-o"; upoBtn.textContent = "✏️ Update Original"; upoBtn.title = "Edit the original drawing in the Studio — submit for a new entry";
         upoBtn.onclick = function (e) {
