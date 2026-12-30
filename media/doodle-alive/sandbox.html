@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Sandbox — Doodle Alive!</title>
+<style>
+  :root { --bg:#1b1440; --accent:#ffcf3f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:#fff; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #game { display:block; width:100vw; height:100vh; touch-action:none; }
+  .overlay { position:fixed; inset:0; background:rgba(20,12,50,.92); display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:14px; text-align:center; padding:24px; z-index:10; }
+  .overlay h1 { margin:0; font-size:clamp(24px,6vw,40px); color:var(--accent); }
+  .overlay p { margin:0; font-size:clamp(15px,3.5vw,19px); opacity:.9; max-width:640px; line-height:1.5; }
+  .btn { background:linear-gradient(180deg,#ffd95a,#ffb02e); color:#4a2b00; border:none; border-radius:999px;
+    padding:14px 30px; font-size:20px; font-weight:bold; cursor:pointer; box-shadow:0 4px 0 #a86a00; }
+  .btn.secondary { background:#4a3aa0; color:#fff; box-shadow:0 3px 0 #2a1e5c; font-size:16px; padding:10px 20px; }
+  .roster { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:640px; }
+  .roster span { background:#241a52; border:2px solid #4a3aa0; border-radius:999px; padding:4px 12px; font-size:14px; }
+  .touchbtns { position:fixed; bottom:18px; left:0; right:0; display:flex; justify-content:space-between;
+    padding:0 18px; pointer-events:none; z-index:5; }
+  .touchbtns .grp { display:flex; gap:10px; pointer-events:auto; }
+  .tbtn { width:64px; height:64px; border-radius:50%; border:3px solid rgba(255,255,255,.5);
+    background:rgba(36,26,82,.75); color:#fff; font-size:26px; font-weight:bold; user-select:none;
+    display:flex; align-items:center; justify-content:center; touch-action:none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="touchbtns" id="touchbtns" style="display:none">
+  <div class="grp"><div class="tbtn" id="tLeft">◀</div><div class="tbtn" id="tRight">▶</div></div>
+  <div class="grp"><div class="tbtn" id="tJump">⤒</div></div>
+</div>
+<div class="overlay" id="loadOverlay"><h1>🎮 Sandbox</h1><p id="loadMsg">Loading your creations…</p></div>
+<div class="overlay" id="startOverlay" style="display:none">
+  <h1>🎮 Sandbox ready!</h1>
+  <p id="startMsg"></p>
+  <div class="roster" id="roster"></div>
+  <p style="font-size:14px;opacity:.7">Hop with the jump button (or Space / ↑). Move with the arrows. Walk up to characters to hear them!</p>
+  <button class="btn" id="startBtn">▶ Tap to play!</button>
+  <button class="btn secondary" id="backBtn">← Back to the gallery</button>
+</div>
+<script>
+var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+var GALLERY_URL = location.hostname.indexOf("workers.dev") !== -1 ? "gallery.html" : "gallery.html";
+
+// ---- parse selection ----
+var ids = (new URLSearchParams(location.search).get("ids") || "").split(",").map(function (s) { return s.trim(); }).filter(function (s) { return /^[A-Za-z0-9]+$/.test(s); });
+if (!ids.length) { location.replace(GALLERY_URL); }
+
+var meta = {};   // id -> {name, type, prompt}
+var imgs = {};   // id -> Image (magic version preferred)
+var roles = [];  // ordered actors
+
+// ---- fetch metadata so we know each creation's type ----
+function loadMeta() {
+  var found = {};
+  function page(start, depth) {
+    return fetch(APIBASE + "/api/gallery-lite?n=50&start=" + start).then(function (r) { return r.json(); }).then(function (d) {
+      (d.items || []).forEach(function (it) { if (ids.indexOf(it.id) > -1) found[it.id] = it; });
+      var missing = ids.filter(function (i) { return !found[i]; });
+      if (missing.length && d.cursor && depth < 5) return page(d.cursor, depth + 1);
+      return found;
+    });
+  }
+  return page(0, 0);
+}
+
+function loadImage(id, kind) {
+  return fetch(APIBASE + "/api/item/" + id + "/" + kind).then(function (r) {
+    if (!r.ok) throw new Error("no");
+    return r.blob();
+  }).then(function (b) {
+    return new Promise(function (res, rej) {
+      var img = new Image();
+      img.onload = function () { res(img); };
+      img.onerror = rej;
+      img.src = URL.createObjectURL(b);
+    });
+  });
+}
+function loadImageAny(id) {
+  return loadImage(id, "img").catch(function () { return loadImage(id, "doodle"); });
+}
+
+var loadMsg = document.getElementById("loadMsg");
+loadMeta().then(function (m) {
+  meta = m;
+  var steps = ids.map(function (id) {
+    return loadImageAny(id).then(function (img) { imgs[id] = img; }).catch(function () {});
+  });
+  return Promise.all(steps);
+}).then(function () {
+  buildWorld();
+}).catch(function () {
+  loadMsg.textContent = "Couldn't load the creations — check the internet and refresh.";
+});
+
+// ---- world building ----
+var W = 0, H = 0, cv = document.getElementById("game"), cx = null;
+var world = { w: 4200, groundY: 0, platforms: [], actors: [], player: null, cam: 0, hearts: 3, hurtUntil: 0, over: false, started: false };
+var GRAV = 2300, JUMP = 950, MOVE = 340;
+
+function fit() {
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W; cv.height = H;
+  world.groundY = H - Math.max(90, H * 0.16);
+  cx = cv.getContext("2d");
+}
+window.addEventListener("resize", fit);
+
+function buildWorld() {
+  fit();
+  // roles: first pc = player, others npc-like; enemy = hazard; npc = friendly; level = bg; item = held; rest = props
+  var pcUsed = false, itemUsed = false, levelUsed = false;
+  var npcs = [], enemies = [], props = [], heldItem = null, bgLevel = null, bgLevels = [];
+  ids.forEach(function (id) {
+    if (!imgs[id]) return;
+    var t = (meta[id] && meta[id].type) || "prop";
+    var nm = (meta[id] && meta[id].name) || (meta[id] && meta[id].prompt ? meta[id].prompt.slice(0, 24) : "Creation");
+    if (t === "level" && !levelUsed) { bgLevel = { id: id, img: imgs[id], name: nm }; levelUsed = true; }
+    else if (t === "level") bgLevels.push({ id: id, img: imgs[id], name: nm });
+    else if (t === "item" && !itemUsed) { heldItem = { id: id, img: imgs[id], name: nm }; itemUsed = true; }
+    else if (t === "item") props.push({ id: id, img: imgs[id], name: nm });
+    else if (t === "enemy") enemies.push({ id: id, img: imgs[id], name: nm });
+    else if (t === "pc" && !pcUsed) { pcUsed = true; world.player = makeActor(id, imgs[id], nm, "player"); }
+    else if (t === "pc" || t === "npc") npcs.push({ id: id, img: imgs[id], name: nm });
+    else props.push({ id: id, img: imgs[id], name: nm });
+  });
+  if (!world.player && npcs.length) { world.player = makeActor(npcs[0].id, npcs[0].img, npcs[0].name, "player"); npcs.shift(); }
+  if (!world.player && props.length) { world.player = makeActor(props[0].id, props[0].img, props[0].name, "player"); props.shift(); }
+  if (!world.player) { document.getElementById("loadMsg").textContent = "None of the selected creations could load — go back and pick again."; return; }
+
+  world.bgLevel = bgLevel; world.bgLevels = bgLevels; world.heldItem = heldItem;
+  // platforms: a simple hop course
+  var py = world.groundY;
+  world.platforms = [
+    { x: 500, y: py - 130, w: 220, h: 26 },
+    { x: 900, y: py - 230, w: 200, h: 26 },
+    { x: 1280, y: py - 150, w: 260, h: 26 },
+    { x: 1750, y: py - 260, w: 210, h: 26 },
+    { x: 2150, y: py - 140, w: 240, h: 26 },
+    { x: 2600, y: py - 240, w: 230, h: 26 },
+    { x: 3050, y: py - 150, w: 260, h: 26 },
+    { x: 3450, y: py - 250, w: 220, h: 26 }
+  ];
+  // friendly characters wander near the far side; enemies patrol earlier stretches
+  npcs.forEach(function (n, i) {
+    var a = makeActor(n.id, n.img, n.name, "npc");
+    a.x = 2900 + (i % 4) * 260; a.homeX = a.x; a.spoke = false; a.dir = i % 2 ? -1 : 1;
+    world.actors.push(a);
+  });
+  enemies.forEach(function (e, i) {
+    var a = makeActor(e.id, e.img, e.name, "enemy");
+    a.x = 700 + i * 640; a.homeX = a.x; a.range = 130; a.dir = i % 2 ? -1 : 1; a.speed = 90 + (i % 3) * 30;
+    world.actors.push(a);
+  });
+  props.forEach(function (p, i) {
+    var a = makeActor(p.id, p.img, p.name, "prop");
+    a.x = 260 + i * 480; a.billboard = true;
+    world.actors.push(a);
+  });
+  world.extraPcs = [];
+  document.getElementById("loadOverlay").style.display = "none";
+  var startO = document.getElementById("startOverlay");
+  document.getElementById("startMsg").textContent =
+    (enemies.length ? enemies.length + " enem" + (enemies.length === 1 ? "y" : "ies") + ", " : "") +
+    (npcs.length + world.extraPcs.length ? npcs.length + " friendl" + (npcs.length === 1 ? "y character" : "y characters") + ", " : "") +
+    (heldItem ? "1 weapon, " : "") + (bgLevel ? "1 level" : "plain hills") + " — your doodles, playable!";
+  var roster = document.getElementById("roster");
+  ids.forEach(function (id) {
+    if (!imgs[id]) return;
+    var s = document.createElement("span");
+    s.textContent = ((meta[id] && meta[id].name) || "Creation") + (meta[id] && meta[id].type ? " · " + meta[id].type : "");
+    roster.appendChild(s);
+  });
+  startO.style.display = "flex";
+  document.getElementById("startBtn").addEventListener("click", startGame);
+  document.getElementById("backBtn").addEventListener("click", function () { location.href = GALLERY_URL; });
+}
+
+function makeActor(id, img, name, role) {
+  var h = role === "player" ? 110 : 96;
+  var w = Math.round(img.width / img.height * h);
+  return { id: id, img: img, name: name, role: role, x: 200, y: 0, w: w, h: h, vx: 0, vy: 0, onGround: false, facing: 1 };
+}
+
+// ---- input ----
+var keys = {};
+document.addEventListener("keydown", function (e) {
+  if (!world.started) return;
+  if ([32, 37, 38, 39, 40].indexOf(e.keyCode) > -1) e.preventDefault();
+  keys[e.keyCode] = true;
+});
+document.addEventListener("keyup", function (e) { keys[e.keyCode] = false; });
+var touch = { left: false, right: false, jump: false };
+function bindTouch(id, prop) {
+  var el = document.getElementById(id);
+  el.addEventListener("pointerdown", function (e) { e.preventDefault(); touch[prop] = true; });
+  el.addEventListener("pointerup", function (e) { touch[prop] = false; });
+  el.addEventListener("pointercancel", function () { touch[prop] = false; });
+  el.addEventListener("pointerleave", function () { touch[prop] = false; });
+}
+bindTouch("tLeft", "left"); bindTouch("tRight", "right"); bindTouch("tJump", "jump");
+
+function startGame() {
+  world.started = true;
+  document.getElementById("startOverlay").style.display = "none";
+  document.getElementById("touchbtns").style.display = "flex";
+  fit();
+  requestAnimationFrame(tick);
+  // unlock character audio on the user gesture
+  world.actors.forEach(function (a) {
+    if (a.role === "npc" || a.role === "enemy") {
+      a.audioEl = new Audio(APIBASE + "/api/item/" + a.id + "/audio");
+      a.audioEl.preload = "auto";
+    }
+  });
+  var p = world.player;
+  if (p) { var pa = new Audio(APIBASE + "/api/item/" + p.id + "/audio"); pa.preload = "auto"; p.audioEl = pa; }
+}
+
+// ---- main loop ----
+var last = 0;
+function tick(ts) {
+  var dt = Math.min(0.033, (ts - last) / 1000 || 0.016); last = ts;
+  step(dt); draw();
+  requestAnimationFrame(tick);
+}
+
+function step(dt) {
+  if (world.over) return;
+  var p = world.player;
+  var left = keys[37] || keys[65] || touch.left;
+  var right = keys[39] || keys[68] || touch.right;
+  var jump = keys[32] || keys[38] || touch.jump;
+  if (left) { p.vx = -MOVE; p.facing = -1; }
+  else if (right) { p.vx = MOVE; p.facing = 1; }
+  else p.vx = 0;
+  if (jump && p.onGround) { p.vy = -JUMP; p.onGround = false; }
+  p.vy += GRAV * dt;
+  p.x += p.vx * dt; p.y += p.vy * dt;
+  p.x = Math.max(0, Math.min(world.w - p.w, p.x));
+  // land on ground or platforms
+  p.onGround = false;
+  if (p.y + p.h >= world.groundY) { p.y = world.groundY - p.h; p.vy = 0; p.onGround = true; }
+  world.platforms.forEach(function (pf) {
+    if (p.vy >= 0 && p.x + p.w * 0.7 > pf.x && p.x + p.w * 0.3 < pf.x + pf.w && p.y + p.h >= pf.y && p.y + p.h <= pf.y + 30) {
+      p.y = pf.y - p.h; p.vy = 0; p.onGround = true;
+    }
+  });
+  if (p.y > H + 400) { p.x = 100; p.y = world.groundY - p.h - 200; p.vy = 0; world.hearts = Math.max(0, world.hearts - 1); if (!world.hearts) world.over = true; }
+
+  // actors
+  var now = performance.now();
+  world.actors.forEach(function (a) {
+    if (a.role === "enemy") {
+      a.x += a.dir * a.speed * dt;
+      if (a.x > a.homeX + a.range) { a.x = a.homeX + a.range; a.dir = -1; }
+      if (a.x < a.homeX - a.range) { a.x = a.homeX - a.range; a.dir = 1; }
+      a.x = Math.max(0, Math.min(world.w - a.w, a.x));
+      // hurt the player on touch
+      if (now > world.hurtUntil && rectsOverlap(p, a)) {
+        world.hearts = Math.max(0, world.hearts - 1);
+        world.hurtUntil = now + 1400;
+        p.vy = -JUMP * 0.7; p.vx = (p.x < a.x ? -1 : 1) * 420;
+        p.x += p.vx * 0.05;
+        if (!world.hearts) world.over = true;
+      }
+    } else if (a.role === "npc") {
+      // gentle wander near home
+      a.x += a.dir * 40 * dt;
+      if (a.x > a.homeX + 90) a.dir = -1;
+      if (a.x < a.homeX - 90) a.dir = 1;
+      a.y = world.groundY - a.h;
+      // speak once when the player first comes near
+      if (!a.spoke && Math.abs(p.x - a.x) < 320) {
+        a.spoke = true;
+        a.bubbleUntil = now + 3500;
+        if (a.audioEl) a.audioEl.play().catch(function () {});
+      }
+      if (a.bubbleUntil && now > a.bubbleUntil) a.bubbleUntil = 0;
+    } else if (a.role === "prop") {
+      a.y = world.groundY - a.h * 0.75;
+    }
+  });
+  if (p.audioEl && !p.spoke && world.started) { p.spoke = true; setTimeout(function () { try { p.audioEl.play().catch(function () {}); } catch (e) {} }, 400); }
+  // camera follows
+  world.cam = Math.max(0, Math.min(world.w - W, p.x + p.w / 2 - W / 2));
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function draw() {
+  if (!cx) return;
+  var cam = world.cam;
+  // sky
+  var g = cx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#7ec8f7"); g.addColorStop(1, "#cfe9fb");
+  cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+  // level background(s)
+  if (world.bgLevel) drawCover(world.bgLevel.img, cam * 0.35);
+  world.bgLevels.forEach(function (l, i) { drawCover(l.img, cam * (0.5 + i * 0.08), 0.45); });
+  if (!world.bgLevel) { // plain hills fallback
+    cx.fillStyle = "#8fd07a";
+    cx.beginPath(); cx.moveTo(0, world.groundY);
+    for (var hx = 0; hx <= W; hx += 80) cx.lineTo(hx, world.groundY - 24 - 20 * Math.sin((hx + cam) * 0.01));
+    cx.lineTo(W, H); cx.lineTo(0, H); cx.fill();
+  }
+  // ground
+  cx.fillStyle = "#c98f4e"; cx.fillRect(0, world.groundY, W, H - world.groundY);
+  cx.fillStyle = "#8a5a26"; cx.fillRect(0, world.groundY, W, 10);
+  // platforms
+  world.platforms.forEach(function (pf) {
+    var x = pf.x - cam; if (x + pf.w < -50 || x > W + 50) return;
+    cx.fillStyle = "#b9793b"; cx.fillRect(x, pf.y, pf.w, pf.h);
+    cx.fillStyle = "#57a63c"; cx.fillRect(x, pf.y, pf.w, 8);
+  });
+  // actors
+  world.actors.forEach(function (a) { drawActor(a); });
+  // player (+ held item)
+  var p = world.player;
+  var blink = performance.now() < world.hurtUntil && Math.floor(performance.now() / 100) % 2 === 0;
+  if (!blink) {
+    drawImg(p.img, p.x - cam, p.y, p.w, p.h, p.facing);
+    if (world.heldItem) {
+      var hi = world.heldItem.img;
+      var ih = 46, iw = ih * hi.width / hi.height;
+      cx.save();
+      cx.translate(p.x - cam + p.w + (p.facing > 0 ? -6 : 6), p.y + p.h * 0.45);
+      if (p.facing < 0) cx.scale(-1, 1);
+      cx.drawImage(hi, 0, -ih * 0.7, iw, ih);
+      cx.restore();
+    }
+    label(p.name, p.x - cam + p.w / 2, p.y - 10);
+  }
+  // hearts HUD
+  for (var i = 0; i < 3; i++) {
+    cx.font = "26px sans-serif";
+    cx.fillStyle = i < world.hearts ? "#ff5a5a" : "rgba(255,255,255,.25)";
+    cx.fillText("♥", 16 + i * 32, 40);
+  }
+  if (world.over) {
+    cx.fillStyle = "rgba(20,12,50,.85)"; cx.fillRect(0, 0, W, H);
+    cx.fillStyle = "#fff"; cx.font = "bold 30px sans-serif"; cx.textAlign = "center";
+    cx.fillText("You got squished! 💥", W / 2, H / 2 - 20);
+    cx.font = "18px sans-serif";
+    cx.fillText("Tap the button below to try again", W / 2, H / 2 + 16);
+    cx.textAlign = "left";
+  }
+}
+
+function drawCover(img, shift, alpha) {
+  var s = Math.max(W / img.width, H / img.height) * 1.15;
+  var w = img.width * s, h = img.height * s;
+  var x = -((shift % w) + w) % w;
+  cx.save();
+  if (alpha) cx.globalAlpha = alpha;
+  cx.drawImage(img, x, H - h, w, h);
+  cx.drawImage(img, x + w, H - h, w, h);
+  cx.restore();
+}
+
+function drawImg(img, x, y, w, h, facing) {
+  cx.save();
+  if (facing < 0) { cx.translate(x + w, y); cx.scale(-1, 1); cx.drawImage(img, 0, 0, w, h); }
+  else cx.drawImage(img, x, y, w, h);
+  cx.restore();
+}
+
+function drawActor(a) {
+  var x = a.x - world.cam;
+  if (x + a.w < -60 || x > W + 60) return;
+  var h = a.role === "prop" ? a.h * 0.75 : a.h;
+  var bob = a.role === "npc" ? Math.sin(performance.now() / 240 + a.homeX) * 4 : 0;
+  drawImg(a.img, x, a.y - bob, a.w * (h / a.h), h, a.dir || 1);
+  label(a.name, x + a.w / 2, a.y - bob - 8);
+  if (a.bubbleUntil) {
+    var bx = x + a.w / 2, by = a.y - bob - 46;
+    cx.font = "15px sans-serif";
+    var txt = "Hi! I'm " + a.name + "!";
+    var tw = cx.measureText(txt).width + 20;
+    cx.fillStyle = "#fff"; cx.strokeStyle = "#4a3aa0";
+    roundRect(bx - tw / 2, by - 26, tw, 32, 8); cx.fill(); cx.stroke();
+    cx.fillStyle = "#241a52"; cx.textAlign = "center";
+    cx.fillText(txt, bx, by - 5); cx.textAlign = "left";
+  }
+}
+
+function label(txt, x, y) {
+  cx.font = "bold 14px sans-serif";
+  var w = cx.measureText(txt).width + 12;
+  cx.fillStyle = "rgba(20,12,50,.65)";
+  roundRect(x - w / 2, y - 18, w, 20, 6); cx.fill();
+  cx.fillStyle = "#fff"; cx.textAlign = "center";
+  cx.fillText(txt, x, y - 4); cx.textAlign = "left";
+}
+
+function roundRect(x, y, w, h, r) {
+  cx.beginPath();
+  cx.moveTo(x + r, y);
+  cx.arcTo(x + w, y, x + w, y + h, r);
+  cx.arcTo(x + w, y + h, x, y + h, r);
+  cx.arcTo(x, y + h, x, y, r);
+  cx.arcTo(x, y, x + w, y, r);
+  cx.closePath();
+}
+</script>
+</body>
+</html>
