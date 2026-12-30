@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Doodle Alive! — Game-Making Party</title>
+<title>Doodle Alive! — Game-Making Party (Today 4–6 PM)</title>
+<meta property="og:title" content="🦊 Doodle Alive! Game-Making Party — TODAY 4–6 PM">
+<meta property="og:description" content="Bring your own tablet(s)! Doodle, play, and explore the Doodle Studio — your drawings come to life. No sign-up needed.">
+<meta property="og:image" content="https://kinbondjoy.pw/media/doodle-alive/og-event.png">
+<meta property="og:url" content="https://kinbondjoy.pw/media/doodle-alive/events.html">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root { --bg:#1b1440; --panel:#2a1e5c; --accent:#ffcf3f; }
   * { box-sizing: border-box; }
@@ -25,8 +30,9 @@
 </style>
 </head>
 <body>
-<h1>🎨 Doodle Alive!</h1>
-<div class="badge">TODAY • 4–6 PM</div>
+<h1>🦊🎨 Doodle Alive!</h1>
+<img src="fox.png" alt="The lantern fox welcomes you!" style="width:min(64vw,300px);border-radius:20px;box-shadow:0 6px 0 rgba(0,0,0,.25);margin:4px 0 10px">
+<div class="badge" id="statusBadge">TODAY • 4–6 PM</div>
 <p class="sub">Come join us in creating our own game together — doodle, play, and explore the Doodle Studio!</p>
 <div class="card">🖌️ Turn your own drawings into storybook characters — with voices!<br>
 🎮 Play a mini game starring <b>your</b> creations<br>
@@ -36,7 +42,20 @@
   <a class="lnk" href="studio.html">🎨 Open the Doodle Studio</a>
   <a class="lnk g" href="gallery.html">🖼️ See the Gallery</a>
 </div>
-<p class="foot">Questions? Just ask Steve or Jessica!</p>
+<p class="foot">Questions? Just ask Steve or Jessica! 🦊</p>
+<script>
+// live event status (2026-12-30 party, 4-6 PM Pacific) — red "ended" / green "now" text
+var START = new Date("2026-12-30T16:00:00-08:00"), END = new Date("2026-12-30T18:00:00-08:00");
+var badge = document.getElementById("statusBadge");
+function tickStatus() {
+  var now = new Date(), txt = badge.textContent, col = "", bg = "";
+  if (now < START) { txt = "TODAY • 4–6 PM — see you at 4!"; col = "#4a2b00"; bg = "#ffcf3f"; }
+  else if (now < END) { txt = "🎉 Happening NOW until 6 PM!"; col = "#03210c"; bg = "#7ce38b"; }
+  else { txt = "Today's party has ended — thanks for coming! 🦊"; col = "#fff"; bg = "#c0392b"; }
+  badge.textContent = txt; badge.style.color = col; badge.style.background = bg;
+}
+tickStatus(); setInterval(tickStatus, 30000);
+</script>
 <div class="confetti">🎨 ✨ 🖍️ ✨ 🎨</div>
 </body>
 </html>
