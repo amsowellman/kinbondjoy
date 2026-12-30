@@ -45,8 +45,8 @@
   .ownbar .ownbtn { height:44px; line-height:1; display:flex; align-items:center; justify-content:center; }
   .ownbar .ownbtn.del { grid-column:1 / span 2; justify-self:center; min-width:120px; }
   .ownbtn.del { background:#ff7a7a; color:#5a0d0d; }
-  .ownbtn.cap { background:#9fe3ff; color:#00344a; }
-  .ownbtn.rem { background:var(--accent); color:#4a2b00; }
+  .ownbtn.upd-o { background:#9fe3ff; color:#00344a; }
+  .ownbtn.upd-c { background:var(--accent); color:#4a2b00; }
 </style>
 </head>
 <body>
@@ -160,12 +160,12 @@ function loadPage() {
         function editQuery() {
           return (it.name ? "&name=" + encodeURIComponent(it.name) : "") + (it.type ? "&type=" + encodeURIComponent(it.type) : "");
         }
-        var upoBtn = document.createElement("button"); upoBtn.className = "ownbtn cap"; upoBtn.textContent = "✏️ Update Original"; upoBtn.title = "Edit the original drawing in the Studio — submit for a new entry";
+        var upoBtn = document.createElement("button"); upoBtn.className = "ownbtn upd-o"; upoBtn.textContent = "✏️ Update Original"; upoBtn.title = "Edit the original drawing in the Studio — submit for a new entry";
         upoBtn.onclick = function (e) {
           e.stopPropagation();
           location.href = STUDIO_URL + "?edit=" + it.id + "&src=doodle" + editQuery();
         };
-        var upcBtn = document.createElement("button"); upcBtn.className = "ownbtn rem"; upcBtn.textContent = "✨ Update Creation"; upcBtn.title = "Edit the magic version in the Studio — submit for a new entry";
+        var upcBtn = document.createElement("button"); upcBtn.className = "ownbtn upd-c"; upcBtn.textContent = "✨ Update Creation"; upcBtn.title = "Edit the magic version in the Studio — submit for a new entry";
         upcBtn.onclick = function (e) {
           e.stopPropagation();
           if (!it.filtered) { alert("This doodle doesn't have a magic version yet — tap it and try the magic first!"); return; }
