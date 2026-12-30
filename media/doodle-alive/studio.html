@@ -93,6 +93,9 @@
         <button class="tool" id="undo" title="Go back one step">↩ Undo</button>
         <button class="tool" id="clear" title="Start a blank page">🗑 Clear</button>
         <button class="tool" id="photo" title="Use a photo of a paper drawing as your starting point">📷 Photo Upload</button>
+        <button class="tool" id="combine" title="Add another picture into your drawing — tap where it should go">🎭 Combine</button>
+        <button class="tool" id="crop" title="Keep only the boxed part">✂️ Crop</button>
+        <input type="file" id="combineInput" accept="image/*" style="display:none">
         <button class="tool" id="crop" title="Cut the picture down to just the part you want">✂️ Crop</button>
         <input type="file" id="photoInput" accept="image/*" style="display:none">
       </div>
@@ -271,6 +274,29 @@
     rd.readAsDataURL(file);
   });
 
+  // ---- combine (2026-12-29, Steve): paste another picture INTO the drawing, then
+  // describe the scene — the AI merges everything into one picture ----
+  var combineInput = document.getElementById("combineInput");
+  var pendingCombine = null;
+  document.getElementById("combine").addEventListener("click", function () { combineInput.click(); });
+  combineInput.addEventListener("change", function () {
+    var file = combineInput.files && combineInput.files[0];
+    combineInput.value = "";
+    if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        pendingCombine = img;
+        pad.style.cursor = "crosshair";
+        showMsg("Picture loaded! Tap the canvas where it should go. 🎭", "info");
+      };
+      img.onerror = function () { showMsg("Couldn't read that picture. Try another one!", "err"); };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+
   // ---- crop: drag a box, keep only that part (2026-12-18, Steve) ----
   var cropMode = false, cropBase = null, cropStart = null, cropRect = null;
   var cropBtn = document.getElementById("crop");
@@ -364,6 +390,17 @@
 
   pad.addEventListener("pointerdown", function (e) {
     e.preventDefault();
+    if (pendingCombine) { // place the combined picture where the kid tapped, then resume normal drawing
+      var cp = pos(e);
+      var cs = Math.min(0.45 * W / pendingCombine.width, 0.45 * H / pendingCombine.height, 1);
+      var cw = pendingCombine.width * cs, chh = pendingCombine.height * cs;
+      snapshot();
+      ctx.drawImage(pendingCombine, cp.x - cw / 2, cp.y - chh / 2, cw, chh);
+      pendingCombine = null;
+      pad.style.cursor = "";
+      showMsg("Picture added! Describe the scene and bring it to life. 🎭", "info");
+      return;
+    }
     pad.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, pos(e));
     if (pointers.size === 1) { snapshot(); drawing = true; lastX = pos(e).x; lastY = pos(e).y; }

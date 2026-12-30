@@ -103,6 +103,8 @@
     <option value="sketch">Pencil sketch</option>
     <option value="pop">Pop art</option>
   </select>
+  <label for="remixAdd">Add another picture (optional — a character to join the scene):</label>
+  <input type="file" id="remixAdd" accept="image/*" style="font-size:13px;max-width:100%">
   <div class="rbtns">
     <button id="remixGo" type="button">✨ Make it!</button>
     <button id="remixCancel" type="button">Cancel</button>
@@ -213,6 +215,7 @@ function loadPage() {
           remixStyle.value = "none";
           setRemixSource("doodle");
           document.getElementById("remixSrcImage").style.display = it.filtered ? "" : "none";
+          document.getElementById("remixAdd").value = ""; // never carry a chosen picture into another doodle's remix
           remixMsg.textContent = "";
           remixGo.disabled = false;
           document.getElementById("remixDlg").showModal();
@@ -267,6 +270,34 @@ function setRemixSource(s) {
 }
 document.getElementById("remixSrcDoodle").addEventListener("click", function () { setRemixSource("doodle"); });
 document.getElementById("remixSrcImage").addEventListener("click", function () { setRemixSource("image"); });
+// combined remix (2026-12-29, Steve): flatten the chosen picture + an added character
+// into one image client-side, then let the magic merge them per the description.
+function composeRemixImage(srcUrl, file, cb) {
+  var srcImg = new Image();
+  srcImg.crossOrigin = "anonymous";
+  srcImg.onload = function () {
+    var extra = new Image();
+    extra.onload = function () {
+      try {
+        var s = Math.min(1024 / Math.max(srcImg.width, srcImg.height), 1);
+        var cw = Math.round(srcImg.width * s), chh = Math.round(srcImg.height * s);
+        var cv = document.createElement("canvas"); cv.width = cw; cv.height = chh;
+        var cx = cv.getContext("2d");
+        cx.fillStyle = "#fff"; cx.fillRect(0, 0, cw, chh);
+        cx.drawImage(srcImg, 0, 0, cw, chh);
+        var box = 0.4 * Math.min(cw, chh);
+        var es = Math.min(box / extra.width, box / extra.height, 1);
+        var ew = extra.width * es, eh = extra.height * es;
+        cx.drawImage(extra, cw - ew - 12, chh - eh - 12, ew, eh);
+        cb(cv.toDataURL("image/png"));
+      } catch (err) { cb(null); }
+    };
+    extra.onerror = function () { cb(null); };
+    extra.src = URL.createObjectURL(file);
+  };
+  srcImg.onerror = function () { cb(null); };
+  srcImg.src = srcUrl;
+}
 document.getElementById("remixCancel").addEventListener("click", function () {
   document.getElementById("remixDlg").close();
 });
@@ -275,19 +306,32 @@ remixGo.addEventListener("click", function () {
   var nt = remixText.value.trim();
   if (!nt) { remixMsg.textContent = "Type a description first!"; return; }
   remixGo.disabled = true;
-  remixMsg.textContent = "🎨 Working… the magic takes a few seconds";
-  ownerPost("/api/remix", { id: remixItem.id, prompt: nt, style: remixStyle.value, source: remixSource }).then(function (res) {
-    if (res.ok && res.j.ok) {
-      remixMsg.textContent = res.j.pending ? (res.j.note || "Saved! Try the magic again from the gallery later.") : "✨ Done! Your new picture is at the top of the gallery.";
-      setTimeout(function () { document.getElementById("remixDlg").close(); location.reload(); }, res.j.pending ? 2500 : 1400);
-    } else {
-      remixMsg.textContent = (res.j && res.j.error) || "Couldn't make it — try again later!";
-      remixGo.disabled = false;
-    }
+  var addInput = document.getElementById("remixAdd");
+  var addFile = addInput.files && addInput.files[0];
+  function send(body) {
+    remixMsg.textContent = "🎨 Working… the magic takes a few seconds";
+    ownerPost("/api/remix", body).then(function (res) {
+      if (res.ok && res.j.ok) {
+        remixMsg.textContent = res.j.pending ? (res.j.note || "Saved! Try the magic again from the gallery later.") : "✨ Done! Your new picture is at the top of the gallery.";
+        setTimeout(function () { document.getElementById("remixDlg").close(); location.reload(); }, res.j.pending ? 2500 : 1400);
+      } else {
+        remixMsg.textContent = (res.j && res.j.error) || "Couldn't make it — try again later!";
+        remixGo.disabled = false;
+      }
   }).catch(function () {
     remixMsg.textContent = "Couldn't reach the magic. Try again!";
     remixGo.disabled = false;
   });
+  }
+  if (addFile) {
+    remixMsg.textContent = "🎨 Combining pictures…";
+    composeRemixImage(APIBASE + "/api/item/" + remixItem.id + "/" + (remixSource === "image" ? "img" : "doodle"), addFile, function (dataUrl) {
+      if (!dataUrl) { remixGo.disabled = false; remixMsg.textContent = "Couldn't load that picture — try another one!"; return; }
+      send({ id: remixItem.id, prompt: nt + " — combine everything into one picture", style: remixStyle.value, source: remixSource, imageOverride: dataUrl });
+    });
+  } else {
+    send({ id: remixItem.id, prompt: nt, style: remixStyle.value, source: remixSource });
+  }
 });
 document.getElementById("dlg").addEventListener("close", function () { // stop playback when the viewer closes
   var ba = document.getElementById("bigAudio"); ba.pause(); ba.removeAttribute("src");
