@@ -92,8 +92,7 @@ var sandTypes = {}; // id -> stored type, so the Sandbox team check can count ca
 // background or story per run — items and scenery decorations are unlimited.
 function sandCat(t) {
   if (t === "pc" || t === "npc" || t === "enemy" || t === "char") return "char";
-  if (t === "level") return "bg";
-  if (t === "story" || t === "prop") return "story"; // story songs play alongside a background (2026-12-30, Steve)
+  if (t === "level" || t === "story" || t === "prop") return "story"; // background + story song merged into Story (2026-12-30, Steve)
   return "other";
 }
 document.getElementById("sandboxBtn").addEventListener("click", function () {
@@ -101,7 +100,7 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
     alert("Select at least one creation first — tap the Sandbox checkbox under any picture!");
     return;
   }
-  var counts = { char: 0, bg: 0, story: 0 };
+  var counts = { char: 0, story: 0 };
   Array.from(sandboxIds).forEach(function (entry) {
     var c = sandCat(sandTypes[entry.split(":")[0]] || "other");
     if (counts[c] !== undefined) counts[c]++;
@@ -110,19 +109,15 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
     alert("Sandbox teams are small! Pick at most 2 characters — one plays as the hero, and the other joins as a friend. (Uncheck a character to make room.)");
     return;
   }
-  if (counts.bg > 1) {
-    alert("One background at a time! Uncheck a background to make room.");
-    return;
-  }
   if (counts.story > 1) {
-    alert("One story song at a time! Uncheck a story song to make room.");
+    alert("One story at a time! Uncheck a story to make room.");
     return;
   }
   location.href = "sandbox.html?ids=" + Array.from(sandboxIds).join(",");
 });
 // friendly type labels for the card captions (2026-12-30, Steve renamed the kinds)
 var TYPE_LABELS = { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
-  item: "Item", level: "Background", story: "Story song", prop: "Story song", other: "Something else" };
+  item: "Item", level: "Story", story: "Story", prop: "Story", other: "Something else" };
 // ---- owner token (2026-12-29): doodles you save on this device are marked yours.
 // The token lives in localStorage (first-party, survives on iPads where third-party
 // cookies are blocked) and is sent on every gallery API call; the server only

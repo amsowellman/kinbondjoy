@@ -188,7 +188,7 @@ document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
 
 function typeLabel(t) {
   return { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
-    item: "Item", level: "Background", story: "Story song", prop: "Story song", other: "Something else" }[t] || "Creation";
+    item: "Item", level: "Story", story: "Story", prop: "Story", other: "Something else" }[t] || "Creation";
 }
 function typeCat(t) {
   if (t === "pc") return "pc";
@@ -299,12 +299,11 @@ function buildWorld() {
       sel.forEach(function (s3) {
         if (!imgs[imgKey(s3)]) return;
         var mt3 = (meta[s3.id] && meta[s3.id].type) || "other";
-        if (mt3 === "story" || mt3 === "prop") storyCount++;
-        else if (typeCat(mt3) === "bg") bgCount++;
+        if (mt3 === "story" || mt3 === "prop" || mt3 === "level") storyCount++; // Background merged into Story
       });
-      return (heldItem ? "1 item, " : "") + (bgCount ? bgCount + " background" + (bgCount === 1 ? "" : "s") + ", " : "") +
-        (storyCount ? storyCount + " story song" + (storyCount === 1 ? "" : "s") + ", " : "") +
-        (!bgCount && !storyCount ? "plain hills" : "") + " — plus a jetpack, portals, and a secret sky island!";
+      return (heldItem ? "1 item, " : "") +
+        (storyCount ? storyCount + " stor" + (storyCount === 1 ? "y" : "ies") + ", " : "") +
+        (!storyCount ? "plain hills" : "") + " — plus a jetpack, portals, and a secret sky island!";
     })() +
     (function () {
       // the narration hint names whichever item will actually talk (story song first)
@@ -316,8 +315,8 @@ function buildWorld() {
       if (!narr && bgLevel) narr = { id: bgLevel.id };
       if (!narr) return "";
       var m = meta[narr.id] || {};
-      if (m.voice) return " 🎙️ Your " + (isStory ? "story song" : "background") + " recording will play when you press play!";
-      if (m.prompt && m.prompt !== "(kept as drawn — no edits)") return " 🎙️ Your " + (isStory ? "story song" : "background") + " will be read aloud when you press play!";
+      if (m.voice) return " 🎙️ Your story recording will play when you press play!";
+      if (m.prompt && m.prompt !== "(kept as drawn — no edits)") return " 🎙️ Your story will be read aloud when you press play!";
       return "";
     })();
   // roster: tap another character to hand them the hero crown (2026-12-30, Steve)
@@ -469,7 +468,7 @@ function storyNarrationTarget() {
     var s = sel[i];
     if (!imgs[imgKey(s)]) continue;
     var t = (meta[s.id] && meta[s.id].type) || "other";
-    if (t === "story" || t === "prop") return s;
+    if (t === "story" || t === "prop" || t === "level") return s;
   }
   return null;
 }
