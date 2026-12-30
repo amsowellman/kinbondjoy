@@ -44,6 +44,12 @@
   <button class="btn" id="startBtn">▶ Tap to play!</button>
   <button class="btn secondary" id="backBtn">← Back to the gallery</button>
 </div>
+<div class="overlay" id="overOverlay" style="display:none">
+  <h1>💥 You got squished!</h1>
+  <p id="overMsg"></p>
+  <button class="btn" id="retryBtn">▶ Try again!</button>
+  <button class="btn secondary" id="overBackBtn">← Back to the gallery</button>
+</div>
 <script>
 var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
 var GALLERY_URL = location.hostname.indexOf("workers.dev") !== -1 ? "gallery.html" : "gallery.html";
@@ -309,6 +315,32 @@ function startGame() {
   });
   var p = world.player;
   if (p) { var pa = new Audio(APIBASE + "/api/item/" + p.id + "/audio"); pa.preload = "auto"; p.audioEl = pa; }
+  document.getElementById("retryBtn").addEventListener("click", resetGame);
+  document.getElementById("overBackBtn").addEventListener("click", function () { location.href = GALLERY_URL; });
+}
+
+// ---- game over + restart (2026-12-30, Steve: the death screen promised a button
+// that didn't exist — now it has Try again / Back, and Try again resets everything) ----
+function gameOverNow() {
+  if (world.over || world.hearts > 0) return; // only the LAST heart ends the game
+  world.over = true;
+  document.getElementById("overMsg").textContent =
+    "You collected " + world.stars + " star" + (world.stars === 1 ? "" : "s") + ". " +
+    (world.stars >= 6 ? "ALL the sky-island stars — amazing!" : "The sky island still has " + (6 - world.stars) + " left!");
+  document.getElementById("overOverlay").style.display = "flex";
+}
+
+function resetGame() {
+  world.over = false; world.hearts = 3; world.fuel = 0; world.stars = 0;
+  world.cam = 0; world.camY = 0; world.hurtUntil = 0; world.portalUntil = 0; world.flashUntil = 0;
+  world.pickups.forEach(function (pk) { pk.taken = false; pk.respawnAt = 0; });
+  var p = world.player;
+  p.x = 200; p.y = world.groundY - p.h; p.vx = 0; p.vy = 0; p.facing = 1; p.spoke = false;
+  world.actors.forEach(function (a) {
+    if (a.role === "enemy") { a.x = a.homeX; a.dir = 1; a.y = world.groundY - a.h; }
+    if (a.role === "npc") { a.x = a.homeX; a.spoke = false; a.bubbleUntil = 0; a.y = world.groundY - a.h; }
+  });
+  document.getElementById("overOverlay").style.display = "none";
 }
 
 // ---- main loop ----
@@ -347,7 +379,7 @@ function step(dt) {
       p.y = pf.y - p.h; p.vy = 0; p.onGround = true;
     }
   });
-  if (p.y > H + 400) { p.x = 80; p.y = world.groundY - p.h - 200; p.vy = 0; world.hearts = Math.max(0, world.hearts - 1); if (!world.hearts) world.over = true; }
+  if (p.y > H + 400) { p.x = 80; p.y = world.groundY - p.h - 200; p.vy = 0; world.hearts = Math.max(0, world.hearts - 1); gameOverNow(); }
 
   // pickups: 🚀 jetpack fuel + ⭐ stars (stars stay collected — the sky island's payoff)
   var now = performance.now();
@@ -384,7 +416,7 @@ function step(dt) {
         world.hurtUntil = now + 1400;
         p.vy = -JUMP * 0.7; p.vx = (p.x < a.x ? -1 : 1) * 420;
         p.x += p.vx * 0.05;
-        if (!world.hearts) world.over = true;
+        gameOverNow();
       }
     } else if (a.role === "npc") {
       // gentle wander near home
@@ -511,14 +543,6 @@ function draw() {
   }
   if (performance.now() < world.flashUntil) { // teleport sparkle
     cx.fillStyle = "rgba(190,120,255,.5)"; cx.fillRect(0, 0, W, H);
-  }
-  if (world.over) {
-    cx.fillStyle = "rgba(20,12,50,.85)"; cx.fillRect(0, 0, W, H);
-    cx.fillStyle = "#fff"; cx.font = "bold 30px sans-serif"; cx.textAlign = "center";
-    cx.fillText("You got squished! 💥", W / 2, H / 2 - 20);
-    cx.font = "18px sans-serif";
-    cx.fillText("Tap the button below to try again", W / 2, H / 2 + 16);
-    cx.textAlign = "left";
   }
 }
 
