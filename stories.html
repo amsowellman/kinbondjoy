@@ -69,6 +69,15 @@
     font-weight: bold;
   }
   .back:hover { text-decoration: underline; }
+
+  /* Lantern Fox flow strip */
+  .foxline { display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap;
+    margin:26px auto 6px; max-width:760px; padding:0 16px; }
+  .foxline img { width:92px; height:auto; }
+  .foxline a { color:var(--gold, #f5b942); font-weight:bold; text-decoration:none; font-size:.98rem; }
+  .foxline a:hover { text-decoration:underline; }
+  .fox-tag { font-style:italic; opacity:.8; font-size:.92rem; margin:0; }
+
   footer { text-align: center; padding: 30px 16px; font-size: 0.9rem; opacity: 0.7; }
 </style>
 </head>
@@ -115,6 +124,12 @@
     <p class="made-note">2 minutes · spooky season approved</p>
   </section>
 
+<div class="foxline">
+    <img src="/media/lantern-fox-t.png" alt="The Lantern Fox">
+    <p class="fox-tag">The Lantern Fox lights the way —
+    <a href="/stories/lantern-fox.html">read his stories</a> or
+    <a href="/media/doodle-alive/gallery.html">make a glowing doodle of your own</a>.</p>
+  </div>
   <a class="back" href="/">← Back home</a>
 </main>
 <footer>

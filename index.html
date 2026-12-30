@@ -129,6 +129,19 @@
     font-size: 0.7rem;
     top: 12px;
   }
+
+  /* Lantern Fox theme accent */
+  .foxline {
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    margin: 34px 0 8px; flex-wrap: wrap;
+  }
+  .foxline img { width: 120px; height: auto; filter: drop-shadow(0 4px 12px rgba(224,98,61,.25)); }
+  .foxline a {
+    color: var(--ember); font-weight: bold; text-decoration: none; font-size: 1.05rem;
+  }
+  .foxline a:hover { text-decoration: underline; }
+  .fox-tag { text-align:center; font-style: italic; opacity:.75; font-size:.95rem; margin-bottom: 10px; }
+
   footer {
     text-align: center;
     padding: 30px 16px;
@@ -201,6 +214,14 @@
     <p>This place belongs to you too — play the games, tell your stories,
     and share your ideas for what we should make next.</p>
   </section>
+<div class="foxline">
+    <img src="/media/lantern-fox-t.png" alt="The Lantern Fox, our glowing-tailed guide">
+    <div>
+      <p class="fox-tag">Guided through these pages by <strong>The Lantern Fox</strong> — a little fox, a little glow in the dark.</p>
+      <a href="/stories/lantern-fox.html">Meet the Lantern Fox →</a> &nbsp;·&nbsp;
+      <a href="/media/doodle-alive/gallery.html">🎨 Make your own lantern glow — open the Doodle Gallery →</a>
+    </div>
+  </div>
 </main>
 <footer>
   Family · built at home, meant for everywhere · est. 2026
