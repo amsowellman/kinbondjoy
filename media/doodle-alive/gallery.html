@@ -58,6 +58,8 @@
   #remixGo:disabled { opacity:.6; }
   #remixCancel { background:#4a3aa0; color:#fff; }
   #remixMsg { font-size:16px; margin:10px 0 0; min-height:22px; }
+  .srcbtn { flex:1; font-size:15px; padding:8px 6px; border-radius:10px; border:2px solid #4a3aa0; background:#241a52; color:#fff; cursor:pointer; }
+  .srcbtn.sel { background:var(--accent); border-color:var(--accent); font-weight:bold; }
 </style>
 </head>
 <body>
@@ -78,6 +80,11 @@
 <dialog id="remixDlg">
   <h3 style="margin:0 0 4px;color:var(--accent);font-size:22px">🎨 Remix this doodle</h3>
   <p style="font-size:14px;opacity:.85;margin:4px 0 0">The magic makes a BRAND NEW picture — your original stays safe.</p>
+  <label>Edit which picture?</label>
+  <div style="display:flex;gap:8px">
+    <button type="button" id="remixSrcDoodle" class="srcbtn sel">✏️ Original drawing</button>
+    <button type="button" id="remixSrcImage" class="srcbtn">✨ Filtered picture</button>
+  </div>
   <label for="remixText">Describe the new look:</label>
   <textarea id="remixText" rows="3" placeholder="e.g. give it butterfly wings and a rainbow"></textarea>
   <label for="remixStyle">Pick a look (optional):</label>
@@ -204,6 +211,8 @@ function loadPage() {
           remixItem = it;
           remixText.value = (it.prompt && it.prompt !== "(kept as drawn — no edits)") ? it.prompt : "";
           remixStyle.value = "none";
+          setRemixSource("doodle");
+          document.getElementById("remixSrcImage").style.display = it.filtered ? "" : "none";
           remixMsg.textContent = "";
           remixGo.disabled = false;
           document.getElementById("remixDlg").showModal();
@@ -248,6 +257,16 @@ var remixText = document.getElementById("remixText");
 var remixStyle = document.getElementById("remixStyle");
 var remixMsg = document.getElementById("remixMsg");
 var remixGo = document.getElementById("remixGo");
+// remix source (2026-12-29, Steve): the magic can edit the kid's original drawing
+// OR the already-filtered picture. "Filtered" only appears when the item has one.
+var remixSource = "doodle";
+function setRemixSource(s) {
+  remixSource = s;
+  document.getElementById("remixSrcDoodle").className = "srcbtn" + (s === "doodle" ? " sel" : "");
+  document.getElementById("remixSrcImage").className = "srcbtn" + (s === "image" ? " sel" : "");
+}
+document.getElementById("remixSrcDoodle").addEventListener("click", function () { setRemixSource("doodle"); });
+document.getElementById("remixSrcImage").addEventListener("click", function () { setRemixSource("image"); });
 document.getElementById("remixCancel").addEventListener("click", function () {
   document.getElementById("remixDlg").close();
 });
@@ -257,7 +276,7 @@ remixGo.addEventListener("click", function () {
   if (!nt) { remixMsg.textContent = "Type a description first!"; return; }
   remixGo.disabled = true;
   remixMsg.textContent = "🎨 Working… the magic takes a few seconds";
-  ownerPost("/api/remix", { id: remixItem.id, prompt: nt, style: remixStyle.value }).then(function (res) {
+  ownerPost("/api/remix", { id: remixItem.id, prompt: nt, style: remixStyle.value, source: remixSource }).then(function (res) {
     if (res.ok && res.j.ok) {
       remixMsg.textContent = res.j.pending ? (res.j.note || "Saved! Try the magic again from the gallery later.") : "✨ Done! Your new picture is at the top of the gallery.";
       setTimeout(function () { document.getElementById("remixDlg").close(); location.reload(); }, res.j.pending ? 2500 : 1400);
