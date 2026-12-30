@@ -76,13 +76,37 @@ var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://do
 var STUDIO_URL = location.hostname.indexOf("workers.dev") !== -1 ? "/" : "studio.html"; // same folder on kinbondjoy.pw
 // ---- Sandbox (2026-12-30, Steve): checkbox creations get ported into a playable test game ----
 var sandboxIds = new Set();
+var sandTypes = {}; // id -> stored type, so the Sandbox team check can count categories
+// Sandbox team limits (2026-12-30, Steve): one hero + one other character + one
+// background or story per run — items and scenery decorations are unlimited.
+function sandCat(t) {
+  if (t === "pc" || t === "npc" || t === "enemy" || t === "char") return "char";
+  if (t === "level" || t === "story" || t === "prop") return "bg";
+  return "other";
+}
 document.getElementById("sandboxBtn").addEventListener("click", function () {
   if (!sandboxIds.size) {
     alert("Select at least one creation first — tap the Sandbox checkbox under any picture!");
     return;
   }
+  var counts = { char: 0, bg: 0 };
+  Array.from(sandboxIds).forEach(function (entry) {
+    var c = sandCat(sandTypes[entry.split(":")[0]] || "other");
+    if (counts[c] !== undefined) counts[c]++;
+  });
+  if (counts.char > 2) {
+    alert("Sandbox teams are small! Pick at most 2 characters — one plays as the hero, and the other joins as a friend. (Uncheck a character to make room.)");
+    return;
+  }
+  if (counts.bg > 1) {
+    alert("One backdrop at a time! Pick at most 1 background or story for the scenery. (Uncheck one to make room.)");
+    return;
+  }
   location.href = "sandbox.html?ids=" + Array.from(sandboxIds).join(",");
 });
+// friendly type labels for the card captions (2026-12-30, Steve renamed the kinds)
+var TYPE_LABELS = { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
+  item: "Item", level: "Background", story: "Story", prop: "Story", other: "Something else" };
 // ---- owner token (2026-12-29): doodles you save on this device are marked yours.
 // The token lives in localStorage (first-party, survives on iPads where third-party
 // cookies are blocked) and is sent on every gallery API call; the server only
@@ -135,7 +159,7 @@ function loadPage() {
       var cap = document.createElement("div"); cap.className = "cap";
       var capParts = [];
       if (it.name) capParts.push("“" + it.name + "”");
-      if (it.type) capParts.push("[" + it.type + "]");
+      if (it.type) capParts.push("[" + (TYPE_LABELS[it.type] || it.type) + "]");
       capParts.push("'" + it.prompt + "'");
       cap.textContent = capParts.join(" ");
       if (it.name) img.alt = it.name + " — " + it.prompt; 
@@ -174,6 +198,7 @@ function loadPage() {
       var sandRow = document.createElement("div"); sandRow.className = "sandrow";
       var sandLabel = document.createElement("span"); sandLabel.textContent = "Sandbox:"; sandLabel.className = "sandlabel";
       sandRow.append(sandLabel);
+      sandTypes[it.id] = it.type || "other";
       function mkSand(kind, labelText, enabled) {
         var l = document.createElement("label"); l.className = "sandpair";
         var c = document.createElement("input"); c.type = "checkbox"; c.className = "sandcheck"; c.dataset.sel = it.id + ":" + kind;

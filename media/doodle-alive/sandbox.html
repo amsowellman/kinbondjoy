@@ -185,11 +185,25 @@ window.addEventListener("orientationchange", function () { // iOS fires resize e
 });
 document.addEventListener("gesturestart", function (e) { e.preventDefault(); }); // stop pinch-zoom during play
 
+function typeLabel(t) {
+  return { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
+    item: "Item", level: "Background", story: "Story", prop: "Story", other: "Something else" }[t] || "Creation";
+}
+function typeCat(t) {
+  if (t === "pc") return "pc";
+  if (t === "npc" || t === "enemy" || t === "char") return "char";
+  if (t === "level" || t === "story" || t === "prop") return "bg";
+  if (t === "item") return "item";
+  return "prop"; // "other" and unknowns decorate the scene
+}
+
 function buildWorld() {
   fit();
-  // roles: first pc = player, others npc-like; enemy = hazard; npc = friendly; level = bg; item = held; rest = props
+  // roles (2026-12-30, Steve): pc = hero; npc/char = friendly side characters; legacy
+  // enemies still patrol; level/story/prop = backdrops; item = held; other = scenery
   var pcUsed = false, itemUsed = false, levelUsed = false;
-  var npcs = [], enemies = [], props = [], heldItem = null, bgLevel = null, bgLevels = [];
+  var sideChars = [], enemies = [], props = [], heldItem = null, bgLevel = null, bgLevels = [];
+  var heroPending = null;
   var counts = {}; // same doodle picked as original AND creation — label them apart
   sel.forEach(function (s) { counts[s.id] = (counts[s.id] || 0) + 1; });
   function dispName(s) {
@@ -200,19 +214,25 @@ function buildWorld() {
   sel.forEach(function (s) {
     var img = imgs[imgKey(s)];
     if (!img) return;
-    var t = (meta[s.id] && meta[s.id].type) || "prop";
+    var t = (meta[s.id] && meta[s.id].type) || "other";
     var nm = dispName(s);
-    if (t === "level" && !levelUsed) { bgLevel = { id: s.id, img: img, name: nm }; levelUsed = true; }
-    else if (t === "level") bgLevels.push({ id: s.id, img: img, name: nm });
-    else if (t === "item" && !itemUsed) { heldItem = { id: s.id, img: img, name: nm }; itemUsed = true; }
-    else if (t === "item") props.push({ id: s.id, img: img, name: nm });
-    else if (t === "enemy") enemies.push({ id: s.id, img: img, name: nm });
-    else if (t === "pc" && !pcUsed) { pcUsed = true; world.player = makeActor(s.id, img, nm, "player"); }
-    else if (t === "pc" || t === "npc") npcs.push({ id: s.id, img: img, name: nm });
-    else props.push({ id: s.id, img: img, name: nm });
+    var cat = typeCat(t);
+    if (cat === "pc") {
+      if (!heroPending) heroPending = s; else sideChars.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
+    } else if (cat === "char") {
+      if (t === "enemy") enemies.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
+      else sideChars.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
+    } else if (cat === "bg") {
+      if (!levelUsed) { bgLevel = { id: s.id, img: img, name: nm }; levelUsed = true; }
+      else bgLevels.push({ id: s.id, img: img, name: nm });
+    } else if (cat === "item") {
+      if (!itemUsed) { heldItem = { id: s.id, img: img, name: nm }; itemUsed = true; }
+      else props.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
+    } else props.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
   });
-  if (!world.player && npcs.length) { world.player = makeActor(npcs[0].id, npcs[0].img, npcs[0].name, "player"); npcs.shift(); }
-  if (!world.player && props.length) { world.player = makeActor(props[0].id, props[0].img, props[0].name, "player"); props.shift(); }
+  if (heroPending) world.player = makeActor(heroPending.id, imgs[imgKey(heroPending)], dispName(heroPending), "player", imgKey(heroPending));
+  if (!world.player && sideChars.length) { var h0 = sideChars.shift(); world.player = makeActor(h0.id, h0.img, h0.name, "player", h0.key); }
+  if (!world.player && props.length) { var p0 = props.shift(); world.player = makeActor(p0.id, p0.img, p0.name, "player", p0.key); }
   if (!world.player) { document.getElementById("loadMsg").textContent = "None of the selected creations could load — go back and pick again."; return; }
 
   world.bgLevel = bgLevel; world.bgLevels = bgLevels; world.heldItem = heldItem;
@@ -245,20 +265,20 @@ function buildWorld() {
     { x: 1900, y: py - 120, w: 74, h: 120, tx: 1650, ty: secretY - 116 },
     { x: 2040, y: secretY - 120, w: 74, h: 120, tx: 260, ty: py - 116 }
   ];
-  // friendly characters wander near the far side; enemies patrol earlier stretches
-  npcs.forEach(function (n, i) {
-    var a = makeActor(n.id, n.img, n.name, "npc");
+  // friendly side characters wander near the far side; legacy enemies patrol earlier stretches
+  sideChars.forEach(function (n, i) {
+    var a = makeActor(n.id, n.img, n.name, "npc", n.key);
     a.x = 2900 + (i % 4) * 260; a.homeX = a.x; a.spoke = false; a.dir = i % 2 ? -1 : 1;
     world.actors.push(a);
   });
   enemies.forEach(function (e, i) {
-    var a = makeActor(e.id, e.img, e.name, "enemy");
+    var a = makeActor(e.id, e.img, e.name, "enemy", e.key);
     a.x = 700 + i * 640; a.homeX = a.x; a.range = 130; a.dir = i % 2 ? -1 : 1; a.speed = 90 + (i % 3) * 30;
     a.y = world.groundY - a.h; // grounded — without this enemies floated at y=0 and never touched the player
     world.actors.push(a);
   });
   props.forEach(function (p, i) {
-    var a = makeActor(p.id, p.img, p.name, "prop");
+    var a = makeActor(p.id, p.img, p.name, "prop", p.key);
     a.x = 640 + i * 520; a.billboard = true;
     world.actors.push(a);
   });
@@ -267,26 +287,66 @@ function buildWorld() {
   var startO = document.getElementById("startOverlay");
   document.getElementById("startMsg").textContent =
     (enemies.length ? enemies.length + " enem" + (enemies.length === 1 ? "y" : "ies") + ", " : "") +
-    (npcs.length + world.extraPcs.length ? npcs.length + " friendl" + (npcs.length === 1 ? "y character" : "y characters") + ", " : "") +
-    (heldItem ? "1 weapon, " : "") + (bgLevel ? "1 level" : "plain hills") + " — plus a jetpack, portals, and a secret sky island!";
+    (sideChars.length ? sideChars.length + " friendl" + (sideChars.length === 1 ? "y character" : "y characters") + ", " : "") +
+    (heldItem ? "1 item, " : "") + (bgLevel ? "1 background" : "plain hills") + " — plus a jetpack, portals, and a secret sky island!" +
+    (sideChars.length ? " Tap a name below to make them the hero instead!" : "");
+  // roster: tap another character to hand them the hero crown (2026-12-30, Steve)
   var roster = document.getElementById("roster");
+  var rosterSpans = [];
   sel.forEach(function (s) {
     if (!imgs[imgKey(s)]) return;
+    var t = (meta[s.id] && meta[s.id].type) || "other";
+    var myActor = null;
+    if (world.player && world.player.selKey === imgKey(s)) myActor = world.player;
+    else {
+      for (var ai = 0; ai < world.actors.length; ai++) {
+        if (world.actors[ai].selKey === imgKey(s) && (world.actors[ai].role === "npc" || world.actors[ai].role === "enemy")) { myActor = world.actors[ai]; break; }
+      }
+    }
     var sp = document.createElement("span");
-    var nm = (meta[s.id] && meta[s.id].name) || "Creation";
-    if (counts[s.id] > 1) nm += s.kind === "doodle" ? " 📝" : " ✨";
-    sp.textContent = nm + (meta[s.id] && meta[s.id].type ? " · " + meta[s.id].type : "");
+    rosterSpans.push({ span: sp, actor: myActor, label: dispName(s) + " · " + typeLabel(t) });
+    sp.addEventListener("click", function () { if (myActor) makeHero(myActor); });
     roster.appendChild(sp);
   });
+  function refreshRoster() {
+    rosterSpans.forEach(function (r) {
+      var isHero = r.actor && r.actor.role === "player";
+      r.span.textContent = (isHero ? "👑 " : "") + r.label;
+      r.span.style.cursor = r.actor && !isHero ? "pointer" : "";
+    });
+  }
+  world.refreshRoster = refreshRoster;
+  refreshRoster();
   startO.style.display = "flex";
   document.getElementById("startBtn").addEventListener("click", startGame);
   document.getElementById("backBtn").addEventListener("click", function () { location.href = GALLERY_URL; });
 }
 
-function makeActor(id, img, name, role) {
+// hand the hero crown to another character (tap on the roster) — the old hero
+// steps aside as a friendly character, each keeps their own voice
+function makeHero(a) {
+  if (!a || a === world.player || (a.role !== "npc" && a.role !== "enemy")) return;
+  var old = world.player;
+  var ax = a.x, ay = a.y;
+  a.x = old.x; a.y = old.y; a.vx = 0; a.vy = 0; a.facing = old.facing;
+  old.x = ax; old.y = ay; old.vx = 0; old.vy = 0;
+  var tmpAudio = old.audioEl; old.audioEl = a.audioEl; a.audioEl = tmpAudio;
+  old.spoke = false; a.spoke = false;
+  old.role = "npc"; old.homeX = old.x; old.dir = 1; old.bubbleUntil = 0; old.range = 0;
+  a.role = "player";
+  // the new hero leaves the actors list (the player is drawn separately), and the
+  // old hero joins it — otherwise one is drawn twice and the other vanishes
+  var idx = world.actors.indexOf(a);
+  if (idx > -1) world.actors.splice(idx, 1);
+  if (world.actors.indexOf(old) < 0) world.actors.push(old);
+  world.player = a;
+  if (world.refreshRoster) world.refreshRoster();
+}
+
+function makeActor(id, img, name, role, selKey) {
   var h = role === "player" ? 110 : 96;
   var w = Math.round(img.width / img.height * h);
-  return { id: id, img: img, name: name, role: role, x: 200, y: 0, w: w, h: h, vx: 0, vy: 0, onGround: false, facing: 1 };
+  return { id: id, img: img, name: name, role: role, selKey: selKey || (id + "|img"), x: 200, y: 0, w: w, h: h, vx: 0, vy: 0, onGround: false, facing: 1 };
 }
 
 // ---- input ----

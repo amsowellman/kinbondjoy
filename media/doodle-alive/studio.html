@@ -125,12 +125,10 @@
           <select id="thingType" style="flex:1 1 220px;font-size:16px;padding:12px 14px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff">
             <option value="">❓ What is it? (helps us put it in the game!)</option>
             <option value="pc">🦸 Playable character</option>
-            <option value="npc">��� Non-playable character (NPC)</option>
-            <option value="enemy">👹 Enemy or boss</option>
-            <option value="item">⚔️ Weapon or item</option>
-            <option value="level">🗺️ Level, world or arena</option>
-            <option value="story">📖 Story or plot idea</option>
-            <option value="prop">🎁 Prop or background thing</option>
+            <option value="char">🧙 Other character</option>
+            <option value="item">📦 Item</option>
+            <option value="level">🏞️ Background</option>
+            <option value="story">📖 Story</option>
             <option value="other">✨ Something else</option>
           </select>
         </div>
@@ -386,6 +384,34 @@
       showMsg("Couldn't load that gallery picture — starting fresh instead.", "err");
     });
   })();
+
+  // ---- draft autosave (2026-12-30, Steve): refreshing used to wipe the picture,
+  // words, and every dropdown. The work-in-progress now lives in localStorage and
+  // comes back on reload. Gallery deep-links (?edit=) take precedence over it. ----
+  var DRAFT_KEY = "da_draft";
+  var draftImg = null, draftDims = null;
+  try {
+    var __draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+    if (__draft && !new URLSearchParams(location.search).get("edit")) {
+      if (__draft.img) {
+        draftImg = __draft.img; draftDims = [__draft.w, __draft.h];
+        var dimg = new Image();
+        dimg.onload = function () {
+          W = (draftDims && draftDims[0] > 0) ? draftDims[0] : dimg.width;
+          H = (draftDims && draftDims[1] > 0) ? draftDims[1] : dimg.height;
+          pad.width = W; pad.height = H;
+          ctx = pad.getContext("2d", { willReadFrequently: false });
+          ctx.lineCap = "round"; ctx.lineJoin = "round";
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+          ctx.drawImage(dimg, 0, 0, W, H);
+          undoStack.length = 0;
+          saveBase();
+          setTimeout(function () { showMsg("Welcome back! We kept your unfinished doodle and words. ✨", "info"); }, 0);
+        };
+        dimg.src = draftImg;
+      }
+    }
+  } catch (e) { /* draft restore is best-effort */ }
 
   // ---- crop: drag a box, keep only that part (2026-12-18, Steve) ----
   var cropMode = false, cropBase = null, cropStart = null, cropRect = null;
@@ -643,6 +669,7 @@
           document.getElementById("rmsg").className = "msg";
         }
         attachVoiceAuto(res.j.id); // sound recording made in the draw stage attaches to the new doodle (2026-12-30)
+        try { localStorage.removeItem("da_draft"); } catch (e) {} // submitted — the draft has served its purpose
       } else {
         resultImg.removeAttribute("src");
         // Show the error on the DRAW panel — rmsg lives in the hidden result
@@ -868,6 +895,67 @@
     a.download = "doodle-alive-ghibli.png";
     a.click();
   });
+
+  // ---- draft autosave, part 2: fields + save hooks (run here because the AI
+  // filter's <option>s are built just above) ----
+  function draftData() {
+    var img = null;
+    try { img = pad.toDataURL("image/png"); } catch (e) {}
+    return {
+      img: img, w: W, h: H,
+      name: document.getElementById("creationName").value,
+      type: document.getElementById("thingType").value,
+      filter: aiFilter.value,
+      whiteBg: whiteBgBox.checked ? 1 : 0,
+      desc: descBox.value,
+      ts: Date.now()
+    };
+  }
+  function saveDraft() {
+    try {
+      var d = draftData();
+      try {
+        localStorage.setItem("da_draft", JSON.stringify(d));
+      } catch (e1) {
+        // big photo bases can overflow localStorage as PNG — retry as a JPEG copy
+        try {
+          var jc = document.createElement("canvas"); jc.width = W; jc.height = H;
+          jc.getContext("2d").drawImage(pad, 0, 0);
+          d.img = jc.toDataURL("image/jpeg", 0.85);
+          localStorage.setItem("da_draft", JSON.stringify(d));
+        } catch (e2) { /* still too big — skip the picture, keep it memory-only */ }
+      }
+    } catch (e) {}
+  }
+  var draftTimer = null;
+  function scheduleDraftSave() {
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 900);
+  }
+  // restore the saved fields (the picture was restored earlier, right after boot)
+  try {
+    var __draft2 = JSON.parse(localStorage.getItem("da_draft") || "null");
+    if (__draft2 && !new URLSearchParams(location.search).get("edit")) {
+      if (__draft2.name) document.getElementById("creationName").value = __draft2.name;
+      if (__draft2.type) document.getElementById("thingType").value = __draft2.type;
+      if (__draft2.filter) aiFilter.value = __draft2.filter;
+      if (__draft2.whiteBg) whiteBgBox.checked = true;
+      if (__draft2.desc) descBox.value = __draft2.desc;
+      syncAi();
+    }
+  } catch (e) {}
+  // save hooks: every way the canvas or the fields can change
+  pad.addEventListener("pointerup", scheduleDraftSave);
+  pad.addEventListener("pointercancel", scheduleDraftSave);
+  document.getElementById("undo").addEventListener("click", scheduleDraftSave);
+  document.getElementById("clear").addEventListener("click", scheduleDraftSave);
+  document.getElementById("cropApply").addEventListener("click", function () { setTimeout(saveDraft, 1200); });
+  photoInput.addEventListener("change", function () { setTimeout(saveDraft, 2500); }); // after the photo finishes placing
+  descBox.addEventListener("input", scheduleDraftSave);
+  document.getElementById("creationName").addEventListener("input", scheduleDraftSave);
+  document.getElementById("thingType").addEventListener("change", scheduleDraftSave);
+  aiFilter.addEventListener("change", scheduleDraftSave);
+  whiteBgBox.addEventListener("change", scheduleDraftSave);
 })();
 </script>
 </body>
