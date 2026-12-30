@@ -221,9 +221,16 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
     alert("Select at least one creation first — tap the Sandbox checkbox under any picture!");
     return;
   }
-  var counts = { char: 0, story: 0 };
+  // count DISTINCT doodles per category — checking both the original and the
+  // creation of one doodle is still just one character / one story (2026-12-30)
+  var catById = {};
   Array.from(sandboxIds).forEach(function (entry) {
-    var c = sandCat(sandTypes[entry.split(":")[0]] || "other");
+    var id = entry.split(":")[0];
+    catById[id] = sandCat(sandTypes[id] || "other");
+  });
+  var counts = { char: 0, story: 0 };
+  Object.keys(catById).forEach(function (id) {
+    var c = catById[id];
     if (counts[c] !== undefined) counts[c]++;
   });
   if (counts.char > 2) {
