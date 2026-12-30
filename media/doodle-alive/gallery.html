@@ -45,21 +45,6 @@
   .ownbtn.del { background:#ff7a7a; color:#5a0d0d; }
   .ownbtn.cap { background:#9fe3ff; color:#00344a; }
   .ownbtn.rem { background:var(--accent); color:#4a2b00; }
-  #remixDlg { text-align:left; max-width:92vw; width:420px; }
-  #remixDlg label { font-size:17px; display:block; margin:12px 0 4px; font-weight:bold; }
-  #remixText { width:100%; font-size:17px; padding:9px; border-radius:8px; border:2px solid #4a3aa0;
-    background:#1b1440; color:#fff; font-family:inherit; resize:vertical; }
-  #remixStyle { width:100%; font-size:17px; padding:9px; border-radius:8px; border:2px solid #4a3aa0;
-    background:#1b1440; color:#fff; font-family:inherit; }
-  .rbtns { display:flex; gap:10px; margin-top:16px; }
-  .rbtns button { flex:1; font-size:17px; font-weight:bold; padding:11px; border:none; border-radius:10px;
-    cursor:pointer; }
-  #remixGo { background:linear-gradient(180deg,#ffd95a,#ffb02e); color:#4a2b00; box-shadow:0 3px 0 #a86a00; }
-  #remixGo:disabled { opacity:.6; }
-  #remixCancel { background:#4a3aa0; color:#fff; }
-  #remixMsg { font-size:16px; margin:10px 0 0; min-height:22px; }
-  .srcbtn { flex:1; font-size:15px; padding:8px 6px; border-radius:10px; border:2px solid #4a3aa0; background:#241a52; color:#fff; cursor:pointer; }
-  .srcbtn.sel { background:var(--accent); border-color:var(--accent); font-weight:bold; }
 </style>
 </head>
 <body>
@@ -77,43 +62,9 @@
   <audio id="bigAudio" controls style="display:none;width:100%;margin-top:8px"></audio>
   <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
 </dialog>
-<dialog id="remixDlg">
-  <h3 style="margin:0 0 4px;color:var(--accent);font-size:22px">🎨 Remix this doodle</h3>
-  <p style="font-size:14px;opacity:.85;margin:4px 0 0">The magic makes a BRAND NEW picture — your original stays safe.</p>
-  <label>Edit which picture?</label>
-  <div style="display:flex;gap:8px">
-    <button type="button" id="remixSrcDoodle" class="srcbtn sel">✏️ Original drawing</button>
-    <button type="button" id="remixSrcImage" class="srcbtn">✨ Filtered picture</button>
-  </div>
-  <label for="remixText">Describe the new look:</label>
-  <textarea id="remixText" rows="3" placeholder="e.g. give it butterfly wings and a rainbow"></textarea>
-  <label for="remixStyle">Pick a look (optional):</label>
-  <select id="remixStyle">
-    <option value="none">Just clean it up ✨</option>
-    <option value="ghibli">Studio Ghibli</option>
-    <option value="anime">Anime</option>
-    <option value="watercolor">Watercolor</option>
-    <option value="cartoon">Cartoon</option>
-    <option value="photo">Photo-real</option>
-    <option value="pixel">Pixel art</option>
-    <option value="comic">Comic book</option>
-    <option value="crayon">Crayon</option>
-    <option value="chalk">Chalk pastel</option>
-    <option value="oil">Oil painting</option>
-    <option value="sketch">Pencil sketch</option>
-    <option value="pop">Pop art</option>
-  </select>
-  <label for="remixAdd">Add another picture (optional — a character to join the scene):</label>
-  <input type="file" id="remixAdd" accept="image/*" style="font-size:13px;max-width:100%">
-  <div class="rbtns">
-    <button id="remixGo" type="button">✨ Make it!</button>
-    <button id="remixCancel" type="button">Cancel</button>
-  </div>
-  <p id="remixMsg"></p>
-  <p style="font-size:12px;opacity:.6;margin-bottom:0">Note: the magic uses a little credit each time.</p>
-</dialog>
 <script>
 var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+var STUDIO_URL = location.hostname.indexOf("workers.dev") !== -1 ? "/" : "studio.html"; // same folder on kinbondjoy.pw
 // ---- owner token (2026-12-29): doodles you save on this device are marked yours.
 // The token lives in localStorage (first-party, survives on iPads where third-party
 // cookies are blocked) and is sent on every gallery API call; the server only
@@ -202,32 +153,21 @@ function loadPage() {
       c.append(pv, cap, when);
       if (it.mine) { // creator controls — only this device's token unlocks them (2026-12-29)
         var ownbar = document.createElement("div"); ownbar.className = "ownbar";
-        var capBtn = document.createElement("button"); capBtn.className = "ownbtn cap"; capBtn.textContent = "✏️ Edit words"; capBtn.title = "Edit description";
-        capBtn.onclick = function (e) {
+        // Update buttons (2026-12-30, Steve): open the full Studio with this picture loaded;
+        // submitting there makes a brand-new gallery entry (the original stays untouched).
+        function editQuery() {
+          return (it.name ? "&name=" + encodeURIComponent(it.name) : "") + (it.type ? "&type=" + encodeURIComponent(it.type) : "");
+        }
+        var upoBtn = document.createElement("button"); upoBtn.className = "ownbtn cap"; upoBtn.textContent = "✏️ Update Original"; upoBtn.title = "Edit the original drawing in the Studio — submit for a new entry";
+        upoBtn.onclick = function (e) {
           e.stopPropagation();
-          var nt = prompt("Change the description:", it.prompt === "(kept as drawn — no edits)" ? "" : it.prompt);
-          if (nt === null) return;
-          nt = nt.trim();
-          if (!nt) { alert("Type a description first!"); return; }
-          capBtn.disabled = true;
-          ownerPost("/api/desc", { id: it.id, text: nt }).then(function (res) {
-            capBtn.disabled = false;
-            if (res.ok && res.j.prompt) { it.prompt = res.j.prompt; cap.textContent = '"' + res.j.prompt + '"'; img.alt = res.j.prompt; }
-            else alert((res.j && res.j.error) || "Couldn't save — try again!");
-          }).catch(function () { capBtn.disabled = false; alert("Couldn't reach the magic. Try again!"); });
+          location.href = STUDIO_URL + "?edit=" + it.id + "&src=doodle" + editQuery();
         };
-        var remBtn = document.createElement("button"); remBtn.className = "ownbtn rem"; remBtn.textContent = "🎨 Remix"; remBtn.title = "Remix with the magic (makes a new doodle)";
-        remBtn.onclick = function (e) {
+        var upcBtn = document.createElement("button"); upcBtn.className = "ownbtn rem"; upcBtn.textContent = "✨ Update Creation"; upcBtn.title = "Edit the magic version in the Studio — submit for a new entry";
+        upcBtn.onclick = function (e) {
           e.stopPropagation();
-          remixItem = it;
-          remixText.value = (it.prompt && it.prompt !== "(kept as drawn — no edits)") ? it.prompt : "";
-          remixStyle.value = "none";
-          setRemixSource("doodle");
-          document.getElementById("remixSrcImage").style.display = it.filtered ? "" : "none";
-          document.getElementById("remixAdd").value = ""; // never carry a chosen picture into another doodle's remix
-          remixMsg.textContent = "";
-          remixGo.disabled = false;
-          document.getElementById("remixDlg").showModal();
+          if (!it.filtered) { alert("This doodle doesn't have a magic version yet — tap it and try the magic first!"); return; }
+          location.href = STUDIO_URL + "?edit=" + it.id + "&src=img" + editQuery();
         };
         var delBtn = document.createElement("button"); delBtn.className = "ownbtn del"; delBtn.textContent = "🗑️ Delete"; delBtn.title = "Delete this doodle";
         delBtn.onclick = function (e) {
@@ -239,7 +179,7 @@ function loadPage() {
             else { delBtn.disabled = false; alert((res.j && res.j.error) || "Couldn't delete — try again!"); }
           }).catch(function () { delBtn.disabled = false; alert("Couldn't reach the magic. Try again!"); });
         };
-        ownbar.append(capBtn, remBtn, delBtn);
+        ownbar.append(upoBtn, upcBtn, delBtn);
         c.append(ownbar);
       }
       c.onclick = function () {
@@ -263,85 +203,8 @@ function loadPage() {
   });
 }
 loadPage();
-// ---- remix dialog wiring (2026-12-29): description + style presets, same looks as the Studio
-var remixItem = null;
-var remixText = document.getElementById("remixText");
-var remixStyle = document.getElementById("remixStyle");
-var remixMsg = document.getElementById("remixMsg");
-var remixGo = document.getElementById("remixGo");
-// remix source (2026-12-29, Steve): the magic can edit the kid's original drawing
-// OR the already-filtered picture. "Filtered" only appears when the item has one.
-var remixSource = "doodle";
-function setRemixSource(s) {
-  remixSource = s;
-  document.getElementById("remixSrcDoodle").className = "srcbtn" + (s === "doodle" ? " sel" : "");
-  document.getElementById("remixSrcImage").className = "srcbtn" + (s === "image" ? " sel" : "");
-}
-document.getElementById("remixSrcDoodle").addEventListener("click", function () { setRemixSource("doodle"); });
-document.getElementById("remixSrcImage").addEventListener("click", function () { setRemixSource("image"); });
-// combined remix (2026-12-29, Steve): flatten the chosen picture + an added character
-// into one image client-side, then let the magic merge them per the description.
-function composeRemixImage(srcUrl, file, cb) {
-  var srcImg = new Image();
-  srcImg.crossOrigin = "anonymous";
-  srcImg.onload = function () {
-    var extra = new Image();
-    extra.onload = function () {
-      try {
-        var s = Math.min(1024 / Math.max(srcImg.width, srcImg.height), 1);
-        var cw = Math.round(srcImg.width * s), chh = Math.round(srcImg.height * s);
-        var cv = document.createElement("canvas"); cv.width = cw; cv.height = chh;
-        var cx = cv.getContext("2d");
-        cx.fillStyle = "#fff"; cx.fillRect(0, 0, cw, chh);
-        cx.drawImage(srcImg, 0, 0, cw, chh);
-        var box = 0.4 * Math.min(cw, chh);
-        var es = Math.min(box / extra.width, box / extra.height, 1);
-        var ew = extra.width * es, eh = extra.height * es;
-        cx.drawImage(extra, cw - ew - 12, chh - eh - 12, ew, eh);
-        cb(cv.toDataURL("image/png"));
-      } catch (err) { cb(null); }
-    };
-    extra.onerror = function () { cb(null); };
-    extra.src = URL.createObjectURL(file);
-  };
-  srcImg.onerror = function () { cb(null); };
-  srcImg.src = srcUrl;
-}
-document.getElementById("remixCancel").addEventListener("click", function () {
-  document.getElementById("remixDlg").close();
-});
-remixGo.addEventListener("click", function () {
-  if (!remixItem) return;
-  var nt = remixText.value.trim();
-  if (!nt) { remixMsg.textContent = "Type a description first!"; return; }
-  remixGo.disabled = true;
-  var addInput = document.getElementById("remixAdd");
-  var addFile = addInput.files && addInput.files[0];
-  function send(body) {
-    remixMsg.textContent = "🎨 Working… the magic takes a few seconds";
-    ownerPost("/api/remix", body).then(function (res) {
-      if (res.ok && res.j.ok) {
-        remixMsg.textContent = res.j.pending ? (res.j.note || "Saved! Try the magic again from the gallery later.") : "✨ Done! Your new picture is at the top of the gallery.";
-        setTimeout(function () { document.getElementById("remixDlg").close(); location.reload(); }, res.j.pending ? 2500 : 1400);
-      } else {
-        remixMsg.textContent = (res.j && res.j.error) || "Couldn't make it — try again later!";
-        remixGo.disabled = false;
-      }
-  }).catch(function () {
-    remixMsg.textContent = "Couldn't reach the magic. Try again!";
-    remixGo.disabled = false;
-  });
-  }
-  if (addFile) {
-    remixMsg.textContent = "🎨 Combining pictures…";
-    composeRemixImage(APIBASE + "/api/item/" + remixItem.id + "/" + (remixSource === "image" ? "img" : "doodle"), addFile, function (dataUrl) {
-      if (!dataUrl) { remixGo.disabled = false; remixMsg.textContent = "Couldn't load that picture — try another one!"; return; }
-      send({ id: remixItem.id, prompt: nt + " — combine everything into one picture", style: remixStyle.value, source: remixSource, imageOverride: dataUrl });
-    });
-  } else {
-    send({ id: remixItem.id, prompt: nt, style: remixStyle.value, source: remixSource });
-  }
-});
+// (2026-12-30: the old remix dialog was replaced by "Update Original" / "Update Creation"
+// buttons that open the full Studio — edit + submit there makes a new gallery entry.)
 document.getElementById("dlg").addEventListener("close", function () { // stop playback when the viewer closes
   var ba = document.getElementById("bigAudio"); ba.pause(); ba.removeAttribute("src");
 });

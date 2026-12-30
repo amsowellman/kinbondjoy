@@ -323,6 +323,46 @@
     rd.readAsDataURL(file);
   });
 
+  // ---- gallery "Update" deep link (2026-12-30, Steve): studio.html?edit=<id>&src=doodle|img
+  // loads an existing gallery picture onto the canvas (name/type carried in the URL);
+  // submitting makes a BRAND-NEW gallery entry — the original item is never modified.
+  (function () {
+    var qs = new URLSearchParams(location.search);
+    var editId = qs.get("edit");
+    var srcKind = qs.get("src");
+    if (!editId || (srcKind !== "doodle" && srcKind !== "img")) return;
+    var base = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+    fetch(base + "/api/item/" + editId + "/" + srcKind).then(function (r) {
+      if (!r.ok) throw new Error("fetch");
+      return r.blob();
+    }).then(function (b) {
+      var url = URL.createObjectURL(b);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.width, h = img.height;
+        var s = Math.min(1280 / Math.max(w, h), 1);
+        if (Math.min(w, h) * s < 320) s = 320 / Math.min(w, h);
+        W = Math.round(w * s); H = Math.round(h * s);
+        pad.width = W; pad.height = H;
+        ctx = pad.getContext("2d", { willReadFrequently: false });
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        undoStack.length = 0;
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(img, 0, 0, W, H);
+        saveBase();
+        URL.revokeObjectURL(url);
+        var nm = qs.get("name"), tp = qs.get("type");
+        if (nm) document.getElementById("creationName").value = nm;
+        if (tp && tp !== "none") document.getElementById("thingType").value = tp;
+        showMsg("Picture loaded from your gallery! Change anything, add words, then Bring it to life — it becomes a brand-new gallery entry. ✨", "info");
+      };
+      img.onerror = function () { showMsg("Couldn't load that gallery picture — starting fresh instead.", "err"); };
+      img.src = url;
+    }).catch(function () {
+      showMsg("Couldn't load that gallery picture — starting fresh instead.", "err");
+    });
+  })();
+
   // ---- crop: drag a box, keep only that part (2026-12-18, Steve) ----
   var cropMode = false, cropBase = null, cropStart = null, cropRect = null;
   var cropBtn = document.getElementById("crop");
