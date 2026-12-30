@@ -88,6 +88,15 @@
     cursor:pointer; background:var(--accent); color:#4a2b00; box-shadow:0 2px 0 #a86a00; }
   .jumpmsg { font-size:14px; min-height:20px; margin:0 0 10px; }
   .jumpmsg .bad { color:#ff9a9a; } .jumpmsg .good { color:#9fe3ff; }
+  /* Numbered page links at the bottom (2026-12-30, Steve): quick jumps back to
+     older doodles — each link loads that page of the gallery in place. */
+  .pagelinks { display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap;
+    margin:14px auto 6px; max-width:900px; }
+  .pagelinks .pl { border:none; border-radius:9px; padding:5px 10px; font-size:14px; font-weight:bold;
+    cursor:pointer; background:var(--panel); color:#cfd8ff; border:2px solid var(--leaf); }
+  .pagelinks .pl.cur { background:var(--accent); color:#4a2b00; border-color:var(--accent); }
+  .pagelinks .pl:hover { border-color:var(--accent); }
+  .pagelinks .plabel { font-size:14px; opacity:.7; margin-right:4px; }
 </style>
 </head>
 <body>
@@ -416,11 +425,63 @@ function loadPage() {
       var btn = document.createElement("button"); btn.id = "moreBtn"; btn.className = "btn"; btn.textContent = "⬇️ Load more doodles";
       btn.onclick = loadPage; g.appendChild(btn);
     }
+    buildPageLinks();
   }).catch(function () {
     if (!g.children.length) document.getElementById("grid").innerHTML = '<p class="empty">Gallery couldn\'t load. Try again soon!</p>';
   });
 }
 loadPage();
+// ---- numbered page links (2026-12-30, Steve): one link per 8-doodle page so older
+// creations are one tap away. The total comes from /api/gallery-lite pagination;
+// clicking a link re-renders the grid at that page in place.
+var knownTotal = 0;
+var pagesKnown = 0; // pages discovered so far (grows with each load)
+function buildPageLinks() {
+  var box = document.getElementById("pageLinks");
+  if (!box) return;
+  var per = 8;
+  var current = Math.floor(lastStart / per);
+  var pages = Math.max(pagesKnown, current + 1);
+  if (pages <= 1 && cursor === null) { box.style.display = "none"; return; }
+  box.style.display = "flex";
+  // clear old links (keep the label span)
+  while (box.childNodes.length > 1) box.removeChild(box.lastChild);
+  for (var p = 0; p < pages; p++) {
+    (function (pi) {
+      var b = document.createElement("button"); b.className = "pl" + (pi === current ? " cur" : "");
+      b.textContent = String(pi + 1);
+      b.title = "Doodles " + (pi * per + 1) + "–" + ((pi + 1) * per) + " (newest first)";
+      b.onclick = function () { jumpToPage(pi); };
+      box.appendChild(b);
+    })(p);
+  }
+}
+var lastStart = 0;
+function jumpToPage(pi) {
+  var start = pi * 8;
+  lastStart = start;
+  g.innerHTML = '<p class="empty">Loading the magic…</p>';
+  var more = document.getElementById("moreBtn"); if (more) more.remove();
+  cursor = String(start);
+  loadPage();
+}
+// keep lastStart in sync with sequential "Load more" too
+(function () {
+  var origLoad = loadPage;
+  loadPage = function () {
+    if (cursor !== null) lastStart = parseInt(cursor, 10) || 0;
+    origLoad();
+  };
+})();
+// discover the true page count once with one cheap metadata probe (n=50 walks ids only)
+fetch(APIBASE + "/api/gallery-lite?n=50&start=0", { headers: ownHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
+  var per = 8;
+  var totalItems = (d.items ? d.items.length : 0);
+  var c = d.cursor ? parseInt(d.cursor, 10) : 0;
+  if (c > totalItems) totalItems = c;
+  pagesKnown = Math.ceil(totalItems / per);
+  buildPageLinks();
+}).catch(function () {});
 // (2026-12-30: the old remix dialog was replaced by "Update Original" / "Update Creation"
 // buttons that open the full Studio — edit + submit there makes a new gallery entry.)
 document.getElementById("dlg").addEventListener("click", function (e) { if (e.target === this) this.close(); }); // backdrop tap only — the picture stays tappable
@@ -428,6 +489,7 @@ document.getElementById("dlg").addEventListener("close", function () { // stop p
   var ba = document.getElementById("bigAudio"); ba.pause(); ba.removeAttribute("src");
 });
 </script>
+<div class="pagelinks" id="pageLinks"><span class="plabel">Older doodles:</span></div>
 <div class="foxline" style="margin:18px auto 26px">
   <p class="fox-tag">🦊 <em>"Every doodle you make adds a little light to my forest."</em> — the Lantern Fox</p>
 </div>
