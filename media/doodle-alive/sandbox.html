@@ -193,7 +193,7 @@ function buildWorld() {
   });
   props.forEach(function (p, i) {
     var a = makeActor(p.id, p.img, p.name, "prop");
-    a.x = 260 + i * 480; a.billboard = true;
+    a.x = 640 + i * 520; a.billboard = true;
     world.actors.push(a);
   });
   world.extraPcs = [];
@@ -285,7 +285,7 @@ function step(dt) {
       p.y = pf.y - p.h; p.vy = 0; p.onGround = true;
     }
   });
-  if (p.y > H + 400) { p.x = 100; p.y = world.groundY - p.h - 200; p.vy = 0; world.hearts = Math.max(0, world.hearts - 1); if (!world.hearts) world.over = true; }
+  if (p.y > H + 400) { p.x = 80; p.y = world.groundY - p.h - 200; p.vy = 0; world.hearts = Math.max(0, world.hearts - 1); if (!world.hearts) world.over = true; }
 
   // actors
   var now = performance.now();
