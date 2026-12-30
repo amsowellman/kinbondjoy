@@ -52,6 +52,12 @@
   .studio-link { display:inline-block; margin:4px 8px 18px; background:linear-gradient(180deg,#ffd95a,#ffb02e);
     color:#4a2b00; font-weight:bold; text-decoration:none; border-radius:12px; padding:10px 18px;
     font-size:15px; box-shadow:0 4px 0 #a86a00; }
+  .playnow { display:flex; align-items:center; gap:14px; flex-wrap:wrap; max-width:1200px; margin:0 auto 18px;
+    background:var(--panel); border:2px solid var(--accent); border-radius:16px; padding:14px 18px; text-align:left; }
+  .pn-text { flex:1 1 320px; font-size:16px; line-height:1.45; }
+  .pn-text b { color:var(--accent); }
+  .pn-btn { background:linear-gradient(180deg,#7ce38b,#2a9d3a); color:#03210c; font-weight:bold; text-decoration:none;
+    border-radius:999px; padding:12px 22px; font-size:18px; box-shadow:0 3px 0 #1a6426; white-space:nowrap; }
   .ownbar { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
   .ownbtn { border:none; border-radius:10px; padding:4px 8px; font-size:15px; font-weight:bold; cursor:pointer;
     box-shadow:0 2px 6px rgba(0,0,0,.4); white-space:nowrap; }
@@ -74,6 +80,11 @@
   <button id="sandboxBtn" class="btn" style="background:linear-gradient(180deg,#7ce38b,#2a9d3a);color:#03210c;box-shadow:0 3px 0 #1a6426;border:none;border-radius:999px;padding:10px 18px;font-size:17px;font-weight:bold;cursor:pointer">🎮 Sandbox <span id="sandboxCount" style="opacity:.8;font-size:14px"></span></button>
 </div>
 <a class="home" href="/">← back to kinbondjoy.pw</a>
+<div class="playnow">
+  <div class="pn-text"><b>▶ Play now!</b> Try a sample game — Roburt as the hero, Fern the space fairy,
+    a Gig Harbor backdrop, and the lantern fox's story song.</div>
+  <a class="pn-btn" href="sandbox.html?ids=myabbhrdpffhc:img,myaccc6ysvygc:img,myaecsk7lhx7l:img,myagw5ab1sway:img">▶ Play the sample</a>
+</div>
 <div class="grid" id="grid"><p class="empty">Loading the magic…</p></div>
 <dialog id="dlg">
   <img id="bigOne" alt="enlarged picture">
