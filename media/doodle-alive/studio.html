@@ -153,6 +153,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn secondary" id="recBtn">🎙️ Record</button>
           <button class="btn secondary" id="uplBtn">📂 Upload audio</button>
+          <button class="btn secondary" id="voiceDel" style="display:none">🗑️ Remove sound</button>
           <input type="file" id="voiceFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" style="display:none">
         </div>
         <audio id="voicePrev" controls style="display:none;max-width:100%;margin-top:8px"></audio>
@@ -359,6 +360,22 @@
         var nm = qs.get("name"), tp = qs.get("type");
         if (nm) document.getElementById("creationName").value = nm;
         if (tp && tp !== "none") document.getElementById("thingType").value = tp;
+        // carry the creation's voice over too (2026-12-30, Steve: updating a robot lost its audio)
+        fetch(base + "/api/item/" + editId + "/audio").then(function (r) {
+          if (!r.ok) throw new Error("no audio");
+          return r.blob();
+        }).then(function (ab) {
+          var fr = new FileReader();
+          fr.onload = function () {
+            voiceClipRaw = fr.result; voiceClip = fr.result; currentVfx = "normal";
+            soundSel.value = "normal";
+            voiceBox.style.display = "flex";
+            voicePrev.src = voiceClip; voicePrev.style.display = "block";
+            voiceDel.style.display = "inline-block";
+            vmsg("Voice carried over from the original — keep it, re-record, or pick a different style!");
+          };
+          fr.readAsDataURL(ab);
+        }).catch(function () {}); // no audio on the source item — nothing to carry
         showMsg("Picture loaded from your gallery! Change anything, add words, then Bring it to life — it becomes a brand-new gallery entry. ✨", "info");
       };
       img.onerror = function () { showMsg("Couldn't load that gallery picture — starting fresh instead.", "err"); };
@@ -655,6 +672,7 @@
   var uplBtn = document.getElementById("uplBtn");
   var voiceFile = document.getElementById("voiceFile");
   var soundSel = document.getElementById("soundSel");
+  var voiceDel = document.getElementById("voiceDel");
   var voicePrev = document.getElementById("voicePrev");
   var voiceMsgEl = document.getElementById("voiceMsg");
   var voiceClip = null, voiceClipRaw = null, voiceId = null, vRec = null, vChunks = [], vStream = null, vRecording = false, currentVfx = "normal";
@@ -664,11 +682,13 @@
     voiceBox.style.display = "none";
     soundSel.value = "none";
     voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+    voiceDel.style.display = "none";
     vmsg("");
   }
   function setClip(dataUrl, label) {
     voiceClipRaw = dataUrl;
     applyVfx(soundSel.value === "none" ? "normal" : soundSel.value);
+    voiceDel.style.display = "inline-block";
     vmsg(label + " ready — it attaches to your doodle when you submit!");
   }
 
@@ -777,12 +797,19 @@
       voiceClip = null; voiceClipRaw = null; currentVfx = "normal";
       voiceBox.style.display = "none";
       voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+      voiceDel.style.display = "none";
       vmsg("");
       return;
     }
     voiceBox.style.display = "flex";
     if (voiceClipRaw) applyVfx(soundSel.value);
     else vmsg("Record or upload a sound, and it gets the " + soundSel.options[soundSel.selectedIndex].textContent.replace(/^[^A-Za-z]*/, "") + " treatment!");
+  });
+  voiceDel.addEventListener("click", function () {
+    voiceClip = null; voiceClipRaw = null;
+    voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+    voiceDel.style.display = "none";
+    vmsg("Sound removed — submit without audio, or record a new one.");
   });
   recBtn.addEventListener("click", function () {
     if (vRecording) { vRec.stop(); return; }
