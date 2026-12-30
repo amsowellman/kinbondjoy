@@ -46,6 +46,7 @@
 <div class="overlay" id="startOverlay" style="display:none">
   <h1>🎮 Sandbox ready!</h1>
   <p id="startMsg"></p>
+  <p id="rosterHint" style="display:none;margin:0;font-size:15px;color:var(--accent);font-weight:bold">👑 Tap a character below to choose who plays!</p>
   <div class="roster" id="roster"></div>
   <p style="font-size:14px;opacity:.7">Move with the arrows, A/D, the gamepad stick, or the touch pads. Jump with Space, W, ↑, gamepad A, or the jump button. Controllers are auto-detected — just press a button! Grab a 🚀 for jetpack fuel, then hold jump in mid-air to fly. Step into a purple portal to teleport to the secret sky island 🌀</p>
   <button class="btn" id="startBtn">▶ Tap to play!</button>
@@ -223,13 +224,18 @@ function buildWorld() {
       if (t === "enemy") enemies.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
       else sideChars.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
     } else if (cat === "bg") {
-      if (!levelUsed) { bgLevel = { id: s.id, img: img, name: nm }; levelUsed = true; }
-      else bgLevels.push({ id: s.id, img: img, name: nm });
+      if (t === "level") {
+        // the Background is always the MAIN scenery (2026-12-30, Steve: the story
+        // song used to steal the big slot when it was checked first)
+        if (!levelUsed) { bgLevel = { id: s.id, img: img, name: nm }; levelUsed = true; }
+        else bgLevels.push({ id: s.id, img: img, name: nm });
+      } else bgLevels.push({ id: s.id, img: img, name: nm }); // story songs layer alongside
     } else if (cat === "item") {
       if (!itemUsed) { heldItem = { id: s.id, img: img, name: nm }; itemUsed = true; }
       else props.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
     } else props.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
   });
+  if (!bgLevel && bgLevels.length) bgLevel = bgLevels.shift(); // only a story song selected → it is the backdrop
   if (heroPending) world.player = makeActor(heroPending.id, imgs[imgKey(heroPending)], dispName(heroPending), "player", imgKey(heroPending));
   if (!world.player && sideChars.length) { var h0 = sideChars.shift(); world.player = makeActor(h0.id, h0.img, h0.name, "player", h0.key); }
   if (!world.player && props.length) { var p0 = props.shift(); world.player = makeActor(p0.id, p0.img, p0.name, "player", p0.key); }
@@ -300,7 +306,6 @@ function buildWorld() {
         (storyCount ? storyCount + " story song" + (storyCount === 1 ? "" : "s") + ", " : "") +
         (!bgCount && !storyCount ? "plain hills" : "") + " — plus a jetpack, portals, and a secret sky island!";
     })() +
-    (sideChars.length ? " Tap a name below to make them the hero instead!" : "") +
     (function () {
       // the narration hint names whichever item will actually talk (story song first)
       var narr = null, isStory = false;
@@ -342,6 +347,7 @@ function buildWorld() {
   }
   world.refreshRoster = refreshRoster;
   refreshRoster();
+  document.getElementById("rosterHint").style.display = sideChars.length ? "block" : "none";
   startO.style.display = "flex";
   document.getElementById("startBtn").addEventListener("click", startGame);
   document.getElementById("backBtn").addEventListener("click", function () { location.href = GALLERY_URL; });
