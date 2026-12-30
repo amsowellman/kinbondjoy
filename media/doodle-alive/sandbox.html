@@ -80,15 +80,50 @@ function loadImage(id, kind) {
     });
   });
 }
-function loadImageAny(id) {
-  return loadImage(id, "img").catch(function () { return loadImage(id, "doodle"); });
+// keyOutEdges: flood-fill from the picture's borders, clearing everything connected
+// to the background color (white paper OR the magic render's backdrop) so characters
+// draw as free-floating sprites. 100% local pixel math — no AI.
+function keyOutEdges(img) {
+  var c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+  var x2 = c.getContext("2d"); x2.drawImage(img, 0, 0);
+  var w = c.width, h = c.height;
+  var d = x2.getImageData(0, 0, w, h), data = d.data;
+  var corner = [data[0], data[1], data[2]];
+  function bgLike(o) {
+    var dr = data[o] - corner[0], dg = data[o+1] - corner[1], db = data[o+2] - corner[2];
+    return (dr*dr + dg*dg + db*db) < 3200 || (data[o] > 236 && data[o+1] > 236 && data[o+2] > 236);
+  }
+  var visited = new Uint8Array(w * h), stack = [];
+  function seed(px, py) { stack.push(py * w + px); }
+  for (var i = 0; i < w; i++) { seed(i, 0); seed(i, h - 1); }
+  for (var j = 0; j < h; j++) { seed(0, j); seed(w - 1, j); }
+  while (stack.length) {
+    var s = stack.pop();
+    if (visited[s]) continue;
+    visited[s] = 1;
+    if (!bgLike(s * 4)) continue;
+    data[s * 4 + 3] = 0;
+    var px = s % w, py = (s / w) | 0;
+    if (px > 0) stack.push(s - 1);
+    if (px < w - 1) stack.push(s + 1);
+    if (py > 0) stack.push(s - w);
+    if (py < h - 1) stack.push(s + w);
+  }
+  x2.putImageData(d, 0, 0);
+  return c;
+}
+function loadImageAny(id, keyed) {
+  return loadImage(id, "img").catch(function () { return loadImage(id, "doodle"); }).then(function (img) {
+    return keyed ? keyOutEdges(img) : img;
+  });
 }
 
 var loadMsg = document.getElementById("loadMsg");
 loadMeta().then(function (m) {
   meta = m;
   var steps = ids.map(function (id) {
-    return loadImageAny(id).then(function (img) { imgs[id] = img; }).catch(function () {});
+    var keyed = !meta[id] || meta[id].type !== "level"; // levels stay whole — they're backdrops
+    return loadImageAny(id, keyed).then(function (img) { imgs[id] = img; }).catch(function () {});
   });
   return Promise.all(steps);
 }).then(function () {
