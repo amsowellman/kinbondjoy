@@ -20,6 +20,8 @@
   h1 { margin: 10px 0 2px; font-size: clamp(26px, 6vw, 40px); color: var(--accent);
        text-shadow: 0 3px 0 #7a4d00, 0 6px 14px rgba(0,0,0,.5); letter-spacing: 1px; }
   .sub { margin: 0 0 8px; font-size: clamp(15px, 3.2vw, 19px); opacity: .9; }
+  .vfx { font-size:14px; padding:6px 10px; border-radius:999px; border:2px solid #4a3aa0; background:#241a52; color:#fff; cursor:pointer; }
+  .vfx.sel { background:var(--accent); border-color:var(--accent); font-weight:bold; }
   .stage { width: min(97vw, 900px); display: none; }
   .stage.active { display: block; }
   .canvas-wrap { position: relative; border-radius: 18px; overflow: hidden;
@@ -160,6 +162,15 @@
       <button class="btn secondary" id="recBtn">🎙️ Record</button>
       <button class="btn secondary" id="uplBtn">📂 Upload audio</button>
       <input type="file" id="voiceFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" style="display:none">
+      <div id="vfxRow" style="display:none;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0 2px">
+        <span style="font-size:13px;opacity:.85;align-self:center">🎧 Voice filter:</span>
+        <button type="button" class="vfx sel" data-vfx="normal">🎙️ Normal</button>
+        <button type="button" class="vfx" data-vfx="chipmunk">🐿️ Chipmunk</button>
+        <button type="button" class="vfx" data-vfx="monster">🐲 Monster</button>
+        <button type="button" class="vfx" data-vfx="robot">🤖 Robot</button>
+        <button type="button" class="vfx" data-vfx="alien">👽 Alien</button>
+        <button type="button" class="vfx" data-vfx="underwater">🌊 Underwater</button>
+      </div>
       <button class="btn secondary" id="attachBtn" style="display:none">💾 Attach voice</button>
       <button class="btn secondary" id="voiceDel" style="display:none">✖️ Try again</button>
       <audio id="voicePrev" controls style="display:none;max-width:100%;margin-top:8px"></audio>
@@ -602,12 +613,14 @@
   var voiceDel = document.getElementById("voiceDel");
   var voicePrev = document.getElementById("voicePrev");
   var voiceMsgEl = document.getElementById("voiceMsg");
-  var voiceClip = null, voiceId = null, vRec = null, vChunks = [], vStream = null, vRecording = false;
+  var voiceClip = null, voiceClipRaw = null, voiceId = null, vRec = null, vChunks = [], vStream = null, vRecording = false, currentVfx = "normal";
   function vmsg(t, err) { voiceMsgEl.textContent = t; voiceMsgEl.style.color = err ? "#ff8a8a" : ""; }
   function resetVoice() {
-    voiceClip = null; voiceId = null;
+    voiceClip = null; voiceClipRaw = null; voiceId = null; currentVfx = "normal";
     voiceBox.style.display = "none";
     voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+    document.getElementById("vfxRow").style.display = "none";
+    setVfxSel("normal");
     attachBtn.style.display = "none"; voiceDel.style.display = "none";
     recBtn.textContent = "🎙️ Record";
     vmsg("");
@@ -619,11 +632,115 @@
     vmsg("");
   }
   function setClip(dataUrl, label) {
-    voiceClip = dataUrl;
-    voicePrev.src = dataUrl; voicePrev.style.display = "block";
+    voiceClipRaw = dataUrl;
+    applyVfx("normal");
+    document.getElementById("vfxRow").style.display = "flex";
     attachBtn.style.display = "inline-block"; voiceDel.style.display = "inline-block";
-    vmsg(label + " ready — play it back, then tap Attach!");
+    vmsg(label + " ready — play it back, try a voice filter, then tap Attach!");
   }
+
+  // ---- Voice filters (2026-12-30, Steve): 100% native Web Audio, no AI, no credits.
+  // The raw clip is decoded once, effects render offline, and the result is WAV-encoded
+  // (mono 16-bit, sample rate stepped down if the clip would exceed the 1.5 MB cap).
+  function setVfxSel(name) {
+    Array.prototype.forEach.call(document.querySelectorAll(".vfx"), function (b) {
+      b.classList.toggle("sel", b.dataset.vfx === name);
+    });
+  }
+  function wavBlobFromBuffer(buf) {
+    var nCh = 1, sr = buf.sampleRate, n = buf.length;
+    var bytes = 44 + n * 2;
+    var ab = new ArrayBuffer(bytes), dv = new DataView(ab);
+    function wstr(off, s) { for (var i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
+    wstr(0, "RIFF"); dv.setUint32(4, bytes - 8, true); wstr(8, "WAVE");
+    wstr(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, nCh, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    wstr(36, "data"); dv.setUint32(40, n * 2, true);
+    var ch = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) {
+      var v = Math.max(-1, Math.min(1, ch[i]));
+      dv.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    }
+    return new Blob([ab], { type: "audio/wav" });
+  }
+  function audioCtx() { try { return new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+  function renderVfx(buf, name, rate, done) {
+    var dur = buf.duration / (name === "chipmunk" ? 1.45 : name === "monster" ? 0.72 : name === "alien" ? 1.2 : name === "underwater" ? 0.9 : 1);
+    try {
+      var oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, Math.max(1, Math.ceil(dur * rate)), rate);
+      var src = oc.createBufferSource(); src.buffer = buf;
+      var out = src;
+      if (name === "chipmunk") src.playbackRate.value = 1.45;
+      else if (name === "monster") src.playbackRate.value = 0.72;
+      else if (name === "robot" || name === "alien") {
+        if (name === "alien") src.playbackRate.value = 1.2;
+        var ring = oc.createGain(); ring.gain.value = 0;
+        var mod = oc.createOscillator(); mod.frequency.value = name === "robot" ? 50 : 220;
+        mod.connect(ring.gain); mod.start(0);
+        src.connect(ring);
+        var dry = oc.createGain(); dry.gain.value = 0.55;
+        src.connect(dry);
+        out = oc.createGain(); out.gain.value = 1.4;
+        ring.connect(out); dry.connect(out);
+      } else if (name === "underwater") {
+        src.playbackRate.value = 0.9;
+        var lp = oc.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 480; lp.Q.value = 4;
+        var dl = oc.createDelay(0.5); dl.delayTime.value = 0.09;
+        var fb = oc.createGain(); fb.gain.value = 0.3;
+        src.connect(lp); lp.connect(dl); dl.connect(fb); fb.connect(dl);
+        out = oc.createGain(); out.gain.value = 1.1;
+        lp.connect(out); dl.connect(out);
+      } else if (name === "echo") {
+        var d2 = oc.createDelay(1); d2.delayTime.value = 0.28;
+        var f2 = oc.createGain(); f2.gain.value = 0.35;
+        src.connect(oc.destination); src.connect(d2); d2.connect(f2); f2.connect(d2); f2.connect(oc.destination);
+        oc.startRendering().then(function (r) { done(r); });
+        src.start(0);
+        return;
+      }
+      out.connect(oc.destination);
+      src.start(0);
+      oc.startRendering().then(function (r) { done(r); }, function () { done(null); });
+    } catch (e) { done(null); }
+  }
+  function applyVfx(name) {
+    currentVfx = name;
+    setVfxSel(name);
+    if (name === "normal" || !voiceClipRaw) {
+      voiceClip = voiceClipRaw;
+      if (voiceClipRaw) { voicePrev.src = voiceClipRaw; voicePrev.style.display = "block"; voicePrev.play().catch(function(){}); }
+      if (name === "normal" && voiceClipRaw) vmsg("Normal voice ready — Attach when it sounds right!");
+      return;
+    }
+    vmsg("Mixing your " + name + " voice…");
+    var ac = audioCtx();
+    if (!ac) { vmsg("Voice filters aren't supported in this browser.", true); return; }
+    fetch(voiceClipRaw).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+      return ac.decodeAudioData(ab);
+    }).then(function (buf) {
+      var rate = 22050;
+      function go() {
+        renderVfx(buf, name, rate, function (rendered) {
+          if (!rendered) { vmsg("Couldn't apply that filter — try Normal.", true); return; }
+          var blob = wavBlobFromBuffer(rendered);
+          if (blob.size > 1400000 && rate > 16000) { rate = 16000; go(); return; }
+          if (blob.size > 1500000) { vmsg("That clip is too long for a filter — try a shorter one!", true); return; }
+          var fr = new FileReader();
+          fr.onload = function () {
+            voiceClip = fr.result;
+            voicePrev.src = voiceClip; voicePrev.style.display = "block";
+            voicePrev.play().catch(function(){});
+            vmsg("" + name + " voice ready — Attach when it sounds right!");
+          };
+          fr.readAsDataURL(blob);
+        });
+      }
+      go();
+    }).catch(function () { vmsg("Couldn't read the recording for filtering — try recording again.", true); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".vfx"), function (b) {
+    b.addEventListener("click", function () { if (voiceClipRaw) applyVfx(b.dataset.vfx); });
+  });
   recBtn.addEventListener("click", function () {
     if (vRecording) { vRec.stop(); return; }
     if (!navigator.mediaDevices || !window.MediaRecorder) { vmsg("Recording isn't supported here — try Upload instead.", true); return; }
