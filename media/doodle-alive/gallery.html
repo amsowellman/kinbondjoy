@@ -97,6 +97,27 @@
   .pagelinks .pl.cur { background:var(--accent); color:#4a2b00; border-color:var(--accent); }
   .pagelinks .pl:hover { border-color:var(--accent); }
   .pagelinks .plabel { font-size:14px; opacity:.7; margin-right:4px; }
+  /* View toggle + category chips (2026-12-30, Steve): switch between the Story
+     card view and a dense thumbnail browser; filter thumbnails by kind. */
+  .viewbar { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;
+    margin:0 auto 12px; }
+  .vbtn { border:2px solid var(--leaf); background:var(--panel); color:#cfd8ff; border-radius:999px;
+    padding:8px 16px; font-size:15px; font-weight:bold; cursor:pointer; }
+  .vbtn.on { background:var(--accent); color:#4a2b00; border-color:var(--accent); }
+  .chips { display:inline-flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+  .chip { border:2px solid var(--leaf); background:var(--panel); color:#cfd8ff; border-radius:999px;
+    padding:5px 12px; font-size:14px; cursor:pointer; }
+  .chip.on { background:var(--leaf); color:#fff; border-color:var(--accent); }
+  .chip b { color:var(--accent); } .chip.on b { color:#ffd66b; }
+  .thumbgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px;
+    max-width:1200px; margin:0 auto; padding:0 14px 30px; }
+  .thumb { position:relative; border-radius:10px; overflow:hidden; cursor:pointer; border:2px solid var(--leaf);
+    background:var(--panel); transition:transform .12s; }
+  .thumb:hover { transform:scale(1.05); border-color:var(--accent); }
+  .thumb img { width:100%; aspect-ratio:1/1; object-fit:cover; display:block; }
+  .thumb .num { top:6px; left:6px; font-size:11px; padding:1px 7px; }
+  .thumbpage { opacity:.6; font-size:13px; text-align:center; margin:6px 0 10px; }
+  .total-line { font-size:14px; opacity:.75; margin:0 0 10px; }
 </style>
 </head>
 <body>
@@ -115,6 +136,12 @@
   <button id="jumpGo">➕ Add to Sandbox</button>
 </div>
 <p class="jumpmsg" id="jumpMsg"></p>
+<div class="viewbar">
+  <button id="viewCards" class="vbtn" title="The full story view — doodle and magic side by side">📖 Cards</button>
+  <button id="viewThumbs" class="vbtn" title="Dense thumbnail browser — many doodles at once, filter by kind">🔳 Thumbnails</button>
+  <span class="chips" id="filterChips" style="display:none"></span>
+</div>
+<p class="total-line" id="totalLine" style="display:none"></p>
 <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 14px">
   <a class="studio-link" href="studio.html">🎨 Open the Studio — light another lantern!</a>
   <button id="sandboxBtn" class="btn" style="background:linear-gradient(180deg,#7ce38b,#2a9d3a);color:#03210c;box-shadow:0 3px 0 #1a6426;border:none;border-radius:999px;padding:10px 18px;font-size:17px;font-weight:bold;cursor:pointer">🎮 Sandbox <span id="sandboxCount" style="opacity:.8;font-size:14px"></span></button>
@@ -126,6 +153,7 @@
   <a class="pn-btn" href="sandbox.html?ids=myabbhrdpffhc:img,myaccc6ysvygc:img,myaecsk7lhx7l:img,myagw5ab1sway:img">▶ Play the sample</a>
 </div>
 <div class="grid" id="grid"><p class="empty">Loading the magic…</p></div>
+<div id="thumbHost" style="display:none"></div>
 <p style="margin:6px 0 40px"><a class="wishlink" href="wishes.html">✨ Make a Wish</a> <span style="opacity:.7;font-size:14px">— tell us what Doodle Alive should do next!</span></p>
 <dialog id="dlg">
   <img id="bigOne" alt="enlarged picture">
@@ -439,19 +467,29 @@ var pagesKnown = 0; // pages discovered so far (grows with each load)
 function buildPageLinks() {
   var box = document.getElementById("pageLinks");
   if (!box) return;
-  var per = 8;
-  var current = Math.floor(lastStart / per);
-  var pages = Math.max(pagesKnown, current + 1);
-  if (pages <= 1 && cursor === null) { box.style.display = "none"; return; }
+  var per, pages, current;
+  if (viewMode === "thumbs") { // thumbnail pages run over the filtered in-memory list
+    per = THUMB_PER;
+    var list = filteredItems();
+    pages = Math.max(1, Math.ceil(list.length / per));
+    current = Math.min(thumbPage, pages - 1);
+    if (pages <= 1) { box.style.display = "none"; return; }
+  } else {
+    per = 8;
+    current = Math.floor(lastStart / per);
+    pages = Math.max(pagesKnown, current + 1);
+    if (pages <= 1 && cursor === null) { box.style.display = "none"; return; }
+  }
   box.style.display = "flex";
-  // clear old links (keep the label span)
+  if (box.firstChild) box.firstChild.textContent = viewMode === "thumbs" ? "Pages:" : "Older doodles:";
   while (box.childNodes.length > 1) box.removeChild(box.lastChild);
   for (var p = 0; p < pages; p++) {
     (function (pi) {
       var b = document.createElement("button"); b.className = "pl" + (pi === current ? " cur" : "");
       b.textContent = String(pi + 1);
-      b.title = "Doodles " + (pi * per + 1) + "–" + ((pi + 1) * per) + " (newest first)";
-      b.onclick = function () { jumpToPage(pi); };
+      b.title = viewMode === "thumbs" ? "Thumbnail page " + (pi + 1)
+        : "Doodles " + (pi * per + 1) + "–" + ((pi + 1) * per) + " (newest first)";
+      b.onclick = function () { if (viewMode === "thumbs") renderThumbPage(pi); else jumpToPage(pi); };
       box.appendChild(b);
     })(p);
   }
@@ -473,15 +511,125 @@ function jumpToPage(pi) {
     origLoad();
   };
 })();
-// discover the true page count once with one cheap metadata probe (n=50 walks ids only)
-fetch(APIBASE + "/api/gallery-lite?n=50&start=0", { headers: ownHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
-  var per = 8;
-  var totalItems = (d.items ? d.items.length : 0);
-  var c = d.cursor ? parseInt(d.cursor, 10) : 0;
-  if (c > totalItems) totalItems = c;
-  pagesKnown = Math.ceil(totalItems / per);
+// ---- view system (2026-12-30, Steve): Cards vs Thumbnails toggle + category chips.
+// The whole gallery is walked once in cheap 200-item metadata pages so the counts,
+// the thumbnail browser, and the page links cover EVERY doodle — the old single
+// 50-item probe made the page links stop at 7 when more pages existed.
+var viewMode = "cards", activeFilter = "all", thumbPage = 0, THUMB_PER = 24;
+var allItems = [];
+try { viewMode = localStorage.getItem("da_view") || "cards"; activeFilter = localStorage.getItem("da_filter") || "all"; } catch (e) {}
+if (viewMode !== "thumbs") viewMode = "cards";
+var CAT_LABELS = { all: "All", char: "Characters", story: "Story", item: "Items", other: "Other" };
+function catOf(t) {
+  if (t === "pc" || t === "char" || t === "npc" || t === "enemy") return "char";
+  if (t === "item") return "item";
+  if (t === "level" || t === "story" || t === "prop") return "story";
+  return "other";
+}
+function filteredItems() {
+  return allItems.filter(function (it) { return activeFilter === "all" || catOf(it.type) === activeFilter; });
+}
+function renderChips() {
+  var box = document.getElementById("filterChips");
+  if (!box) return;
+  var counts = { all: allItems.length, char: 0, story: 0, item: 0, other: 0 };
+  allItems.forEach(function (it) { counts[catOf(it.type)]++; });
+  box.innerHTML = "";
+  ["all", "char", "story", "item", "other"].forEach(function (c) {
+    if (c !== "all" && !counts[c]) return; // hide empty categories
+    var b = document.createElement("button");
+    b.className = "chip" + (activeFilter === c ? " on" : "");
+    b.innerHTML = CAT_LABELS[c] + " <b>" + counts[c] + "</b>";
+    b.onclick = function () {
+      activeFilter = c;
+      try { localStorage.setItem("da_filter", c); } catch (e) {}
+      renderChips(); renderThumbPage(0);
+    };
+    box.appendChild(b);
+  });
+}
+function showItem(it, kind) { // shared dialog fill — same fields the card viewer uses
+  document.getElementById("bigOne").src = imgURL(it.id, kind);
+  document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") +
+    (it.name ? "\u201C" + it.name + "\u201D " : "") + (it.type ? "[" + (TYPE_LABELS[it.type] || it.type) + "] " : "") +
+    "'" + it.prompt + "'" + (kind === "doodle" ? " — original doodle" : " — magic version ✨");
+  var ba = document.getElementById("bigAudio");
+  if (it.voice) { ba.src = APIBASE + "/api/item/" + it.id + "/audio"; ba.style.display = "block"; }
+  else { ba.style.display = "none"; ba.removeAttribute("src"); }
+  document.getElementById("dlg").showModal();
+}
+function renderThumbPage(p) {
+  thumbPage = p;
+  var host = document.getElementById("thumbHost");
+  if (!host) return;
+  host.innerHTML = "";
+  var list = filteredItems();
+  var tl = document.getElementById("totalLine");
+  if (tl) tl.textContent = allItems.length + " doodles collected" +
+    (activeFilter !== "all" ? " — showing " + list.length + " " + CAT_LABELS[activeFilter].toLowerCase() : "");
+  if (!list.length) { host.innerHTML = '<p class="empty">Nothing in this category yet.</p>'; buildPageLinks(); return; }
+  var slice = list.slice(p * THUMB_PER, p * THUMB_PER + THUMB_PER);
+ var tgrid = document.createElement("div"); tgrid.className = "thumbgrid";
+  slice.forEach(function (it) {
+    var t = document.createElement("div"); t.className = "thumb";
+    var img = document.createElement("img");
+    img.src = imgURL(it.id, it.filtered ? "img" : "doodle"); img.loading = "lazy";
+    img.alt = (it.name ? it.name + " — " : "") + it.prompt;
+    t.appendChild(img);
+    if (it.num) { var n = document.createElement("div"); n.className = "num"; n.textContent = "#" + it.num; t.appendChild(n); }
+    t.title = (it.name ? it.name + " — " : "") + "'" + it.prompt + "'";
+    t.onclick = function () { showItem(it, it.filtered ? "img" : "doodle"); };
+    tgrid.appendChild(t);
+  });
+  host.appendChild(tgrid);
+  var pl = document.createElement("p"); pl.className = "thumbpage";
+  pl.textContent = "Page " + (p + 1) + " of " + Math.max(1, Math.ceil(list.length / THUMB_PER));
+  host.appendChild(pl);
   buildPageLinks();
-}).catch(function () {});
+}
+function showView(mode) {
+  viewMode = mode;
+  try { localStorage.setItem("da_view", mode); } catch (e) {}
+  document.getElementById("viewCards").className = "vbtn" + (mode === "cards" ? " on" : "");
+  document.getElementById("viewThumbs").className = "vbtn" + (mode === "thumbs" ? " on" : "");
+  document.getElementById("filterChips").style.display = mode === "thumbs" ? "inline-flex" : "none";
+  var tl = document.getElementById("totalLine");
+  if (tl) tl.style.display = mode === "thumbs" ? "block" : "none";
+  var grid = document.getElementById("grid");
+  var host = document.getElementById("thumbHost");
+  if (mode === "cards") {
+    if (host) host.style.display = "none";
+    grid.style.display = "";
+    jumpToPage(Math.floor(lastStart / 8));
+  } else {
+    grid.style.display = "none";
+    if (host) host.style.display = "";
+    renderThumbPage(thumbPage);
+  }
+  buildPageLinks();
+}
+document.getElementById("viewCards").addEventListener("click", function () { showView("cards"); });
+document.getElementById("viewThumbs").addEventListener("click", function () { showView("thumbs"); });
+if (viewMode === "thumbs") showView("thumbs"); // restore the saved view on load
+(function walkAll() {
+  var start = 0, batch = 200;
+  function step() {
+    fetch(APIBASE + "/api/gallery-lite?n=" + batch + "&start=" + start, { headers: ownHeaders() })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (d.imgV) imgV = String(d.imgV);
+        (d.items || []).forEach(function (it) { allItems.push(it); });
+        var c = d.cursor ? parseInt(d.cursor, 10) : 0;
+        if ((d.items || []).length >= batch && c > start) { start = c; step(); return; }
+        pagesKnown = Math.ceil(allItems.length / 8);
+        renderChips();
+        var tl = document.getElementById("totalLine");
+        if (tl) { tl.style.display = viewMode === "thumbs" ? "block" : "none"; tl.textContent = allItems.length + " doodles collected"; }
+        if (viewMode === "thumbs") renderThumbPage(thumbPage);
+        buildPageLinks();
+      }).catch(function () {});
+  }
+  step();
+})();
 // (2026-12-30: the old remix dialog was replaced by "Update Original" / "Update Creation"
 // buttons that open the full Studio — edit + submit there makes a new gallery entry.)
 document.getElementById("dlg").addEventListener("click", function (e) { if (e.target === this) this.close(); }); // backdrop tap only — the picture stays tappable
