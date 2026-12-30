@@ -315,8 +315,9 @@ function buildWorld() {
       if (!narr && bgLevel) narr = { id: bgLevel.id };
       if (!narr) return "";
       var m = meta[narr.id] || {};
-      if (m.voice) return " 🎙️ Your story recording will play when you press play!";
-      if (m.prompt && m.prompt !== "(kept as drawn — no edits)") return " 🎙️ Your story will be read aloud when you press play!";
+      var what = (m.type === "story" || m.type === "prop") ? "story song" : "background";
+      if (m.voice) return " 🎙️ Your " + what + " recording will play when you press play!";
+      if (m.prompt && m.prompt !== "(kept as drawn — no edits)") return " 🎙️ Your " + what + " will be read aloud when you press play!";
       return "";
     })();
   // roster: tap another character to hand them the hero crown (2026-12-30, Steve)
@@ -463,14 +464,17 @@ function storyVoice() {
   return en[0] || null;
 }
 function storyNarrationTarget() {
-  // a story song narrates even when a background plays alongside it (2026-12-30, Steve)
+  // a story song narrates even when a background plays alongside it (2026-12-30, Steve);
+  // story/prop always outrank a legacy level — checking order must not steal the song
+  var levelPick = null;
   for (var i = 0; i < sel.length; i++) {
     var s = sel[i];
     if (!imgs[imgKey(s)]) continue;
     var t = (meta[s.id] && meta[s.id].type) || "other";
-    if (t === "story" || t === "prop" || t === "level") return s;
+    if (t === "story" || t === "prop") return s;
+    if (t === "level" && !levelPick) levelPick = s;
   }
-  return null;
+  return levelPick;
 }
 function speakStory() {
   try {
