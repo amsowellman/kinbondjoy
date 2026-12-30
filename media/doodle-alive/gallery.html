@@ -31,6 +31,13 @@
   .sandlabel { font-weight:bold; opacity:.85; }
   .sandpair { display:flex; align-items:center; gap:4px; font-weight:bold; cursor:pointer; }
   .sandpair input { width:17px; height:17px; accent-color:#2a9d3a; }
+  .inforow { display:flex; justify-content:center; margin-top:6px; }
+  .infobtn { background:#241a52; color:#9fe3ff; border:1px dashed #4a3aa0; border-radius:999px;
+    padding:4px 12px; font-size:13px; cursor:pointer; font-family:inherit; }
+  .infobtn:hover { border-color:var(--accent); }
+  .infopanel { background:rgba(0,0,0,.25); border-radius:10px; padding:8px 12px; margin-top:6px;
+    font-size:13.5px; text-align:left; line-height:1.55; }
+  .infopanel b { color:var(--accent); }
   .cap { font-size:16px; opacity:.92; margin-top:8px; min-height:40px; line-height:1.4; }
   .when { font-size:13px; opacity:.6; margin-top:4px; }
   .home { display:inline-block; margin:4px 0 16px; color:var(--accent); text-decoration:none; font-size:17px; }
@@ -131,6 +138,9 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
   location.href = "sandbox.html?ids=" + Array.from(sandboxIds).join(",");
 });
 // friendly type labels for the card captions (2026-12-30, Steve renamed the kinds)
+var STYLE_LABELS = { none: "No AI — kept as drawn", ghibli: "Studio Ghibli", anime: "Anime", photo: "Photorealistic",
+  cartoon: "Bright cartoon", pixel: "Pixel art", comic: "Comic book", crayon: "Crayon", chalk: "Chalk pastel",
+  oil: "Oil painting", sketch: "Pencil sketch", watercolor: "Watercolor", pop: "Pop art", fullshot: "Full shot — zoomed out" };
 var TYPE_LABELS = { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
   item: "Item", level: "Story", story: "Story", prop: "Story", other: "Something else" };
 // ---- owner token (2026-12-29): doodles you save on this device are marked yours.
@@ -218,7 +228,37 @@ function loadPage() {
         };
         c.append(rb);
       }
-      c.append(pv, cap, when);
+      // "How was this made?" info expander (2026-12-30, Steve: people are curious)
+      var infoRow = document.createElement("div");
+      infoRow.className = "inforow";
+      var infoBtn = document.createElement("button");
+      infoBtn.className = "infobtn";
+      infoBtn.textContent = "ⓘ How was this made?";
+      infoRow.appendChild(infoBtn);
+      var infoPanel = document.createElement("div");
+      infoPanel.className = "infopanel";
+      infoPanel.style.display = "none";
+      function infoLine(label, value) {
+        var p = document.createElement("div");
+        var b = document.createElement("b");
+        b.textContent = label + ": ";
+        p.appendChild(b);
+        p.appendChild(document.createTextNode(value));
+        return p;
+      }
+      infoPanel.appendChild(infoLine("AI magic",
+        it.style ? (STYLE_LABELS[it.style] || it.style) : "Studio magic ✨ (added before styles were tracked)"));
+      if (it.type) infoPanel.appendChild(infoLine("Kind", TYPE_LABELS[it.type] || it.type));
+      infoPanel.appendChild(infoLine("Voice", it.voice ? "Has a sound recording 🔊" : "No recording yet"));
+      infoPanel.appendChild(infoLine("Created", new Date(it.ts).toLocaleString()));
+      if (it.aiPending) infoPanel.appendChild(infoLine("Status", "⏳ Waiting for the magic — tap Try the magic again"));
+      infoBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var open = infoPanel.style.display === "none";
+        infoPanel.style.display = open ? "block" : "none";
+        infoBtn.textContent = open ? "ⓘ Hide the details" : "ⓘ How was this made?";
+      });
+      c.append(pv, infoRow, infoPanel, cap, when);
       // sandbox selection (2026-12-30, Steve): TWO checkboxes per pair — play the original
       // doodle or the magic creation, or both.
       var sandRow = document.createElement("div"); sandRow.className = "sandrow";
