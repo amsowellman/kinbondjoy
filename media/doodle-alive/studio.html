@@ -59,6 +59,8 @@
   .btn.secondary { background: #3d2f7d; color: #fff; box-shadow: 0 4px 0 #241a52; border: 2px solid #5a48b8; }
   .msg { min-height: 24px; margin: 8px 0 0; font-size: 17px; text-align: center; }
   .msg.err { color: #ff8f8f; } .msg.info { color: var(--accent); } .msg.warn { color: #ffb454; }
+  .msg.pendingbox { background: rgba(255,180,84,.14); border: 2px dashed #ffb454; border-radius: 12px;
+    padding: 10px 14px; font-size: 16px; line-height: 1.4; color: #ffcf8a; }
   .result-wrap { position: relative; }
   .result-wrap img { width: 100%; border-radius: 18px; border: 4px solid var(--good);
     box-shadow: 0 10px 40px rgba(0,0,0,.5); display: block; }
@@ -632,8 +634,9 @@
         if (res.j.pending) {
           // AI step failed (credits/service) but the doodle, description and style
           // were saved as "waiting for magic" — retry lives in the Gallery (2026-12-28).
-          document.getElementById("rmsg").textContent = res.j.note || "Saved as drawn — the magic robot is resting. Your words were kept safe!";
-          document.getElementById("rmsg").className = "msg warn";
+          // 2026-12-30, Steve: make the cued status a real banner, not small text.
+          document.getElementById("rmsg").textContent = res.j.note || "⏳ Saved and cued — waiting for the magic to load! Your doodle is safe in the Gallery; tap ✨ Try the magic again on its card if it hasn't appeared in a little while.";
+          document.getElementById("rmsg").className = "msg warn pendingbox";
         } else {
           document.getElementById("rmsg").textContent = "";
           document.getElementById("rmsg").className = "msg";
