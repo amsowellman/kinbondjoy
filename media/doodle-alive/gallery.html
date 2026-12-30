@@ -138,10 +138,13 @@ function ownerPost(ep, body) {
 // per request, so no single response carries megabytes of JSON anymore (the
 // old all-in-one call started dying mid-response and broke the gallery).
 var cursor = null;
+var imgV = "1"; // global image cache-buster from the API (bumped operator-side after direct image rewrites)
+function imgURL(id, kind) { return APIBASE + "/api/item/" + id + "/" + kind + "?v=" + encodeURIComponent(imgV); }
 var g = document.getElementById("grid");
 function loadPage() {
   var url = APIBASE + "/api/gallery-lite?n=24" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
   fetch(url, { headers: ownHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.imgV) imgV = String(d.imgV);
     var empty = g.querySelector(".empty"); if (empty) empty.remove();
     if ((!d.items || !d.items.length) && !cursor) { g.innerHTML = '<p class="empty">No doodles yet — be the first artist!</p>'; return; }
     var more = document.getElementById("moreBtn"); if (more) more.remove();
@@ -151,12 +154,12 @@ function loadPage() {
       var pv = document.createElement("div"); pv.className = "pairview";
       var f1 = document.createElement("figure");
       var img = document.createElement("img");
-      img.src = APIBASE + "/api/item/" + it.id + "/doodle"; img.loading = "lazy"; img.alt = it.prompt + " (original doodle)";
+      img.src = imgURL(it.id, "doodle"); img.loading = "lazy"; img.alt = it.prompt + " (original doodle)";
       var fc1 = document.createElement("figcaption"); fc1.textContent = "your doodle";
       f1.append(img, fc1);
       var f2 = document.createElement("figure");
       var img2 = document.createElement("img");
-      img2.src = APIBASE + "/api/item/" + it.id + "/img"; img2.loading = "lazy"; img2.alt = it.prompt + " (magic version)";
+      img2.src = imgURL(it.id, "img"); img2.loading = "lazy"; img2.alt = it.prompt + " (magic version)";
       var fc2 = document.createElement("figcaption"); fc2.textContent = "magic ✨";
       f2.append(img2, fc2);
       pv.append(f1, f2);
@@ -234,8 +237,8 @@ function loadPage() {
         c.append(ownbar);
       }
       c.onclick = function () {
-        document.getElementById("bigDoodle").src = APIBASE + "/api/item/" + it.id + "/doodle";
-        document.getElementById("big").src = APIBASE + "/api/item/" + it.id + "/img";
+        document.getElementById("bigDoodle").src = imgURL(it.id, "doodle");
+        document.getElementById("big").src = imgURL(it.id, "img");
         document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") + '"' + it.prompt + '"';
         var ba = document.getElementById("bigAudio");
         if (it.voice) { ba.src = APIBASE + "/api/item/" + it.id + "/audio"; ba.style.display = "block"; }
