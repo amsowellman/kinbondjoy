@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Sandbox — Doodle Alive!</title>
 <style>
   :root { --bg:#1b1440; --accent:#ffcf3f; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:#fff; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  body { margin:0; background:var(--bg); color:#fff; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; touch-action:none; overscroll-behavior:none; }
   #game { display:block; width:100vw; height:100vh; touch-action:none; }
   .overlay { position:fixed; inset:0; background:rgba(20,12,50,.92); display:flex; flex-direction:column;
     align-items:center; justify-content:center; gap:14px; text-align:center; padding:24px; z-index:10; }
@@ -27,6 +27,13 @@
     display:flex; align-items:center; justify-content:center; touch-action:none;
     -webkit-tap-highlight-color:transparent; }
   .tbtn:active { background:rgba(255,233,168,.55); }
+  /* portrait (2026-12-30, Steve): world sits higher, so the buttons get the bottom
+     band to themselves — and bigger thumbs need bigger buttons */
+  @media (orientation: portrait) {
+    .tbtn { width:24vw; max-width:120px; height:24vw; max-height:120px; font-size:min(12vw,58px); }
+    .touchbtns { bottom:24px; padding:0 20px; }
+    .touchbtns .grp { gap:16px; }
+  }
 </style>
 </head>
 <body>
@@ -156,10 +163,27 @@ var GRAV = 2300, JUMP = 950, MOVE = 340;
 function fit() {
   W = window.innerWidth; H = window.innerHeight;
   cv.width = W; cv.height = H;
-  world.groundY = H - Math.max(90, H * 0.16);
+  var oldGy = world.groundY;
+  // portrait keeps a taller bottom band free for the big touch buttons (2026-12-30, Steve)
+  world.groundY = H - Math.max(90, H * (H > W ? 0.24 : 0.16)); // portrait: 0.24 keeps the big buttons clear
+  // rotation/resize: re-anchor everything that was positioned off the OLD ground line,
+  // else landscape shows the world stranded below the new ground (Steve's report)
+  var dy = world.groundY - oldGy;
+  if (oldGy && dy) {
+    world.platforms.forEach(function (pf) { pf.y += dy; });
+    world.portals.forEach(function (po) { po.y += dy; po.ty += dy; });
+    world.pickups.forEach(function (pk) { pk.y += dy; });
+    world.actors.forEach(function (a) { a.y += dy; });
+    if (world.player) { world.player.y += dy; }
+  }
   cx = cv.getContext("2d");
 }
 window.addEventListener("resize", fit);
+window.addEventListener("orientationchange", function () { // iOS fires resize early/mid-rotation
+  window.scrollTo(0, 0);
+  setTimeout(fit, 250); setTimeout(fit, 800);
+});
+document.addEventListener("gesturestart", function (e) { e.preventDefault(); }); // stop pinch-zoom during play
 
 function buildWorld() {
   fit();
@@ -347,6 +371,7 @@ function resetGame() {
 var last = 0;
 function tick(ts) {
   var dt = Math.min(0.033, (ts - last) / 1000 || 0.016); last = ts;
+  if (window.innerWidth !== W || window.innerHeight !== H) fit(); // catch rotation resizes the events missed
   pollGamepad();
   step(dt); draw();
   requestAnimationFrame(tick);
