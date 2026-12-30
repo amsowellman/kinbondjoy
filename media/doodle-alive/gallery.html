@@ -26,8 +26,10 @@
     font-size:14px; border-radius:9px; padding:2px 8px; box-shadow:0 2px 6px rgba(0,0,0,.4); }
   .retry-btn { display:block; margin:6px auto 0; font-size:15px; padding:6px 14px; border-radius:10px;
     border:none; background:var(--accent); color:#4a2b00; cursor:pointer; font-weight:600; }
-  .sandrow { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:15px; font-weight:bold; cursor:pointer; justify-content:center; }
-  .sandrow input { width:18px; height:18px; accent-color:#2a9d3a; }
+  .sandrow { display:flex; align-items:center; gap:10px; margin-top:6px; font-size:14px; justify-content:center; flex-wrap:wrap; }
+  .sandlabel { font-weight:bold; opacity:.85; }
+  .sandpair { display:flex; align-items:center; gap:4px; font-weight:bold; cursor:pointer; }
+  .sandpair input { width:17px; height:17px; accent-color:#2a9d3a; }
   .cap { font-size:16px; opacity:.92; margin-top:8px; min-height:40px; line-height:1.4; }
   .when { font-size:13px; opacity:.6; margin-top:4px; }
   .home { display:inline-block; margin:4px 0 16px; color:var(--accent); text-decoration:none; font-size:17px; }
@@ -167,14 +169,24 @@ function loadPage() {
         c.append(rb);
       }
       c.append(pv, cap, when);
-      // sandbox selection checkbox (2026-12-30, Steve): pick creations to try in the Sandbox game
-      var sandRow = document.createElement("label"); sandRow.className = "sandrow";
-      var sand = document.createElement("input"); sand.type = "checkbox"; sand.className = "sandcheck"; sand.dataset.id = it.id;
-      sand.addEventListener("change", function () {
-        if (sand.checked) sandboxIds.add(it.id); else sandboxIds.delete(it.id);
-        document.getElementById("sandboxCount").textContent = sandboxIds.size ? "(" + sandboxIds.size + " selected)" : "";
-      });
-      sandRow.append(sand, document.createTextNode(" Sandbox"));
+      // sandbox selection (2026-12-30, Steve): TWO checkboxes per pair — play the original
+      // doodle or the magic creation, or both.
+      var sandRow = document.createElement("div"); sandRow.className = "sandrow";
+      var sandLabel = document.createElement("span"); sandLabel.textContent = "Sandbox:"; sandLabel.className = "sandlabel";
+      sandRow.append(sandLabel);
+      function mkSand(kind, labelText, enabled) {
+        var l = document.createElement("label"); l.className = "sandpair";
+        var c = document.createElement("input"); c.type = "checkbox"; c.className = "sandcheck"; c.dataset.sel = it.id + ":" + kind;
+        if (!enabled) { c.disabled = true; l.title = "No magic version yet — submit it through the studio first!"; l.style.opacity = .45; }
+        c.addEventListener("change", function () {
+          if (c.checked) sandboxIds.add(c.dataset.sel); else sandboxIds.delete(c.dataset.sel);
+          document.getElementById("sandboxCount").textContent = sandboxIds.size ? "(" + sandboxIds.size + " selected)" : "";
+        });
+        l.append(c, document.createTextNode(labelText));
+        return l;
+      }
+      sandRow.append(mkSand("doodle", "📝 Original", true));
+      sandRow.append(mkSand("img", "✨ Creation", !!it.filtered));
       c.append(sandRow);
       if (it.mine) { // creator controls — only this device's token unlocks them (2026-12-29)
         var ownbar = document.createElement("div"); ownbar.className = "ownbar";

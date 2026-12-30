@@ -21,9 +21,12 @@
   .touchbtns { position:fixed; bottom:18px; left:0; right:0; display:flex; justify-content:space-between;
     padding:0 18px; pointer-events:none; z-index:5; }
   .touchbtns .grp { display:flex; gap:10px; pointer-events:auto; }
-  .tbtn { width:64px; height:64px; border-radius:50%; border:3px solid rgba(255,255,255,.5);
-    background:rgba(36,26,82,.75); color:#fff; font-size:26px; font-weight:bold; user-select:none;
-    display:flex; align-items:center; justify-content:center; touch-action:none; }
+  .tbtn { width:16vw; max-width:88px; height:16vw; max-height:88px; border-radius:50%;
+    border:3px solid rgba(255,233,168,.8); background:rgba(36,26,82,.75); color:#ffe9a8;
+    font-size:min(9vw,44px); font-weight:bold; user-select:none;
+    display:flex; align-items:center; justify-content:center; touch-action:none;
+    -webkit-tap-highlight-color:transparent; }
+  .tbtn:active { background:rgba(255,233,168,.55); }
 </style>
 </head>
 <body>
@@ -37,7 +40,7 @@
   <h1>🎮 Sandbox ready!</h1>
   <p id="startMsg"></p>
   <div class="roster" id="roster"></div>
-  <p style="font-size:14px;opacity:.7">Hop with the jump button (or Space / ↑). Move with the arrows. Walk up to characters to hear them!</p>
+  <p style="font-size:14px;opacity:.7">Move with the arrows, A/D, the gamepad stick, or the touch pads. Jump with Space, W, ↑, gamepad A, or the jump button. Controllers are auto-detected — just press a button! Grab a 🚀 for jetpack fuel, then hold jump in mid-air to fly. Step into a purple portal to teleport to the secret sky island 🌀</p>
   <button class="btn" id="startBtn">▶ Tap to play!</button>
   <button class="btn secondary" id="backBtn">← Back to the gallery</button>
 </div>
@@ -46,11 +49,18 @@ var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://do
 var GALLERY_URL = location.hostname.indexOf("workers.dev") !== -1 ? "gallery.html" : "gallery.html";
 
 // ---- parse selection ----
-var ids = (new URLSearchParams(location.search).get("ids") || "").split(",").map(function (s) { return s.trim(); }).filter(function (s) { return /^[A-Za-z0-9]+$/.test(s); });
-if (!ids.length) { location.replace(GALLERY_URL); }
+// selections: "id" or "id:doodle|img" (2026-12-30, Steve — two checkboxes per pair,
+// so kids can port the original doodle, the magic creation, or both)
+var sel = (new URLSearchParams(location.search).get("ids") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).map(function (s) {
+  var m = s.match(/^([A-Za-z0-9]+)(?::(doodle|img))?$/);
+  return m ? { id: m[1], kind: m[2] || "img" } : null;
+}).filter(Boolean);
+if (!sel.length) { location.replace(GALLERY_URL); }
+var ids = []; sel.forEach(function (s) { if (ids.indexOf(s.id) < 0) ids.push(s.id); });
 
 var meta = {};   // id -> {name, type, prompt}
-var imgs = {};   // id -> Image (magic version preferred)
+var imgs = {};   // "id|kind" -> Image
+function imgKey(s) { return s.id + "|" + s.kind; }
 var roles = [];  // ordered actors
 
 // ---- fetch metadata so we know each creation's type ----
@@ -112,8 +122,8 @@ function keyOutEdges(img) {
   x2.putImageData(d, 0, 0);
   return c;
 }
-function loadImageAny(id, keyed) {
-  return loadImage(id, "img").catch(function () { return loadImage(id, "doodle"); }).then(function (img) {
+function loadImageAny(id, kind, keyed) {
+  return loadImage(id, kind || "img").catch(function () { return loadImage(id, kind === "img" ? "doodle" : "img"); }).then(function (img) {
     return keyed ? keyOutEdges(img) : img;
   });
 }
@@ -121,9 +131,9 @@ function loadImageAny(id, keyed) {
 var loadMsg = document.getElementById("loadMsg");
 loadMeta().then(function (m) {
   meta = m;
-  var steps = ids.map(function (id) {
-    var keyed = !meta[id] || meta[id].type !== "level"; // levels stay whole — they're backdrops
-    return loadImageAny(id, keyed).then(function (img) { imgs[id] = img; }).catch(function () {});
+  var steps = sel.map(function (s) {
+    var keyed = !meta[s.id] || meta[s.id].type !== "level"; // levels stay whole — they're backdrops
+    return loadImageAny(s.id, s.kind, keyed).then(function (img) { imgs[imgKey(s)] = img; }).catch(function () {});
   });
   return Promise.all(steps);
 }).then(function () {
@@ -134,7 +144,7 @@ loadMeta().then(function (m) {
 
 // ---- world building ----
 var W = 0, H = 0, cv = document.getElementById("game"), cx = null;
-var world = { w: 4200, groundY: 0, platforms: [], actors: [], player: null, cam: 0, hearts: 3, hurtUntil: 0, over: false, started: false };
+var world = { w: 4200, groundY: 0, platforms: [], actors: [], player: null, cam: 0, camY: 0, hearts: 3, hurtUntil: 0, over: false, started: false, fuel: 0, stars: 0, pickups: [], portals: [], portalUntil: 0, flashUntil: 0 };
 var GRAV = 2300, JUMP = 950, MOVE = 340;
 
 function fit() {
@@ -150,18 +160,26 @@ function buildWorld() {
   // roles: first pc = player, others npc-like; enemy = hazard; npc = friendly; level = bg; item = held; rest = props
   var pcUsed = false, itemUsed = false, levelUsed = false;
   var npcs = [], enemies = [], props = [], heldItem = null, bgLevel = null, bgLevels = [];
-  ids.forEach(function (id) {
-    if (!imgs[id]) return;
-    var t = (meta[id] && meta[id].type) || "prop";
-    var nm = (meta[id] && meta[id].name) || (meta[id] && meta[id].prompt ? meta[id].prompt.slice(0, 24) : "Creation");
-    if (t === "level" && !levelUsed) { bgLevel = { id: id, img: imgs[id], name: nm }; levelUsed = true; }
-    else if (t === "level") bgLevels.push({ id: id, img: imgs[id], name: nm });
-    else if (t === "item" && !itemUsed) { heldItem = { id: id, img: imgs[id], name: nm }; itemUsed = true; }
-    else if (t === "item") props.push({ id: id, img: imgs[id], name: nm });
-    else if (t === "enemy") enemies.push({ id: id, img: imgs[id], name: nm });
-    else if (t === "pc" && !pcUsed) { pcUsed = true; world.player = makeActor(id, imgs[id], nm, "player"); }
-    else if (t === "pc" || t === "npc") npcs.push({ id: id, img: imgs[id], name: nm });
-    else props.push({ id: id, img: imgs[id], name: nm });
+  var counts = {}; // same doodle picked as original AND creation — label them apart
+  sel.forEach(function (s) { counts[s.id] = (counts[s.id] || 0) + 1; });
+  function dispName(s) {
+    var nm = (meta[s.id] && meta[s.id].name) || (meta[s.id] && meta[s.id].prompt ? meta[s.id].prompt.slice(0, 24) : "Creation");
+    if (counts[s.id] > 1) nm += s.kind === "doodle" ? " 📝" : " ✨";
+    return nm;
+  }
+  sel.forEach(function (s) {
+    var img = imgs[imgKey(s)];
+    if (!img) return;
+    var t = (meta[s.id] && meta[s.id].type) || "prop";
+    var nm = dispName(s);
+    if (t === "level" && !levelUsed) { bgLevel = { id: s.id, img: img, name: nm }; levelUsed = true; }
+    else if (t === "level") bgLevels.push({ id: s.id, img: img, name: nm });
+    else if (t === "item" && !itemUsed) { heldItem = { id: s.id, img: img, name: nm }; itemUsed = true; }
+    else if (t === "item") props.push({ id: s.id, img: img, name: nm });
+    else if (t === "enemy") enemies.push({ id: s.id, img: img, name: nm });
+    else if (t === "pc" && !pcUsed) { pcUsed = true; world.player = makeActor(s.id, img, nm, "player"); }
+    else if (t === "pc" || t === "npc") npcs.push({ id: s.id, img: img, name: nm });
+    else props.push({ id: s.id, img: img, name: nm });
   });
   if (!world.player && npcs.length) { world.player = makeActor(npcs[0].id, npcs[0].img, npcs[0].name, "player"); npcs.shift(); }
   if (!world.player && props.length) { world.player = makeActor(props[0].id, props[0].img, props[0].name, "player"); props.shift(); }
@@ -180,6 +198,23 @@ function buildWorld() {
     { x: 3050, y: py - 150, w: 260, h: 26 },
     { x: 3450, y: py - 250, w: 220, h: 26 }
   ];
+  // secret sky island (2026-12-30, Steve): high platform reachable only by jetpack or portal
+  var secretY = py - 560;
+  world.platforms.push({ x: 1550, y: secretY, w: 560, h: 34, secret: true });
+  // jetpack pickups (🚀): touch one to fill the fuel tank; they respawn so nobody gets stranded fuel-less
+  world.pickups = [
+    { kind: "jet", x: 1150, y: py - 64, w: 44, h: 44, taken: false, respawnAt: 0 },
+    { kind: "jet", x: 2680, y: py - 304, w: 44, h: 44, taken: false, respawnAt: 0 },
+    { kind: "jet", x: 1620, y: secretY - 64, w: 44, h: 44, taken: false, respawnAt: 0 }
+  ];
+  // stars on the sky island — collecting them all is the secret's payoff
+  for (var si = 0; si < 6; si++) world.pickups.push({ kind: "star", x: 1700 + si * 70, y: secretY - 110, w: 34, h: 34, taken: false, respawnAt: 0 });
+  // purple portals: step in → teleport to the sky island; the island's own portal brings you back down
+  world.portals = [
+    { x: 420, y: py - 120, w: 74, h: 120, tx: 1650, ty: secretY - 116 },
+    { x: 1900, y: py - 120, w: 74, h: 120, tx: 1650, ty: secretY - 116 },
+    { x: 2040, y: secretY - 120, w: 74, h: 120, tx: 260, ty: py - 116 }
+  ];
   // friendly characters wander near the far side; enemies patrol earlier stretches
   npcs.forEach(function (n, i) {
     var a = makeActor(n.id, n.img, n.name, "npc");
@@ -189,6 +224,7 @@ function buildWorld() {
   enemies.forEach(function (e, i) {
     var a = makeActor(e.id, e.img, e.name, "enemy");
     a.x = 700 + i * 640; a.homeX = a.x; a.range = 130; a.dir = i % 2 ? -1 : 1; a.speed = 90 + (i % 3) * 30;
+    a.y = world.groundY - a.h; // grounded — without this enemies floated at y=0 and never touched the player
     world.actors.push(a);
   });
   props.forEach(function (p, i) {
@@ -202,13 +238,15 @@ function buildWorld() {
   document.getElementById("startMsg").textContent =
     (enemies.length ? enemies.length + " enem" + (enemies.length === 1 ? "y" : "ies") + ", " : "") +
     (npcs.length + world.extraPcs.length ? npcs.length + " friendl" + (npcs.length === 1 ? "y character" : "y characters") + ", " : "") +
-    (heldItem ? "1 weapon, " : "") + (bgLevel ? "1 level" : "plain hills") + " — your doodles, playable!";
+    (heldItem ? "1 weapon, " : "") + (bgLevel ? "1 level" : "plain hills") + " — plus a jetpack, portals, and a secret sky island!";
   var roster = document.getElementById("roster");
-  ids.forEach(function (id) {
-    if (!imgs[id]) return;
-    var s = document.createElement("span");
-    s.textContent = ((meta[id] && meta[id].name) || "Creation") + (meta[id] && meta[id].type ? " · " + meta[id].type : "");
-    roster.appendChild(s);
+  sel.forEach(function (s) {
+    if (!imgs[imgKey(s)]) return;
+    var sp = document.createElement("span");
+    var nm = (meta[s.id] && meta[s.id].name) || "Creation";
+    if (counts[s.id] > 1) nm += s.kind === "doodle" ? " 📝" : " ✨";
+    sp.textContent = nm + (meta[s.id] && meta[s.id].type ? " · " + meta[s.id].type : "");
+    roster.appendChild(sp);
   });
   startO.style.display = "flex";
   document.getElementById("startBtn").addEventListener("click", startGame);
@@ -239,6 +277,23 @@ function bindTouch(id, prop) {
 }
 bindTouch("tLeft", "left"); bindTouch("tRight", "right"); bindTouch("tJump", "jump");
 
+// gamepad (2026-12-30, Steve): auto-detected like Veenter Games — any connected pad's
+// stick/D-pad moves, A or D-pad-up jumps. No pairing screen needed.
+var pad = { l: false, r: false, jump: false };
+function pollGamepad() {
+  pad.l = pad.r = pad.jump = false;
+  try {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var g = pads[i]; if (!g || !g.connected) continue;
+      var ax = g.axes[0] || 0;
+      if (ax < -0.3 || (g.buttons[14] && g.buttons[14].pressed)) pad.l = true;
+      if (ax > 0.3 || (g.buttons[15] && g.buttons[15].pressed)) pad.r = true;
+      if ((g.buttons[0] && g.buttons[0].pressed) || (g.buttons[12] && g.buttons[12].pressed)) pad.jump = true;
+    }
+  } catch (e) {}
+}
+
 function startGame() {
   world.started = true;
   document.getElementById("startOverlay").style.display = "none";
@@ -260,6 +315,7 @@ function startGame() {
 var last = 0;
 function tick(ts) {
   var dt = Math.min(0.033, (ts - last) / 1000 || 0.016); last = ts;
+  pollGamepad();
   step(dt); draw();
   requestAnimationFrame(tick);
 }
@@ -267,13 +323,19 @@ function tick(ts) {
 function step(dt) {
   if (world.over) return;
   var p = world.player;
-  var left = keys[37] || keys[65] || touch.left;
-  var right = keys[39] || keys[68] || touch.right;
-  var jump = keys[32] || keys[38] || touch.jump;
+  var left = keys[37] || keys[65] || touch.left || pad.l;
+  var right = keys[39] || keys[68] || touch.right || pad.r;
+  var jump = keys[32] || keys[38] || keys[87] || touch.jump || pad.jump;
   if (left) { p.vx = -MOVE; p.facing = -1; }
   else if (right) { p.vx = MOVE; p.facing = 1; }
   else p.vx = 0;
   if (jump && p.onGround) { p.vy = -JUMP; p.onGround = false; }
+  // jetpack (2026-12-30, Steve): hold jump in mid-air to fly while fuel lasts
+  if (jump && !p.onGround && world.fuel > 0) {
+    p.vy -= 4300 * dt;
+    if (p.vy < -700) p.vy = -700; // cap the climb so it stays controllable
+    world.fuel = Math.max(0, world.fuel - 34 * dt);
+  }
   p.vy += GRAV * dt;
   p.x += p.vx * dt; p.y += p.vy * dt;
   p.x = Math.max(0, Math.min(world.w - p.w, p.x));
@@ -287,8 +349,29 @@ function step(dt) {
   });
   if (p.y > H + 400) { p.x = 80; p.y = world.groundY - p.h - 200; p.vy = 0; world.hearts = Math.max(0, world.hearts - 1); if (!world.hearts) world.over = true; }
 
-  // actors
+  // pickups: 🚀 jetpack fuel + ⭐ stars (stars stay collected — the sky island's payoff)
   var now = performance.now();
+  world.pickups.forEach(function (pk) {
+    if (pk.taken) { if (pk.kind === "jet" && now > pk.respawnAt) pk.taken = false; return; }
+    if (rectsOverlap(p, pk)) {
+      if (pk.kind === "jet") { world.fuel = 100; pk.taken = true; pk.respawnAt = now + 14000; }
+      else { world.stars++; pk.taken = true; }
+    }
+  });
+  // purple portals: step in → teleport (with a short immunity so you don't bounce back and forth)
+  if (now > world.portalUntil) {
+    for (var pi = 0; pi < world.portals.length; pi++) {
+      var po = world.portals[pi];
+      if (rectsOverlap(p, po)) {
+        p.x = po.tx; p.y = po.ty; p.vy = 0;
+        world.portalUntil = now + 1500;
+        world.flashUntil = now + 320;
+        break;
+      }
+    }
+  }
+
+  // actors
   world.actors.forEach(function (a) {
     if (a.role === "enemy") {
       a.x += a.dir * a.speed * dt;
@@ -321,8 +404,10 @@ function step(dt) {
     }
   });
   if (p.audioEl && !p.spoke && world.started) { p.spoke = true; setTimeout(function () { try { p.audioEl.play().catch(function () {}); } catch (e) {} }, 400); }
-  // camera follows
+  // camera follows (x), and drifts up when the player climbs toward the sky island
   world.cam = Math.max(0, Math.min(world.w - W, p.x + p.w / 2 - W / 2));
+  var targetCamY = Math.min(0, p.y - H * 0.22);
+  world.camY += (targetCamY - world.camY) * Math.min(1, dt * 6);
 }
 
 function rectsOverlap(a, b) {
@@ -336,6 +421,9 @@ function draw() {
   var g = cx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, "#7ec8f7"); g.addColorStop(1, "#cfe9fb");
   cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+  // everything world-anchored shifts with the vertical camera (sky stays fixed)
+  cx.save();
+  cx.translate(0, -world.camY);
   // level background(s)
   if (world.bgLevel) drawCover(world.bgLevel.img, cam * 0.35);
   world.bgLevels.forEach(function (l, i) { drawCover(l.img, cam * (0.5 + i * 0.08), 0.45); });
@@ -343,16 +431,48 @@ function draw() {
     cx.fillStyle = "#8fd07a";
     cx.beginPath(); cx.moveTo(0, world.groundY);
     for (var hx = 0; hx <= W; hx += 80) cx.lineTo(hx, world.groundY - 24 - 20 * Math.sin((hx + cam) * 0.01));
-    cx.lineTo(W, H); cx.lineTo(0, H); cx.fill();
+    cx.lineTo(W, H + 800); cx.lineTo(0, H + 800); cx.fill();
   }
-  // ground
-  cx.fillStyle = "#c98f4e"; cx.fillRect(0, world.groundY, W, H - world.groundY);
+  // ground (extends below so the vertical camera drift never shows a gap)
+  cx.fillStyle = "#c98f4e"; cx.fillRect(0, world.groundY, W, H - world.groundY + 800);
   cx.fillStyle = "#8a5a26"; cx.fillRect(0, world.groundY, W, 10);
-  // platforms
+  // platforms (the secret sky island gets its own magical look)
   world.platforms.forEach(function (pf) {
     var x = pf.x - cam; if (x + pf.w < -50 || x > W + 50) return;
-    cx.fillStyle = "#b9793b"; cx.fillRect(x, pf.y, pf.w, pf.h);
-    cx.fillStyle = "#57a63c"; cx.fillRect(x, pf.y, pf.w, 8);
+    if (pf.secret) {
+      cx.fillStyle = "#7b2fbf"; cx.fillRect(x, pf.y, pf.w, pf.h);
+      cx.fillStyle = "#d9a8ff"; cx.fillRect(x, pf.y, pf.w, 8);
+      // little cloud puffs under the island
+      cx.fillStyle = "rgba(255,255,255,.85)";
+      [[60, 18, 46], [200, 22, 60], [360, 18, 50], [490, 20, 44]].forEach(function (cl) {
+        cx.beginPath(); cx.arc(x + cl[0], pf.y + cl[1] + 14, cl[2] / 2, 0, 7); cx.fill();
+      });
+    } else {
+      cx.fillStyle = "#b9793b"; cx.fillRect(x, pf.y, pf.w, pf.h);
+      cx.fillStyle = "#57a63c"; cx.fillRect(x, pf.y, pf.w, 8);
+    }
+  });
+  // purple portals (2026-12-30, Steve): swirling doorways to the secret sky island
+  world.portals.forEach(function (po) {
+    var x = po.x - cam; if (x + po.w < -60 || x > W + 60) return;
+    var cy = po.y + po.h / 2, t = performance.now() / 300;
+    var grad = cx.createRadialGradient(x + po.w / 2, cy, 4, x + po.w / 2, cy, po.w / 2);
+    grad.addColorStop(0, "#f3d9ff"); grad.addColorStop(0.55, "#a04ad0"); grad.addColorStop(1, "#4b1a78");
+    cx.fillStyle = grad;
+    cx.beginPath(); cx.ellipse(x + po.w / 2, cy, po.w / 2, po.h / 2, 0, 0, 7); cx.fill();
+    cx.strokeStyle = "#e2b8ff"; cx.lineWidth = 3;
+    for (var s2 = 0; s2 < 3; s2++) {
+      cx.beginPath(); cx.ellipse(x + po.w / 2, cy, po.w / 2 - 6 - s2 * 7, po.h / 2 - 6 - s2 * 9, t + s2, 0, 7); cx.stroke();
+    }
+  });
+  // pickups: bobbing 🚀 fuel canisters + ⭐ stars
+  world.pickups.forEach(function (pk) {
+    if (pk.taken) return;
+    var x = pk.x - cam; if (x + pk.w < -40 || x > W + 40) return;
+    var bob = Math.sin(performance.now() / 260 + pk.x) * 6;
+    cx.font = "34px sans-serif"; cx.textAlign = "center";
+    cx.fillText(pk.kind === "jet" ? "🚀" : "⭐", x + pk.w / 2, pk.y + pk.h + bob);
+    cx.textAlign = "left";
   });
   // actors
   world.actors.forEach(function (a) { drawActor(a); });
@@ -372,11 +492,25 @@ function draw() {
     }
     label(p.name, p.x - cam + p.w / 2, p.y - 10);
   }
-  // hearts HUD
+  // hearts + stars + jetpack fuel HUD
+  cx.restore();
   for (var i = 0; i < 3; i++) {
     cx.font = "26px sans-serif";
     cx.fillStyle = i < world.hearts ? "#ff5a5a" : "rgba(255,255,255,.25)";
     cx.fillText("♥", 16 + i * 32, 40);
+  }
+  cx.font = "22px sans-serif";
+  cx.fillStyle = "#ffcf3f";
+  cx.fillText("⭐ " + world.stars + "/6", 16, 74);
+  if (world.fuel > 0) {
+    cx.font = "20px sans-serif";
+    cx.fillText("🚀", 16, 104);
+    cx.fillStyle = "rgba(20,12,50,.55)"; cx.fillRect(44, 90, 120, 12);
+    cx.fillStyle = world.fuel < 25 ? "#ff7a7a" : "#7ce38b";
+    cx.fillRect(46, 92, 116 * (world.fuel / 100), 8);
+  }
+  if (performance.now() < world.flashUntil) { // teleport sparkle
+    cx.fillStyle = "rgba(190,120,255,.5)"; cx.fillRect(0, 0, W, H);
   }
   if (world.over) {
     cx.fillStyle = "rgba(20,12,50,.85)"; cx.fillRect(0, 0, W, H);
