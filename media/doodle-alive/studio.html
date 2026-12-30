@@ -65,9 +65,10 @@
   .pair img { border-radius: 12px; height: 100%; object-fit: cover; }
   .pair figcaption { font-size: 15px; opacity: .85; margin-top: 4px; text-align: center; }
   .pair figure:first-child img { border-color: #9db4c9; }
-  .spin { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
+  .spin { position: relative; display: flex; flex-direction: column; gap: 14px;
     align-items: center; justify-content: center; background: rgba(20,12,50,.82);
-    border-radius: 18px; font-size: clamp(18px,4vw,22px); text-align: center; padding: 20px; }
+    border-radius: 18px; font-size: clamp(18px,4vw,22px); text-align: center; padding: 40px 20px;
+    min-height: min(60vh, 440px); }
   .spinner { width: 54px; height: 54px; border-radius: 50%; border: 6px solid #55449f;
     border-top-color: var(--accent); animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
