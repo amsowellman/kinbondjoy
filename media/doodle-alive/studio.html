@@ -103,22 +103,16 @@
       <button class="btn secondary" id="cropCancel">✕ Never mind</button>
     </div>
     <div class="section">
-      <div class="section-title">✏️ Describe Your Changes</div>
+      <div class="section-title">🪄 AI Filter</div>
       <div class="desc-row" style="flex-wrap:wrap">
         <input type="text" id="desc" style="flex:1 1 100%;font-size:20px;padding:16px 18px" maxlength="300" placeholder="Describe what to change — or leave empty to keep it as drawn" autocomplete="off">
-        <div id="modeRow" style="flex:1 1 100%;display:flex;gap:12px;align-items:center;margin-top:10px;background:rgba(36,26,82,.6);border-radius:12px;padding:10px 14px">
-          <span style="font-size:15px;opacity:.9;white-space:nowrap">✨ Description strength:</span>
-          <input type="range" id="modeSlider" min="0" max="1" step="1" value="0" style="flex:1;accent-color:#7c5cff;height:28px">
-          <span id="modeLabel" style="font-size:16px;font-weight:bold;color:var(--accent);white-space:nowrap">🖼️ Just Original</span>
+        <div id="modeRow" style="flex:1 1 100%;display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;background:rgba(36,26,82,.6);border-radius:12px;padding:10px 14px">
+          <span style="font-size:16px;font-weight:bold;color:var(--accent);white-space:nowrap">🪄 AI filter:</span>
+          <select id="aiFilter" style="flex:1;min-width:220px;font-size:16px;padding:10px 14px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff"></select>
+          <label style="font-size:15px;display:flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer"><input type="checkbox" id="whiteBg" style="width:20px;height:20px;accent-color:#7c5cff"> ⬜ White background</label>
         </div>
         <p class="hint" id="modeHint" style="flex:1 1 100%;margin:6px 0 0;font-size:14px;opacity:.75;line-height:1.4"></p>
       </div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">🎨 Filters</div>
-      <p class="hint" style="margin:0 0 10px;font-size:14px;opacity:.75;line-height:1.4">Tap a look to apply it — your drawing stays, the style changes. Combine with a description above for more control. Pick 🚫 No changes to keep your drawing exactly as it is.</p>
-      <div class="filters" id="filters" style="display:flex;flex-wrap:wrap;gap:8px"></div>
       <button class="btn" id="go" style="margin-top:12px">Submit</button>
     </div>
     <p class="msg" id="msg"></p>
@@ -403,19 +397,13 @@
     ["watercolor", "💧 Watercolor"],
     ["pop", "🌟 Pop art"]
   ];
-  var filtersBox = document.getElementById("filters");
-  FILTERS.forEach(function (f, i) {
-    var b = document.createElement("button");
-    b.className = "filter" + (i === 0 ? " sel filter-clear" : "");
-    b.textContent = f[1];
-    b.dataset.style = f[0];
-    b.type = "button";
-    b.addEventListener("click", function () {
-      [].forEach.call(filtersBox.children, function (x) { x.classList.remove("sel"); });
-      b.classList.add("sel");
-      if (typeof syncGoLabel === "function") syncGoLabel();
-    });
-    filtersBox.appendChild(b);
+  var aiFilter = document.getElementById("aiFilter");
+  var whiteBgBox = document.getElementById("whiteBg");
+  FILTERS.forEach(function (f) {
+    var o = document.createElement("option");
+    o.value = f[0];
+    o.textContent = f[0] === "none" ? "🚫 No AI — keep as drawn" : f[1];
+    aiFilter.appendChild(o);
   });
 
   var drawStage = document.getElementById("drawStage");
@@ -425,19 +413,16 @@
   // mode toggle (2026-12-22, Steve): Just Original = post the drawing as drawn (no AI);
   // AI-Augmentation = run the magic. Label follows the mode: Submit vs Bring it to life!
   var aiMode = false;
-  var modeSlider = document.getElementById("modeSlider");
-  var modeLabel = document.getElementById("modeLabel");
   var modeHint = document.getElementById("modeHint");
-  function setMode(ai) {
-    aiMode = ai;
-    modeSlider.value = ai ? 1 : 0;
-    modeLabel.textContent = ai ? "🪄 AI-Augmentation" : "🖼️ Just Original";
-    modeHint.textContent = ai
-      ? "Your drawing goes through the AI studio — filters and descriptions will be applied."
-      : "Your drawing is posted exactly as drawn — no filters, no AI, no changes.";
+  function syncAi() {
+    aiMode = aiFilter.value !== "none" || whiteBgBox.checked;
+    modeHint.textContent = aiMode
+      ? "Your drawing goes through the AI studio — the filter, white background and description all combine."
+      : "Your drawing is posted exactly as drawn — no AI, no changes.";
     syncGoLabel();
   }
-  modeSlider.addEventListener("input", function(){ setMode(modeSlider.value === "1"); });
+  aiFilter.addEventListener("change", syncAi);
+  whiteBgBox.addEventListener("change", syncAi);
   function syncGoLabel() {
     if (!goBtn) return; // var-hoisting guard: setMode() can run before goBtn exists (2026-12-23 boot crash)
     goBtn.textContent = (aiMode || descBox.value.trim()) ? "✨ Bring it to life!" : "Submit";
@@ -448,7 +433,7 @@
   var resultImg = document.getElementById("resultImg");
   var resultSolo = document.getElementById("resultSolo");
   var goBtn = document.getElementById("go");
-  setMode(false); // initial state: Just Original — AFTER goBtn exists, or syncGoLabel crashes the whole page
+  syncAi(); // initial hint state — AFTER goBtn exists, or syncGoLabel crashes the whole page
   var SPIN_TEXTS = ["Mixing the magic paints…", "Talking to the art robot…", "Adding sparkles…", "Shh… it's thinking…"];
   var spinTimer = null;
 
@@ -459,9 +444,8 @@
 
   goBtn.addEventListener("click", function () {
     var desc = descBox.value.trim();
-    var style = "none";
-    var sel = document.querySelector(".filter.sel:not(.filter-clear)");
-    if (sel) style = sel.dataset.style;
+    var style = aiFilter.value;
+    var whiteBg = whiteBgBox.checked;
     if (!aiMode) { style = "none"; desc = ""; } // Just Original: post exactly as drawn, no AI
     else if (!desc) { desc = "Make this drawing look its best in a whimsical Ghibli-inspired style, keeping every shape, color, and layout of the original."; } // AI with no words still runs
     // quick sanity: is there actual ink on the page?
@@ -508,7 +492,7 @@
     fetch(API, {
       method: "POST",
       headers: genHeaders,
-      body: JSON.stringify({ image: dataURL, prompt: desc, style: style })
+      body: JSON.stringify({ image: dataURL, prompt: desc, style: style, whiteBg: whiteBg })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (res) {
