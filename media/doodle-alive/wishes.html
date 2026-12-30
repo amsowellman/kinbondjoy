@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make a Wish — Doodle Alive!</title>
+<style>
+  :root { --bg:#1b1440; --panel:#2a1e5c; --accent:#ffcf3f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(1000px 700px at 50% -10%, #3b2a80 0%, var(--bg) 60%);
+    color:#fff; font-family:'Comic Sans MS','Segoe UI',system-ui,sans-serif; min-height:100dvh; text-align:center; }
+  h1 { margin:16px 0 4px; color:var(--accent); text-shadow:0 3px 0 #7a4d00; font-size:clamp(30px,7vw,46px); }
+  .sub { opacity:.92; margin:4px auto 16px; font-size:clamp(15px,3.6vw,19px); max-width:620px; line-height:1.5; padding:0 16px; }
+  .formcard { background:var(--panel); border:2px solid #4a3aa0; border-radius:16px; max-width:620px;
+    margin:0 auto 20px; padding:16px 18px; }
+  textarea { width:100%; min-height:84px; resize:vertical; font-family:inherit; font-size:17px; color:#fff;
+    background:#241a52; border:2px solid var(--accent); border-radius:12px; padding:12px 14px; }
+  .btnrow { margin-top:10px; display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; }
+  .btn { background:linear-gradient(180deg,#ffd95a,#ffb02e); color:#4a2b00; border:none; border-radius:999px;
+    padding:12px 28px; font-size:18px; font-weight:bold; cursor:pointer; box-shadow:0 4px 0 #a86a00; }
+  .btn:disabled { opacity:.55; cursor:default; }
+  .msg { min-height:22px; margin-top:8px; font-size:15px; }
+  .msg.err { color:#ff8f8f; } .msg.ok { color:#7ce38b; }
+  .home { color:var(--accent); text-decoration:none; font-size:15px; }
+  .wlist { max-width:640px; margin:6px auto 40px; padding:0 12px; }
+  .wish { display:flex; align-items:center; gap:12px; background:var(--panel); border:2px solid #4a3aa0;
+    border-radius:14px; padding:10px 14px; margin-bottom:10px; text-align:left; }
+  .vote { flex:0 0 auto; width:56px; height:56px; border-radius:14px; border:none; cursor:pointer;
+    background:rgba(124,92,255,.35); color:#fff; font-size:13px; font-weight:bold; line-height:1.1;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .vote .up { font-size:20px; }
+  .vote.voted { background:#2a9d3a; cursor:default; }
+  .wish .wtext { flex:1; font-size:16px; line-height:1.4; }
+  .wish .wtext small { display:block; opacity:.6; font-size:12px; margin-top:2px; }
+  .empty { opacity:.6; padding:18px 0; }
+</style>
+</head>
+<body>
+<h1>✨ Make a Wish</h1>
+<p class="sub">What should Doodle Alive do next? Tell us your wish — then upvote the wishes you love!
+One vote per person per wish, but you can wish as much as you like. ⭐</p>
+<div class="formcard">
+  <textarea id="wishText" maxlength="200" placeholder="I wish Doodle Alive could…"></textarea>
+  <div class="btnrow">
+    <button class="btn" id="wishBtn">🌟 Send my wish</button>
+    <a class="home" href="gallery.html">← Back to the gallery</a>
+  </div>
+  <div class="msg" id="wmsg"></div>
+</div>
+<div class="wlist" id="wlist"><p class="empty">Loading wishes…</p></div>
+<script>
+var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+var btn = document.getElementById("wishBtn");
+var msgEl = document.getElementById("wmsg");
+var wishBox = document.getElementById("wishText");
+var voted = {};
+try { voted = JSON.parse(localStorage.getItem("da_wishvotes") || "{}"); } catch (e) { voted = {}; }
+function saveVoted() { try { localStorage.setItem("da_wishvotes", JSON.stringify(voted)); } catch (e) {} }
+
+function timeAgo(ts) {
+  var m = Math.max(1, Math.round((Date.now() - ts) / 60000));
+  if (m < 60) return m + " min ago";
+  var h = Math.round(m / 60);
+  if (h < 24) return h + " hr ago";
+  return Math.round(h / 24) + " days ago";
+}
+
+function renderWish(w) {
+  var div = document.createElement("div");
+  div.className = "wish";
+  var v = document.createElement("button");
+  v.className = "vote" + (voted[w.id] ? " voted" : "");
+  v.innerHTML = '<span class="up">⬆</span><span class="cnt">' + w.votes + "</span>";
+  var t = document.createElement("div");
+  t.className = "wtext";
+  t.textContent = w.text;
+  var s = document.createElement("small");
+  s.textContent = timeAgo(w.ts);
+  t.appendChild(s);
+  div.append(v, t);
+  v.addEventListener("click", function () {
+    if (voted[w.id]) return; // one vote per person per wish
+    v.disabled = true;
+    fetch(APIBASE + "/api/wishvote", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: w.id })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (res) {
+      if (res.ok) {
+        voted[w.id] = 1; saveVoted();
+        v.classList.add("voted");
+        v.querySelector(".cnt").textContent = res.j.votes;
+      } else {
+        v.disabled = false;
+        msgEl.textContent = (res.j && res.j.error) || "Couldn't vote — try again!";
+        msgEl.className = "msg err";
+      }
+    }).catch(function () { v.disabled = false; msgEl.textContent = "Couldn't reach the wishes. Try again!"; msgEl.className = "msg err"; });
+  });
+  return div;
+}
+
+function loadWishes() {
+  fetch(APIBASE + "/api/wishes").then(function (r) { return r.json(); }).then(function (d) {
+    var list = document.getElementById("wlist");
+    list.innerHTML = "";
+    if (!d.items || !d.items.length) {
+      list.innerHTML = '<p class="empty">No wishes yet — be the first! ✨</p>';
+      return;
+    }
+    d.items.forEach(function (w) { list.appendChild(renderWish(w)); });
+  }).catch(function () {
+    document.getElementById("wlist").innerHTML = '<p class="empty">Wishes couldn\'t load. Try again soon!</p>';
+  });
+}
+
+btn.addEventListener("click", function () {
+  var text = wishBox.value.trim();
+  if (!text) { msgEl.textContent = "Type your wish first!"; msgEl.className = "msg err"; return; }
+  btn.disabled = true;
+  msgEl.textContent = "Making the wish…"; msgEl.className = "msg";
+  fetch(APIBASE + "/api/wish", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: text })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (res) {
+    btn.disabled = false;
+    if (res.ok) {
+      wishBox.value = "";
+      msgEl.textContent = "🌟 Wish sent! It's on the board below.";
+      msgEl.className = "msg ok";
+      var list = document.getElementById("wlist");
+      var emptyEl = list.querySelector(".empty");
+      if (emptyEl) emptyEl.remove();
+      list.prepend(renderWish({ id: res.j.id, text: res.j.text, votes: 0, ts: Date.now() }));
+    } else {
+      msgEl.textContent = (res.j && res.j.error) || "Couldn't send the wish. Try again!";
+      msgEl.className = "msg err";
+    }
+  }).catch(function () {
+    btn.disabled = false;
+    msgEl.textContent = "Couldn't reach the wishing star. Check the internet and try again!";
+    msgEl.className = "msg err";
+  });
+});
+loadWishes();
+</script>
+</body>
+</html>
