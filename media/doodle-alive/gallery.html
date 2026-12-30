@@ -247,7 +247,8 @@ function loadPage() {
         return p;
       }
       infoPanel.appendChild(infoLine("AI magic",
-        it.style ? (STYLE_LABELS[it.style] || it.style) : "Studio magic ✨ (added before styles were tracked)"));
+        it.style ? (STYLE_LABELS[it.style] || it.style)
+        : (it.filtered ? "Studio magic ✨ (added before styles were tracked)" : "No AI — kept as drawn")));
       if (it.type) infoPanel.appendChild(infoLine("Kind", TYPE_LABELS[it.type] || it.type));
       infoPanel.appendChild(infoLine("Voice", it.voice ? "Has a sound recording 🔊" : "No recording yet"));
       infoPanel.appendChild(infoLine("Created", new Date(it.ts).toLocaleString()));
