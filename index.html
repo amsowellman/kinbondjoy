@@ -131,6 +131,24 @@
   }
 
   /* Lantern Fox theme accent */
+  /* MySpace-style intro audio player: lantern fox scene + play/pause */
+  .foxjam {
+    display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap;
+    margin: 30px auto 0; max-width: 640px;
+    background: linear-gradient(135deg, #141b2e 0%, #27447a 60%, #1e2a48 100%);
+    border-radius: 16px; padding: 18px 22px;
+    box-shadow: 0 4px 18px rgba(20,27,46,.25);
+  }
+  .foxjam img { width: 96px; height: auto; }
+  .foxjam .jamtext { color: #fff; text-align: left; max-width: 300px; }
+  .foxjam .jamtext .t1 { font-weight: bold; font-size: 1.02rem; color: #ffd66b; }
+  .foxjam .jamtext .t2 { font-style: italic; font-size: .9rem; opacity: .85; }
+  .foxjam button {
+    font-family: Georgia, serif; font-size: 1.05rem; font-weight: bold;
+    border: none; border-radius: 999px; padding: 12px 22px; cursor: pointer;
+    background: #ffd66b; color: #4a2b00; box-shadow: 0 3px 0 #a86a00;
+  }
+  .foxjam button:active { transform: translateY(2px); box-shadow: 0 1px 0 #a86a00; }
   .foxline {
     display: flex; align-items: center; justify-content: center; gap: 14px;
     margin: 34px 0 8px; flex-wrap: wrap;
@@ -214,7 +232,28 @@
     <p>This place belongs to you too — play the games, tell your stories,
     and share your ideas for what we should make next.</p>
   </section>
-<div class="foxline">
+<div class="foxjam">
+    <img src="/media/lantern-fox-t.png" alt="The Lantern Fox with his lantern">
+    <div class="jamtext">
+      <p class="t1">🔊 Press play — the fox says hi</p>
+      <p class="t2">a 40-second hello from our family</p>
+    </div>
+    <button id="introPlay" aria-label="Play the website intro audio">▶ Play</button>
+  </div>
+  <audio id="introAudio" preload="none" src="/audio/kinbondjoy-intro.mp3"></audio>
+  <script>
+    (function () {
+      var btn = document.getElementById('introPlay');
+      var au = document.getElementById('introAudio');
+      if (!btn || !au) return;
+      btn.addEventListener('click', function () {
+        if (au.paused) { au.play(); btn.textContent = '⏸ Pause'; }
+        else { au.pause(); btn.textContent = '▶ Play'; }
+      });
+      au.addEventListener('ended', function () { btn.textContent = '▶ Play'; });
+    })();
+  </script>
+  <div class="foxline">
     <img src="/media/lantern-fox-t.png" alt="The Lantern Fox, our glowing-tailed guide">
     <div>
       <p class="fox-tag">Guided through these pages by <strong>The Lantern Fox</strong> — a little fox, a little glow in the dark.</p>
