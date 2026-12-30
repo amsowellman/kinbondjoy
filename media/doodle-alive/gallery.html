@@ -36,9 +36,15 @@
   dialog { max-width:92vw; border:none; border-radius:16px; background:#241a52; color:#fff; padding:16px; }
   dialog img { max-width:100%; border-radius:10px; }
   .pairview { display:flex; gap:8px; }
-  .pairview figure { flex:1; margin:0; min-width:0; }
-  .pairview img { width:100%; border-radius:10px; }
+  .pairview figure { flex:1; margin:0; min-width:0; cursor:pointer; border:2px solid #4a3aa0;
+    border-radius:10px; padding:4px; transition:border-color .15s, transform .12s; }
+  .pairview figure:hover { border-color:var(--accent); }
+  .pairview figure:active { transform:scale(.97); }
+  .pairview img { width:100%; border-radius:10px; display:block; }
   .pairview figcaption { font-size:14px; opacity:.75; margin-top:3px; text-align:center; }
+  #bigOne { max-width:92vw; max-height:68vh; border-radius:10px; display:block; margin:0 auto;
+    touch-action:pinch-zoom; -webkit-user-select:none; user-select:none; }
+  #dlBtn { border:none; border-radius:10px; padding:8px 16px; font-size:15px; cursor:pointer; }
   .empty { opacity:.6; padding:40px 0; }
   .studio-link { display:inline-block; margin:4px 8px 18px; background:linear-gradient(180deg,#ffd95a,#ffb02e);
     color:#4a2b00; font-weight:bold; text-decoration:none; border-radius:12px; padding:10px 18px;
@@ -62,14 +68,12 @@
 </div>
 <a class="home" href="/">← back to kinbondjoy.pw</a>
 <div class="grid" id="grid"><p class="empty">Loading the magic…</p></div>
-<dialog id="dlg" onclick="this.close()">
-  <div class="pairview" id="pairview">
-    <figure><img id="bigDoodle" alt="original doodle"><figcaption>original doodle</figcaption></figure>
-    <figure><img id="big" alt="Ghibli picture"><figcaption>magical version ✨</figcaption></figure>
-  </div>
+<dialog id="dlg">
+  <img id="bigOne" alt="enlarged picture">
   <p id="bigcap" style="font-size:18px"></p>
   <audio id="bigAudio" controls style="display:none;width:100%;margin-top:8px"></audio>
-  <p style="font-size:12px;opacity:.6">tap anywhere to close</p>
+  <button id="dlBtn" class="ownbtn" style="background:#9fe3ff;color:#00344a;font-weight:bold;margin-top:8px">⬇️ Download</button>
+  <p style="font-size:12px;opacity:.6">tap outside the picture to close • pinch to zoom on touch screens</p>
 </dialog>
 <script>
 var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
@@ -196,6 +200,7 @@ function loadPage() {
       // sandbox selection (2026-12-30, Steve): TWO checkboxes per pair — play the original
       // doodle or the magic creation, or both.
       var sandRow = document.createElement("div"); sandRow.className = "sandrow";
+      sandRow.addEventListener("click", function (e) { e.stopPropagation(); }); // checkbox taps don't open the viewer
       var sandLabel = document.createElement("span"); sandLabel.textContent = "Sandbox:"; sandLabel.className = "sandlabel";
       sandRow.append(sandLabel);
       sandTypes[it.id] = it.type || "other";
@@ -246,14 +251,38 @@ function loadPage() {
         ownbar.append(upoBtn, upcBtn, delBtn);
         c.append(ownbar);
       }
-      c.onclick = function () {
-        document.getElementById("bigDoodle").src = imgURL(it.id, "doodle");
-        document.getElementById("big").src = imgURL(it.id, "img");
-        document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") + (it.name ? "“" + it.name + "”" + (it.type ? " [" + it.type + "]" : "") + " — " : "") + "'" + it.prompt + "'";
+      // each picture is its own button (2026-12-30, Steve): tapping one enlarges just
+      // that picture — checkbox taps never open the viewer
+      var openPicKind = null;
+      function openPic(kind) {
+        openPicKind = kind;
+        document.getElementById("bigOne").src = imgURL(it.id, kind);
+        document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") +
+          (it.name ? "“" + it.name + "” " : "") + (it.type ? "[" + (TYPE_LABELS[it.type] || it.type) + "] " : "") +
+          "'" + it.prompt + "'" + (kind === "doodle" ? " — original doodle" : " — magic version ✨");
         var ba = document.getElementById("bigAudio");
         if (it.voice) { ba.src = APIBASE + "/api/item/" + it.id + "/audio"; ba.style.display = "block"; }
         else { ba.style.display = "none"; ba.removeAttribute("src"); }
         document.getElementById("dlg").showModal();
+      }
+      f1.onclick = function (e) { e.stopPropagation(); openPic("doodle"); };
+      f2.onclick = function (e) { e.stopPropagation(); openPic("img"); };
+      // downloading fetches the image itself, so it works on both hosts (cross-origin
+      // download attributes are ignored by browsers)
+      document.getElementById("dlBtn").onclick = function (e) {
+        e.stopPropagation();
+        var dl = e.currentTarget;
+        dl.textContent = "⬇️ Saving…";
+        fetch(imgURL(it.id, openPicKind || "img")).then(function (r) { return r.blob(); }).then(function (b) {
+          var u = URL.createObjectURL(b);
+          var a = document.createElement("a");
+          a.href = u;
+          a.download = ((it.name || "doodle").replace(/[^\w-]+/g, "_")) + (openPicKind === "doodle" ? "-original" : "-magic") + ".png";
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+          dl.textContent = "✅ Saved!";
+          setTimeout(function () { dl.textContent = "⬇️ Download"; }, 2500);
+        }).catch(function () { dl.textContent = "⚠️ Try again"; setTimeout(function () { dl.textContent = "⬇️ Download"; }, 2500); });
       };
       g.appendChild(c);
     });
@@ -269,6 +298,7 @@ function loadPage() {
 loadPage();
 // (2026-12-30: the old remix dialog was replaced by "Update Original" / "Update Creation"
 // buttons that open the full Studio — edit + submit there makes a new gallery entry.)
+document.getElementById("dlg").addEventListener("click", function (e) { if (e.target === this) this.close(); }); // backdrop tap only — the picture stays tappable
 document.getElementById("dlg").addEventListener("close", function () { // stop playback when the viewer closes
   var ba = document.getElementById("bigAudio"); ba.pause(); ba.removeAttribute("src");
 });
