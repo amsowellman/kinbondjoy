@@ -187,7 +187,7 @@ document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
 
 function typeLabel(t) {
   return { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
-    item: "Item", level: "Background", story: "Story", prop: "Story", other: "Something else" }[t] || "Creation";
+    item: "Item", level: "Background", story: "Story song", prop: "Story song", other: "Something else" }[t] || "Creation";
 }
 function typeCat(t) {
   if (t === "pc") return "pc";
@@ -288,9 +288,33 @@ function buildWorld() {
   document.getElementById("startMsg").textContent =
     (enemies.length ? enemies.length + " enem" + (enemies.length === 1 ? "y" : "ies") + ", " : "") +
     (sideChars.length ? sideChars.length + " friendl" + (sideChars.length === 1 ? "y character" : "y characters") + ", " : "") +
-    (heldItem ? "1 item, " : "") + (bgLevel ? "1 background" : "plain hills") + " — plus a jetpack, portals, and a secret sky island!" +
+    (function () {
+      var bgCount = 0, storyCount = 0;
+      sel.forEach(function (s3) {
+        if (!imgs[imgKey(s3)]) return;
+        var mt3 = (meta[s3.id] && meta[s3.id].type) || "other";
+        if (mt3 === "story" || mt3 === "prop") storyCount++;
+        else if (typeCat(mt3) === "bg") bgCount++;
+      });
+      return (heldItem ? "1 item, " : "") + (bgCount ? bgCount + " background" + (bgCount === 1 ? "" : "s") + ", " : "") +
+        (storyCount ? storyCount + " story song" + (storyCount === 1 ? "" : "s") + ", " : "") +
+        (!bgCount && !storyCount ? "plain hills" : "") + " — plus a jetpack, portals, and a secret sky island!";
+    })() +
     (sideChars.length ? " Tap a name below to make them the hero instead!" : "") +
-    ((bgLevel && ((meta[bgLevel.id] && meta[bgLevel.id].voice) ? " 🎙️ Your story recording will play when you press play!" : (meta[bgLevel.id] && meta[bgLevel.id].prompt && meta[bgLevel.id].prompt !== "(kept as drawn — no edits)") ? " 🎙️ Your story will be read aloud when you press play!" : "")) );
+    (function () {
+      // the narration hint names whichever item will actually talk (story song first)
+      var narr = null, isStory = false;
+      for (var i = 0; i < sel.length; i++) {
+        var s2 = sel[i];
+        if (imgs[imgKey(s2)] && ((meta[s2.id] && meta[s2.id].type) === "story" || (meta[s2.id] && meta[s2.id].type) === "prop")) { narr = s2; isStory = true; break; }
+      }
+      if (!narr && bgLevel) narr = { id: bgLevel.id };
+      if (!narr) return "";
+      var m = meta[narr.id] || {};
+      if (m.voice) return " 🎙️ Your " + (isStory ? "story song" : "background") + " recording will play when you press play!";
+      if (m.prompt && m.prompt !== "(kept as drawn — no edits)") return " 🎙️ Your " + (isStory ? "story song" : "background") + " will be read aloud when you press play!";
+      return "";
+    })();
   // roster: tap another character to hand them the hero crown (2026-12-30, Steve)
   var roster = document.getElementById("roster");
   var rosterSpans = [];
@@ -433,9 +457,20 @@ function storyVoice() {
   en.sort(function (a, b) { return score(b) - score(a); });
   return en[0] || null;
 }
+function storyNarrationTarget() {
+  // a story song narrates even when a background plays alongside it (2026-12-30, Steve)
+  for (var i = 0; i < sel.length; i++) {
+    var s = sel[i];
+    if (!imgs[imgKey(s)]) continue;
+    var t = (meta[s.id] && meta[s.id].type) || "other";
+    if (t === "story" || t === "prop") return s;
+  }
+  return null;
+}
 function speakStory() {
   try {
-    var bg = world.bgLevel;
+    var st = storyNarrationTarget();
+    var bg = st ? { id: st.id } : world.bgLevel;
     if (!bg) return;
     // precedence (2026-12-30, Steve): a recorded voice on the story item plays first;
     // only when there is no recording does the free built-in voice read the description
