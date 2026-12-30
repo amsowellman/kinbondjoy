@@ -154,7 +154,7 @@
           <button class="btn secondary" id="recBtn">🎙️ Record</button>
           <button class="btn secondary" id="uplBtn">📂 Upload audio</button>
           <button class="btn secondary" id="voiceDel" style="display:none">🗑️ Remove sound</button>
-          <input type="file" id="voiceFile" accept="audio/*,.mp3,.wav,.m4a,.ogg" style="display:none">
+          <input type="file" id="voiceFile" accept="audio/*,.mp3,.wav,.m4a,.3ga,.aac,.ogg,.oga,.webm,.flac,.mp4,.amr" style="display:none">
         </div>
         <audio id="voicePrev" controls style="display:none;max-width:100%;margin-top:8px"></audio>
         <div id="voiceMsg" style="font-size:13px;margin-top:6px;min-height:16px;flex-basis:100%"></div>
@@ -869,7 +869,19 @@
   uplBtn.addEventListener("click", function () { voiceFile.value = ""; voiceFile.click(); });
   voiceFile.addEventListener("change", function () {
     var f = voiceFile.files && voiceFile.files[0]; if (!f) return;
-    if (f.size > 1600000) { vmsg("That file is too big — keep it under about 1.5 MB.", true); return; }
+    if (f.size > 1600000) { vmsg("“" + f.name + "” is too big — keep it under about 1.5 MB.", true); return; }
+    // audio-shaped check (2026-12-30): Samsung recordings arrive as .m4a/.3ga etc. —
+    // match on the MIME subtype OR the file extension before the server ever sees it
+    var kind = (f.type || "").toLowerCase();
+    var sub = kind.indexOf("/") > -1 ? kind.split("/")[1] : "";
+    var okSub = ["mp3", "mpeg", "mp4", "m4a", "x-m4a", "wav", "x-wav", "ogg", "oga", "webm", "aac", "flac", "3gpp", "3ga", "x-3ga", "amr", "aiff", "basic"];
+    var ext = (f.name || "").toLowerCase().split(".").pop();
+    var okExt = ["mp3", "wav", "m4a", "3ga", "aac", "ogg", "oga", "webm", "flac", "mp4", "amr"];
+    if (kind && okSub.indexOf(sub) < 0 && okExt.indexOf(ext) < 0) {
+      vmsg("“" + f.name + "” isn't an audio file — pick a sound recording (MP3, WAV, M4A, OGG, and similar).", true);
+      return;
+    }
+    vmsg("“" + f.name + "” picked…");
     var fr = new FileReader();
     fr.onload = function () { setClip(fr.result, "Upload"); };
     fr.readAsDataURL(f);
