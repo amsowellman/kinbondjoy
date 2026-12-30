@@ -290,7 +290,7 @@ function buildWorld() {
     (sideChars.length ? sideChars.length + " friendl" + (sideChars.length === 1 ? "y character" : "y characters") + ", " : "") +
     (heldItem ? "1 item, " : "") + (bgLevel ? "1 background" : "plain hills") + " — plus a jetpack, portals, and a secret sky island!" +
     (sideChars.length ? " Tap a name below to make them the hero instead!" : "") +
-    ((bgLevel && meta[bgLevel.id] && meta[bgLevel.id].prompt && meta[bgLevel.id].prompt !== "(kept as drawn — no edits)") ? " 🎙️ Your story will be read aloud when you press play!" : "");
+    ((bgLevel && ((meta[bgLevel.id] && meta[bgLevel.id].voice) ? " 🎙️ Your story recording will play when you press play!" : (meta[bgLevel.id] && meta[bgLevel.id].prompt && meta[bgLevel.id].prompt !== "(kept as drawn — no edits)") ? " 🎙️ Your story will be read aloud when you press play!" : "")) );
   // roster: tap another character to hand them the hero crown (2026-12-30, Steve)
   var roster = document.getElementById("roster");
   var rosterSpans = [];
@@ -437,6 +437,14 @@ function speakStory() {
   try {
     var bg = world.bgLevel;
     if (!bg) return;
+    // precedence (2026-12-30, Steve): a recorded voice on the story item plays first;
+    // only when there is no recording does the free built-in voice read the description
+    if (meta[bg.id] && meta[bg.id].voice) {
+      var rec = new Audio(APIBASE + "/api/item/" + bg.id + "/audio");
+      rec.preload = "auto";
+      rec.play().catch(function () {});
+      return;
+    }
     var txt = (meta[bg.id] && meta[bg.id].prompt) || "";
     if (!txt || txt === "(kept as drawn — no edits)") return;
     var u = new SpeechSynthesisUtterance("Once upon a time… " + txt);
