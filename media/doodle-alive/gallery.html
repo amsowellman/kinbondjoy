@@ -163,7 +163,13 @@ function loadPage() {
       var fc2 = document.createElement("figcaption"); fc2.textContent = "magic ✨";
       f2.append(img2, fc2);
       pv.append(f1, f2);
-      var cap = document.createElement("div"); cap.className = "cap"; cap.textContent = '"' + it.prompt + '"';
+      var cap = document.createElement("div"); cap.className = "cap";
+      var capParts = [];
+      if (it.name) capParts.push("“" + it.name + "”");
+      if (it.type) capParts.push("[" + it.type + "]");
+      capParts.push("'" + it.prompt + "'");
+      cap.textContent = capParts.join(" ");
+      if (it.name) img.alt = it.name + " — " + it.prompt; 
       var when = document.createElement("div"); when.className = "when"; when.textContent = new Date(it.ts).toLocaleString();
       if (it.num) { var num = document.createElement("div"); num.className = "num"; num.textContent = "#" + it.num; c.append(num); }
       if (it.voice) { // doodle carries a recorded/uploaded voice clip (Steve 2026-12-24)
@@ -239,7 +245,7 @@ function loadPage() {
       c.onclick = function () {
         document.getElementById("bigDoodle").src = imgURL(it.id, "doodle");
         document.getElementById("big").src = imgURL(it.id, "img");
-        document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") + '"' + it.prompt + '"';
+        document.getElementById("bigcap").textContent = (it.num ? "#" + it.num + " — " : "") + (it.name ? "“" + it.name + "”" + (it.type ? " [" + it.type + "]" : "") + " — " : "") + "'" + it.prompt + "'";
         var ba = document.getElementById("bigAudio");
         if (it.voice) { ba.src = APIBASE + "/api/item/" + it.id + "/audio"; ba.style.display = "block"; }
         else { ba.style.display = "none"; ba.removeAttribute("src"); }
