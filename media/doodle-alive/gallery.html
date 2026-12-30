@@ -171,7 +171,7 @@ var imgV = "1"; // global image cache-buster from the API (bumped operator-side 
 function imgURL(id, kind) { return APIBASE + "/api/item/" + id + "/" + kind + "?v=" + encodeURIComponent(imgV); }
 var g = document.getElementById("grid");
 function loadPage() {
-  var url = APIBASE + "/api/gallery-lite?n=24" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
+  var url = APIBASE + "/api/gallery-lite?n=8" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
   fetch(url, { headers: ownHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
     if (d.imgV) imgV = String(d.imgV);
     var empty = g.querySelector(".empty"); if (empty) empty.remove();
