@@ -300,23 +300,25 @@
   });
   // Kindle-safe file picker opening (2026-12-30, Steve): Silk on Fire tablets blocks
   // .click() on hidden file inputs; a dynamically toggled <label for> still opens it.
+  var isSilk = /\bSilk\b/i.test(navigator.userAgent); // Amazon Fire tablets
   function tryOpenFileInput(input, labelId) {
-    var opened = false;
-    var onChange = function () { opened = true; input.removeEventListener("change", onChange); };
-    input.addEventListener("change", onChange);
-    try { input.click(); } catch (e) { opened = false; }
-    setTimeout(function () {
-      input.removeEventListener("change", onChange);
-      if (!opened) {
-        var lbl = document.createElement("label");
-        lbl.htmlFor = input.id;
-        lbl.id = labelId;
-        lbl.style.position = "absolute"; lbl.style.left = "-9999px";
-        document.body.appendChild(lbl);
-        lbl.click(); // label activation is a real user-gesture forward, Silk honors it
-        setTimeout(function () { lbl.remove(); }, 1000);
-      }
-    }, 350);
+    if (!isSilk) { // every other browser: the plain click works
+      try { input.click(); } catch (e) {}
+      return;
+    }
+    // Silk on Fire tablets: programmatic .click() on a hidden input is ignored,
+    // but activating a real <label for> opens the picker. One deterministic path,
+    // no timing race (the old 350ms fallback double-fired on real phones and
+    // cancelled the picker mid-selection).
+    var lbl = document.getElementById(labelId);
+    if (!lbl) {
+      lbl = document.createElement("label");
+      lbl.htmlFor = input.id;
+      lbl.id = labelId;
+      lbl.style.position = "absolute"; lbl.style.left = "-9999px";
+      document.body.appendChild(lbl);
+    }
+    lbl.click();
   }
   photoInput.addEventListener("change", function () {
     var file = photoInput.files && photoInput.files[0];
