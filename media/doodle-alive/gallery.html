@@ -649,21 +649,33 @@ document.getElementById("viewCards").addEventListener("click", function () { sho
 document.getElementById("viewThumbs").addEventListener("click", function () { showView("thumbs"); });
 if (viewMode === "thumbs") showView("thumbs"); // restore the saved view on load
 (function walkAll() {
-  var start = 0, batch = 50; // server caps gallery-lite pages at 50 — walk until a short page
+  var start = 0, batch = 50, attempts = 0; // server caps gallery-lite pages at 50 — walk until a short page
+  function finish() {
+    pagesKnown = Math.ceil(allItems.length / 8);
+    renderChips();
+    var tl = document.getElementById("totalLine");
+    if (tl) { tl.style.display = viewMode === "thumbs" ? "block" : "none"; tl.textContent = allItems.length + " doodles collected"; }
+    if (viewMode === "thumbs") renderThumbPage(thumbPage);
+    buildPageLinks();
+  }
   function step() {
     fetch(APIBASE + "/api/gallery-lite?n=" + batch + "&start=" + start, { headers: ownHeaders() })
       .then(function (r) { return r.json(); }).then(function (d) {
+        attempts = 0;
         if (d.imgV) imgV = String(d.imgV);
         (d.items || []).forEach(function (it) { allItems.push(it); });
         var c = d.cursor ? parseInt(d.cursor, 10) : 0;
         if ((d.items || []).length >= batch && c > start) { start = c; step(); return; }
-        pagesKnown = Math.ceil(allItems.length / 8);
-        renderChips();
-        var tl = document.getElementById("totalLine");
-        if (tl) { tl.style.display = viewMode === "thumbs" ? "block" : "none"; tl.textContent = allItems.length + " doodles collected"; }
-        if (viewMode === "thumbs") renderThumbPage(thumbPage);
-        buildPageLinks();
-      }).catch(function () {});
+        finish();
+      }).catch(function () {
+        // a dropped page must not kill the whole walk (2026-12-30, Steve: page links
+        // vanished when one mid-walk fetch failed and the .catch swallowed everything) —
+        // retry the same page a few times, then finish with what we have so the page
+        // links always come back.
+        attempts++;
+        if (attempts <= 3) { setTimeout(step, 1500 * attempts); return; }
+        finish();
+      });
   }
   step();
 })();
