@@ -56,6 +56,9 @@ function tickStatus() {
   badge.textContent = txt; badge.style.color = col; badge.style.background = bg;
 }
 tickStatus(); setInterval(tickStatus, 30000);
+document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
+  a.href += (a.href.indexOf("?") > -1 ? "&" : "?") + "t=" + Date.now();
+});
 </script>
 <div class="confetti">🎨 ✨ 🖍️ ✨ 🎨</div>
 </body>

@@ -161,7 +161,7 @@
 <div class="playnow">
   <div class="pn-text"><b>▶ Play now!</b> Try a sample game — Roburt as the hero, Fern the space fairy,
     a Gig Harbor backdrop, and the lantern fox's story song.</div>
-  <a class="pn-btn" href="sandbox.html?ids=myabbhrdpffhc:img,myaccc6ysvygc:img,myaecsk7lhx7l:img,myagw5ab1sway:img">▶ Play the sample</a>
+  <a class="pn-btn" id="pnBtn" href="sandbox.html?ids=myabbhrdpffhc:img,myaccc6ysvygc:img,myaecsk7lhx7l:img,myagw5ab1sway:img">▶ Play the sample</a>
 </div>
 <div class="grid" id="grid"><p class="empty">Loading the magic…</p></div>
 <div id="thumbHost" style="display:none"></div>
@@ -175,6 +175,11 @@
 </dialog>
 <script>
 var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+// bust page caches on every navigation (GitHub Pages caches HTML for 10 minutes —
+// phones that loaded before a deploy kept serving the old page otherwise)
+document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
+  a.href += (a.href.indexOf("?") > -1 ? "&" : "?") + "t=" + Date.now();
+});
 var STUDIO_URL = location.hostname.indexOf("workers.dev") !== -1 ? "/" : "studio.html"; // same folder on kinbondjoy.pw
 // ---- Jump to # (2026-12-30, Steve): type doodle numbers at the top of the page —
 // even ones not currently loaded — to add them straight to the Sandbox team.
