@@ -99,7 +99,8 @@
         <button class="tool" id="clear" title="Start a blank page">🗑 Clear</button>
         <button class="tool" id="photo" title="Use a photo of a paper drawing as your starting point">📷 Photo Upload</button>
         <button class="tool" id="combine" title="Add another picture into your drawing — tap where it should go">🎭 Combine</button>
-        <button class="tool" id="crop" title="Keep only the boxed part">✂️ Crop</button>
+        <button class="tool" id="flipH" title="Mirror the picture left-to-right">↔️ Flip</button>
+        <button class="tool" id="flipV" title="Flip the picture top-to-bottom">↕️ Flip up-down</button>
         <input type="file" id="combineInput" accept="image/*" style="display:none">
         <button class="tool" id="crop" title="Cut the picture down to just the part you want">✂️ Crop</button>
         <input type="file" id="photoInput" accept="image/*" style="display:none">
@@ -274,6 +275,22 @@
 
   // ---- photo base: take/upload a picture, doodle on top of it (2026-12-18, Steve) ----
   var photoInput = document.getElementById("photoInput");
+  // ---- flip (2026-12-30, Steve): mirror the picture left-right or up-down before
+  // submitting — characters can face the wrong way after a photo upload ----
+  function flipCanvas(horizontal) {
+    snapshot(); // undoable like any other edit
+    var tmp = document.createElement("canvas");
+    tmp.width = W; tmp.height = H;
+    var tctx = tmp.getContext("2d");
+    if (horizontal) { tctx.translate(W, 0); tctx.scale(-1, 1); }
+    else { tctx.translate(0, H); tctx.scale(1, -1); }
+    tctx.drawImage(pad, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(tmp, 0, 0);
+    saveBase(); // the flipped picture is the new reset point
+  }
+  document.getElementById("flipH").addEventListener("click", function () { flipCanvas(true); });
+  document.getElementById("flipV").addEventListener("click", function () { flipCanvas(false); });
   document.getElementById("photo").addEventListener("click", function () { photoInput.click(); });
   photoInput.addEventListener("change", function () {
     var file = photoInput.files && photoInput.files[0];
