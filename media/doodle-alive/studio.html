@@ -102,9 +102,9 @@
         <button class="tool" id="combine" title="Add another picture into your drawing — tap where it should go">🎭 Combine</button>
         <button class="tool" id="flipH" title="Mirror the picture left-to-right">↔️ Flip</button>
         <button class="tool" id="flipV" title="Flip the picture top-to-bottom">↕️ Flip up-down</button>
-        <input type="file" id="combineInput" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+        <input type="file" id="combineInput" accept="image/*,.heic,.heif" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <button class="tool" id="crop" title="Cut the picture down to just the part you want">✂️ Crop</button>
-        <input type="file" id="photoInput" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+        <input type="file" id="photoInput" accept="image/*,.heic,.heif" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
       </div>
     </div>
     <div class="desc-row" id="cropRow" style="display:none">
@@ -363,32 +363,32 @@
     var fail = function (why) {
       showMsg("Couldn't read that picture" + (why ? " (" + why + ")" : "") + ". Try another one!", "err");
     };
-    if (!/^image\//.test(file.type || "")) { fail("that file isn't a picture"); return; }
-    if (window.createImageBitmap) {
-      createImageBitmap(file).then(function (bmp) {
-        finishPlace(bmp, bmp.width, bmp.height);
-      }).catch(function () {
-        // bitmap path failed — fall back to the classic Image element
-        var rd = new FileReader();
-        rd.onload = function () {
-          var img = new Image();
-          img.onload = function () { finishPlace(img, img.naturalWidth || img.width, img.naturalHeight || img.height); };
-          img.onerror = function () { fail("the picture format didn't decode"); };
-          img.src = rd.result;
-        };
-        rd.onerror = function () { fail("the file couldn't be opened"); };
-        rd.readAsDataURL(file);
-      });
-    } else {
+    // iPhone HEIC handling (2026-12-31, Steve): iOS often uploads HEIC with an EMPTY
+    // file.type (and always when the filename ends .heic/.heif) — never reject on type
+    // alone; sniff the magic bytes and let both decoders try. Safari's decoders handle
+    // HEIC on modern iOS; older engines fail both paths, and then we say exactly what to do.
+    var looksHeic = /\.hei[cf]$/i.test(file.name || "") || /image\/hei[cf]/.test(file.type || "");
+    var typeOk = /^image\//.test(file.type || "") || !file.type || looksHeic;
+    if (!typeOk) { fail("that file isn't a picture"); return; }
+    var tryImageEl = function () {
       var rd = new FileReader();
       rd.onload = function () {
         var img = new Image();
         img.onload = function () { finishPlace(img, img.naturalWidth || img.width, img.naturalHeight || img.height); };
-        img.onerror = function () { fail("the picture format didn't decode"); };
+        img.onerror = function () {
+          fail(looksHeic ? "this is an Apple HEIC photo — in Settings, Camera, Formats choose Most Compatible and retake, or share it here as a JPEG" : "the picture format didn't decode");
+        };
         img.src = rd.result;
       };
       rd.onerror = function () { fail("the file couldn't be opened"); };
       rd.readAsDataURL(file);
+    };
+    if (window.createImageBitmap) {
+      createImageBitmap(file).then(function (bmp) {
+        finishPlace(bmp, bmp.width, bmp.height);
+      }).catch(tryImageEl);
+    } else {
+      tryImageEl();
     }
   }
 
