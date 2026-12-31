@@ -39,6 +39,17 @@
     font-size:13.5px; text-align:left; line-height:1.55; }
   .infopanel b { color:var(--accent); }
   .cap { font-size:16px; opacity:.92; margin-top:8px; min-height:40px; line-height:1.4; }
+  /* 2026-12-30, Steve: make it obvious what each creation IS — bold name line +
+     colored kind chip above the caption text */
+  .name-line { font-weight:bold; font-size:17px; color:var(--accent); }
+  .what-badge { display:inline-block; color:#fff; font-size:14px; font-weight:bold;
+    border-radius:999px; padding:2px 10px; margin:0 6px 4px 0; }
+  .what-badge.t-pc { background:#2a9d3a; }
+  .what-badge.t-char, .what-badge.t-npc { background:#4a7bd0; }
+  .what-badge.t-enemy { background:#d05050; }
+  .what-badge.t-item { background:#d09a2a; color:#4a2b00; }
+  .what-badge.t-level, .what-badge.t-story, .what-badge.t-prop { background:#8f6be0; }
+  .what-badge.t-other { background:#6aa84f; }
   .when { font-size:13px; opacity:.6; margin-top:4px; }
   .home { display:inline-block; margin:4px 0 16px; color:var(--accent); text-decoration:none; font-size:17px; }
   dialog { max-width:92vw; border:none; border-radius:16px; background:#1a2440; color:#fff; padding:16px; }
@@ -249,6 +260,8 @@ var STYLE_LABELS = { none: "No AI — kept as drawn", ghibli: "Studio Ghibli", a
   oil: "Oil painting", sketch: "Pencil sketch", watercolor: "Watercolor", pop: "Pop art", fullshot: "Full shot — zoomed out" };
 var TYPE_LABELS = { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
   item: "Item", level: "Story", story: "Story", prop: "Story", other: "Something else" };
+var TYPE_EMOJI = { pc: "🦸", char: "🧙", npc: "🧙", enemy: "👾",
+  item: "🎒", level: "📖", story: "📖", prop: "📖", other: "✨" };
 // ---- owner token (2026-12-29): doodles you save on this device are marked yours.
 // The token lives in localStorage (first-party, survives on iPads where third-party
 // cookies are blocked) and is sent on every gallery API call; the server only
@@ -299,11 +312,9 @@ function loadPage() {
       f2.append(img2, fc2);
       pv.append(f1, f2);
       var cap = document.createElement("div"); cap.className = "cap";
-      var capParts = [];
-      if (it.name) capParts.push("“" + it.name + "”");
-      if (it.type) capParts.push("[" + (TYPE_LABELS[it.type] || it.type) + "]");
-      capParts.push("'" + it.prompt + "'");
-      cap.textContent = capParts.join(" ");
+      if (it.name) { var nl = document.createElement("div"); nl.className = "name-line"; nl.textContent = "“" + it.name + "”"; cap.appendChild(nl); }
+      if (it.type) { var wb = document.createElement("span"); wb.className = "what-badge t-" + it.type; wb.textContent = (TYPE_EMOJI[it.type] || "") + " " + (TYPE_LABELS[it.type] || it.type); cap.appendChild(wb); cap.appendChild(document.createTextNode(" ")); }
+      cap.appendChild(document.createTextNode("'" + it.prompt + "'"));
       if (it.name) img.alt = it.name + " — " + it.prompt; 
       var when = document.createElement("div"); when.className = "when"; when.textContent = new Date(it.ts).toLocaleString();
       if (it.num) { var num = document.createElement("div"); num.className = "num"; num.textContent = "#" + it.num; c.append(num); }
