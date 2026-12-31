@@ -48,12 +48,12 @@
   <p id="startMsg"></p>
   <p id="rosterHint" style="display:none;margin:0;font-size:15px;color:var(--accent);font-weight:bold">👑 Tap a character below to choose who plays!</p>
   <div class="roster" id="roster"></div>
-  <p style="font-size:14px;opacity:.7">Move with the arrows, A/D, the gamepad stick, or the touch pads. Jump with Space, W, ↑, gamepad A, or the jump button. Controllers are auto-detected — just press a button! Grab a 🚀 for jetpack fuel, then hold jump in mid-air to fly. Step into a purple portal to teleport to the secret sky island 🌀</p>
+  <p style="font-size:14px;opacity:.7">Move with the arrows, A/D, the gamepad stick, or the touch pads. Jump with Space, W, ↑, gamepad A, or the jump button. Controllers are auto-detected — just press a button! Grab a 🚀 for jetpack fuel, then hold jump in mid-air to fly. Step into a purple portal to teleport to the secret sky island 🌀. Mission: collect 🪙 10 coins before the 40-second clock runs out!</p>
   <button class="btn" id="startBtn">▶ Tap to play!</button>
   <button class="btn secondary" id="backBtn">← Back to the gallery</button>
 </div>
 <div class="overlay" id="overOverlay" style="display:none">
-  <h1>💥 You got squished!</h1>
+  <h1 id="overTitle">💥 You got squished!</h1>
   <p id="overMsg"></p>
   <button class="btn" id="retryBtn">▶ Try again!</button>
   <button class="btn secondary" id="overBackBtn">← Back to the gallery</button>
@@ -158,7 +158,7 @@ loadMeta().then(function (m) {
 
 // ---- world building ----
 var W = 0, H = 0, cv = document.getElementById("game"), cx = null;
-var world = { w: 4200, groundY: 0, platforms: [], actors: [], player: null, cam: 0, camY: 0, hearts: 3, hurtUntil: 0, over: false, started: false, fuel: 0, stars: 0, pickups: [], portals: [], portalUntil: 0, flashUntil: 0 };
+var world = { w: 4200, groundY: 0, platforms: [], actors: [], player: null, cam: 0, camY: 0, hearts: 3, hurtUntil: 0, over: false, started: false, fuel: 0, stars: 0, pickups: [], portals: [], portalUntil: 0, flashUntil: 0, coins: [], obj: { target: 10, time: 40, collected: 0, done: false, lost: false, celebrateUntil: 0 } };
 var GRAV = 2300, JUMP = 950, MOVE = 340;
 
 function fit() {
@@ -174,6 +174,7 @@ function fit() {
     world.platforms.forEach(function (pf) { pf.y += dy; });
     world.portals.forEach(function (po) { po.y += dy; po.ty += dy; });
     world.pickups.forEach(function (pk) { pk.y += dy; });
+    world.coins.forEach(function (c) { c.y += dy; });
     world.actors.forEach(function (a) { a.y += dy; });
     if (world.player) { world.player.y += dy; }
   }
@@ -271,6 +272,15 @@ function buildWorld() {
     { x: 1900, y: py - 120, w: 74, h: 120, tx: 1650, ty: secretY - 116 },
     { x: 2040, y: secretY - 120, w: 74, h: 120, tx: 260, ty: py - 116 }
   ];
+  // objective coins (2026-12-30, Steve): collect 10 before the 40-second clock ends —
+  // two sit on the sky island so the jetpack and portals actually matter
+  world.coins = [];
+  var coinSpots = [
+    [250, py - 60], [610, py - 190], [950, py - 290], [1380, py - 210],
+    [1810, py - 320], [2250, py - 200], [2700, py - 300], [3150, py - 210],
+    [1700, secretY - 60], [2000, secretY - 60]
+  ];
+  coinSpots.forEach(function (cs) { world.coins.push({ x: cs[0], y: cs[1], w: 36, h: 36, taken: false }); });
   // friendly side characters wander near the far side; legacy enemies patrol earlier stretches
   sideChars.forEach(function (n, i) {
     var a = makeActor(n.id, n.img, n.name, "npc", n.key);
@@ -506,9 +516,21 @@ function gameOverNow() {
   if (world.over || world.hearts > 0) return; // only the LAST heart ends the game
   try { speechSynthesis.cancel(); } catch (e) {}
   world.over = true;
+  document.getElementById("overTitle").textContent = "💥 You got squished!";
   document.getElementById("overMsg").textContent =
-    "You collected " + world.stars + " star" + (world.stars === 1 ? "" : "s") + ". " +
-    (world.stars >= 6 ? "ALL the sky-island stars — amazing!" : "The sky island still has " + (6 - world.stars) + " left!");
+    "You collected " + world.stars + " star" + (world.stars === 1 ? "" : "s") + " and " +
+    world.obj.collected + " of " + world.obj.target + " coins. Try again!";
+  document.getElementById("overOverlay").style.display = "flex";
+}
+
+// the 40-second clock ran out before all the coins were grabbed (2026-12-30, Steve)
+function timeUpNow() {
+  if (world.over) return;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  world.over = true;
+  document.getElementById("overTitle").textContent = "⏰ Time's up!";
+  document.getElementById("overMsg").textContent =
+    "You grabbed " + world.obj.collected + " of " + world.obj.target + " coins. Tap Try again for another 40 seconds!";
   document.getElementById("overOverlay").style.display = "flex";
 }
 
@@ -516,6 +538,8 @@ function resetGame() {
   world.over = false; world.hearts = 3; world.fuel = 0; world.stars = 0;
   world.cam = 0; world.camY = 0; world.hurtUntil = 0; world.portalUntil = 0; world.flashUntil = 0;
   world.pickups.forEach(function (pk) { pk.taken = false; pk.respawnAt = 0; });
+  world.coins.forEach(function (c) { c.taken = false; });
+  world.obj = { target: world.obj.target, time: 40, collected: 0, done: false, lost: false, celebrateUntil: 0 };
   var p = world.player;
   p.x = 200; p.y = world.groundY - p.h; p.vx = 0; p.vy = 0; p.facing = 1; p.spoke = false;
   world.actors.forEach(function (a) {
@@ -564,6 +588,23 @@ function step(dt) {
   });
   if (p.y > H + 400) { p.x = 80; p.y = world.groundY - p.h - 200; p.vy = 0; world.hearts = Math.max(0, world.hearts - 1); gameOverNow(); }
 
+  // objective (2026-12-30, Steve): 10 coins in 40 seconds
+  var o = world.obj;
+  if (!o.done && !o.lost) {
+    o.time -= dt;
+    if (o.time <= 0) {
+      o.time = 0;
+      o.lost = true;
+      timeUpNow();
+    }
+  }
+  world.coins.forEach(function (c) {
+    if (!c.taken && rectsOverlap(p, c)) {
+      c.taken = true;
+      o.collected++;
+      if (o.collected >= o.target && !o.done) { o.done = true; o.celebrateUntil = now0() + 5000; }
+    }
+  });
   // pickups: 🚀 jetpack fuel + ⭐ stars (stars stay collected — the sky island's payoff)
   var now = performance.now();
   world.pickups.forEach(function (pk) {
@@ -625,6 +666,8 @@ function step(dt) {
   world.camY += (targetCamY - world.camY) * Math.min(1, dt * 6);
 }
 
+function now0() { return performance.now(); }
+
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
@@ -680,6 +723,15 @@ function draw() {
       cx.beginPath(); cx.ellipse(x + po.w / 2, cy, po.w / 2 - 6 - s2 * 7, po.h / 2 - 6 - s2 * 9, t + s2, 0, 7); cx.stroke();
     }
   });
+  // objective coins: bobbing 🪙
+  world.coins.forEach(function (c) {
+    if (c.taken) return;
+    var x = c.x - cam; if (x + c.w < -40 || x > W + 40) return;
+    var bob = Math.sin(performance.now() / 240 + c.x) * 5;
+    cx.font = "30px sans-serif"; cx.textAlign = "center";
+    cx.fillText("🪙", x + c.w / 2, c.y + c.h + bob);
+    cx.textAlign = "left";
+  });
   // pickups: bobbing 🚀 fuel canisters + ⭐ stars
   world.pickups.forEach(function (pk) {
     if (pk.taken) return;
@@ -723,6 +775,21 @@ function draw() {
     cx.fillStyle = "rgba(20,12,50,.55)"; cx.fillRect(44, 90, 120, 12);
     cx.fillStyle = world.fuel < 25 ? "#ff7a7a" : "#7ce38b";
     cx.fillRect(46, 92, 116 * (world.fuel / 100), 8);
+  }
+  // objective HUD (2026-12-30, Steve): coins + countdown
+  var o = world.obj;
+  if (!o.done) {
+    var secs = Math.ceil(o.time);
+    cx.font = "bold 22px sans-serif";
+    cx.fillStyle = o.lost ? "#ff7a7a" : (secs <= 10 && !o.done ? "#ff7a7a" : "#fff");
+    cx.textAlign = "center";
+    cx.fillText("🪙 " + o.collected + "/" + o.target + "   ⏱ " + secs + "s", W / 2, 40);
+    cx.textAlign = "left";
+  }
+  if (performance.now() < o.celebrateUntil) {
+    cx.fillStyle = "rgba(255,207,63,.9)"; cx.font = "bold 34px sans-serif"; cx.textAlign = "center";
+    cx.fillText("🎉 You collected all 10 coins — you win! 🎉", W / 2, 90);
+    cx.textAlign = "left";
   }
   if (performance.now() < world.flashUntil) { // teleport sparkle
     cx.fillStyle = "rgba(190,120,255,.5)"; cx.fillRect(0, 0, W, H);
