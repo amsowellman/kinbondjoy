@@ -101,9 +101,9 @@
         <button class="tool" id="combine" title="Add another picture into your drawing — tap where it should go">🎭 Combine</button>
         <button class="tool" id="flipH" title="Mirror the picture left-to-right">↔️ Flip</button>
         <button class="tool" id="flipV" title="Flip the picture top-to-bottom">↕️ Flip up-down</button>
-        <input type="file" id="combineInput" accept="image/*" style="display:none">
+        <input type="file" id="combineInput" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <button class="tool" id="crop" title="Cut the picture down to just the part you want">✂️ Crop</button>
-        <input type="file" id="photoInput" accept="image/*" style="display:none">
+        <input type="file" id="photoInput" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
       </div>
     </div>
     <div class="desc-row" id="cropRow" style="display:none">
@@ -291,7 +291,33 @@
   }
   document.getElementById("flipH").addEventListener("click", function () { flipCanvas(true); });
   document.getElementById("flipV").addEventListener("click", function () { flipCanvas(false); });
-  document.getElementById("photo").addEventListener("click", function () { photoInput.click(); });
+  document.getElementById("photo").addEventListener("click", function () {
+    // Kindle Fire / Amazon Silk (older Fire OS WebKit builds) refuses programmatic
+    // .click() on a display:none file input — the picker just never opens. Open it
+    // through a real label toggle, which works everywhere; try the plain click first
+    // for modern browsers, fall back to the label path on failure.
+    tryOpenFileInput(photoInput, "photoInputLabel");
+  });
+  // Kindle-safe file picker opening (2026-12-30, Steve): Silk on Fire tablets blocks
+  // .click() on hidden file inputs; a dynamically toggled <label for> still opens it.
+  function tryOpenFileInput(input, labelId) {
+    var opened = false;
+    var onChange = function () { opened = true; input.removeEventListener("change", onChange); };
+    input.addEventListener("change", onChange);
+    try { input.click(); } catch (e) { opened = false; }
+    setTimeout(function () {
+      input.removeEventListener("change", onChange);
+      if (!opened) {
+        var lbl = document.createElement("label");
+        lbl.htmlFor = input.id;
+        lbl.id = labelId;
+        lbl.style.position = "absolute"; lbl.style.left = "-9999px";
+        document.body.appendChild(lbl);
+        lbl.click(); // label activation is a real user-gesture forward, Silk honors it
+        setTimeout(function () { lbl.remove(); }, 1000);
+      }
+    }, 350);
+  }
   photoInput.addEventListener("change", function () {
     var file = photoInput.files && photoInput.files[0];
     photoInput.value = "";
@@ -326,7 +352,7 @@
   // describe the scene — the AI merges everything into one picture ----
   var combineInput = document.getElementById("combineInput");
   var pendingCombine = null;
-  document.getElementById("combine").addEventListener("click", function () { combineInput.click(); });
+  document.getElementById("combine").addEventListener("click", function () { tryOpenFileInput(combineInput, "combineInputLabel"); });
   combineInput.addEventListener("change", function () {
     var file = combineInput.files && combineInput.files[0];
     combineInput.value = "";
@@ -882,7 +908,7 @@
       vmsg("Recording… say something fun!");
     }).catch(function () { vmsg("Couldn't reach the microphone. Check permissions or use Upload.", true); });
   });
-  uplBtn.addEventListener("click", function () { voiceFile.value = ""; voiceFile.click(); });
+  uplBtn.addEventListener("click", function () { voiceFile.value = ""; tryOpenFileInput(voiceFile, "voiceFileLabel"); });
   voiceFile.addEventListener("change", function () {
     var f = voiceFile.files && voiceFile.files[0]; if (!f) return;
     if (f.size > 1600000) { vmsg("“" + f.name + "” is too big — keep it under about 1.5 MB.", true); return; }
