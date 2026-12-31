@@ -47,12 +47,13 @@ font-size:1rem;text-align:center;min-height:20px}
 <div class="status" id="status">White to move</div>
 <button class="tbtn" id="undoBtn">↶ Undo</button>
 <button class="tbtn" id="newBtn">New game</button>
+<button class="tbtn" id="modeBtn">🤖 vs AI</button>
 </div>
 <div class="caprow" id="capW"></div>
 <div id="boardWrap"><div id="board"></div></div>
 <div class="caprow" id="capB"></div>
 <div class="banner" id="banner"></div>
-<div class="hint">Tap a piece, then tap a square. Pass the phone after each move!</div>
+<div class="hint" id="hint">Tap a piece, then tap a square. Pass the phone after each move!</div>
 <script>
 "use strict";
 /* ---------- state ---------- */
@@ -216,8 +217,65 @@ function render(){
 /* captured pieces: track on moves */
 function capLetter(t){return {p:"♟",n:"♞",b:"♝",r:"♜",q:"♛"}[t]||"";}
 /* ---------- interaction ---------- */
-document.getElementById("board").addEventListener("click",e=>{
+var vsAI=false, aiThinking=false, aiTimer=null;
+try{ vsAI = localStorage.getItem("chess_vsai")==="1"; }catch(e){}
+function modeLabel(){ document.getElementById("modeBtn").textContent = vsAI ? "👥 2 players" : "🤖 vs AI";
+ document.getElementById("hint").textContent = vsAI
+  ? "Tap a piece, then tap a square. You play White — the computer plays Black!"
+  : "Tap a piece, then tap a square. Pass the phone after each move!"; }
+modeLabel();
+document.getElementById("modeBtn").onclick=()=>{
+ vsAI=!vsAI; try{ localStorage.setItem("chess_vsai", vsAI?"1":"0"); }catch(e){}
+ if(aiTimer){ clearTimeout(aiTimer); aiTimer=null; } aiThinking=false;
+ if(aiTimer){ clearTimeout(aiTimer); aiTimer=null; } aiThinking=false;
+ modeLabel();
+ if(vsAI && S.turn==="b" && !gameOver){ document.getElementById("banner").textContent="🤖 thinking…"; aiTimer=setTimeout(aiPlay,450); }
+ else if(!gameOver) document.getElementById("banner").textContent=(S.turn==="w"?"White":"Black")+" to move";
+};
+/* ---------- AI opponent (2026-12-30, Steve): kid-friendly minimax, human plays White ---------- */
+function evalBoard(st){ // material + small centralization, from White's perspective
+ let s=0;
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=st.board[r][c];if(!p)continue;
+  let v=VAL[p.t];
+  if(p.t!=="k"){const cf=3.5-Math.abs(3.5-c),cr=3.5-Math.abs(3.5-r);v+=(cf+cr)*0.08;}
+  s+=p.c==="w"?v:-v;}
+ return s;
+}
+function search(st,depth,aiCol){ // best achievable score for aiCol from this node
+ const moves=allLegal(st);
+ if(moves.length===0){
+  const inChk=attacked(st,...kingPos(st,st.turn),st.turn==="w"?"b":"w");
+  return inChk ? (st.turn===aiCol?-99999:99999) : 0; // mate beats everything; stalemate = draw
+ }
+ if(depth===0)return evalBoard(st)*(aiCol==="w"?1:-1);
+ let best=st.turn===aiCol?-Infinity:Infinity;
+ for(const m of moves){const sc=search(applyMove(st,m),depth-1,aiCol);
+  best = st.turn===aiCol ? Math.max(best,sc) : Math.min(best,sc);}
+ return best;
+}
+function aiPick(){
+ const moves=allLegal(S); if(!moves.length)return null;
+ // try captures first — prunes the search and keeps the AI spirited
+ moves.sort((a,b)=>{const ca=S.board[a.tr][a.tc]?VAL[S.board[a.tr][a.tc].t]:0;
+  const cb=S.board[b.tr][b.tc]?VAL[S.board[b.tr][b.tc].t]:0;return cb-ca;});
+ let best=null,bestSc=-Infinity;
+ for(const m of moves){
+  const sc=search(applyMove(S,m),1,"b")+Math.random()*0.3; // 2-ply plus a little whim
+  if(sc>bestSc){bestSc=sc;best=m;}
+ }
+ return best;
+}
+function aiPlay(){
  if(gameOver)return;
+ aiThinking=true;
+ const bEl=document.getElementById("banner"); bEl.className="banner"; bEl.textContent="🤖 thinking…";
+ aiTimer=setTimeout(function(){
+  const m=aiPick(); aiThinking=false;
+  if(m)doMove(m);
+ },450+Math.random()*450);
+}
+document.getElementById("board").addEventListener("click",e=>{
+ if(gameOver||aiThinking)return;
  const sq=e.target.closest(".sq");if(!sq)return;
  const r=+sq.dataset.r,c=+sq.dataset.c;
  const p=S.board[r][c];
@@ -246,6 +304,7 @@ function doMove(m){
  else if(end){gameOver=true;banner.textContent="Draw ("+end+").";showWin("Draw: "+end);}
  else banner.textContent=(S.turn==="w"?"White":"Black")+" to move"+(attacked(S,...kingPos(S,S.turn),S.turn==="w"?"b":"w")?" — CHECK!":"");
  render();
+ if(vsAI && !gameOver && S.turn==="b" && !aiThinking){ banner.textContent="🤖 thinking…"; aiTimer=setTimeout(aiPlay,450); }
 }
 function showWin(text){
  // subtle full-screen overlay text — simple: also put in title
@@ -255,13 +314,16 @@ let newArmed=false;const nb=document.getElementById("newBtn");
 document.getElementById("newBtn").onclick=()=>{
  if(hist.length&&!newArmed){newArmed=true;nb.textContent="Sure? Tap again";
   setTimeout(()=>{newArmed=false;nb.textContent="New game";},2500);return;}
- newArmed=false;nb.textContent="New game";repCount={};reset();};
+ newArmed=false;nb.textContent="New game";repCount={};
+ if(aiTimer){clearTimeout(aiTimer);aiTimer=null;} aiThinking=false;
+ reset(); if(vsAI){ document.getElementById("banner").textContent="White moves first — you play White against the computer!"; }};
 document.getElementById("undoBtn").onclick=()=>{
- if(!hist.length)return;const h=hist.pop();S=h.S;lastMove=hist.length?hist[hist.length-1].m:null;
+ if(aiThinking||!hist.length)return;const h=hist.pop();S=h.S;lastMove=hist.length?hist[hist.length-1].m:null;
  gameOver=false;document.getElementById("banner").className="banner";
  repCount={};for(const hh of hist){const k=posKey(hh.S);repCount[k]=(repCount[k]||0)+1;}
  const k2=posKey(S);repCount[k2]=(repCount[k2]||0)+1;
- document.getElementById("banner").textContent=(S.turn==="w"?"White":"Black")+" to move";sel=null;render();};
+ document.getElementById("banner").textContent=(S.turn==="w"?"White":"Black")+" to move";sel=null;render();
+ if(vsAI && S.turn==="b" && !gameOver){ document.getElementById("banner").textContent="🤖 thinking…"; aiTimer=setTimeout(aiPlay,450); }};
 /* start */
 reset();
 document.getElementById("banner").textContent="White moves first — tap a piece to begin!";
