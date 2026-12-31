@@ -643,7 +643,11 @@ function step(dt) {
     if (!c.taken && rectsOverlap(p, c)) {
       c.taken = true;
       o.collected++;
-      if (o.collected >= o.target && !o.done) { o.done = true; o.celebrateUntil = now0() + 5000; }
+      if (o.collected >= o.target && !o.done) {
+        o.done = true;
+        o.celebrateUntil = now0() + 10000;   // full-screen confetti party for ~10 seconds
+        CONF.pieces = []; CONF.nextBurst = 0; confettiBurst();
+      }
     }
   });
   // pickups: 🚀 jetpack fuel + ⭐ stars (stars stay collected — the sky island's payoff)
@@ -828,8 +832,14 @@ function draw() {
     cx.textAlign = "left";
   }
   if (performance.now() < o.celebrateUntil) {
-    cx.fillStyle = "rgba(255,207,63,.9)"; cx.font = "bold 34px sans-serif"; cx.textAlign = "center";
-    cx.fillText("🎉 You collected all 10 coins — you win! 🎉", W / 2, 90);
+    confettiDraw(cx);
+    cx.textAlign = "center";
+    cx.font = "bold 72px sans-serif";
+    cx.lineWidth = 10; cx.strokeStyle = "#7a3b12"; cx.lineJoin = "round";
+    cx.strokeText("Congratulations!", W / 2, 110);
+    cx.fillStyle = "#ffcf3f"; cx.fillText("Congratulations!", W / 2, 110);
+    cx.font = "bold 32px sans-serif"; cx.fillStyle = "#fff";
+    cx.fillText("🎉 You collected all 10 coins — you win! 🎉", W / 2, 160);
     cx.textAlign = "left";
   }
   if (performance.now() < world.flashUntil) { // teleport sparkle
