@@ -98,7 +98,7 @@
         <button class="tool" id="undo" title="Go back one step">↩ Undo</button>
         <button class="tool" id="clear" title="Undo everything back to where this picture started">🗑 Clear changes</button>
         <button class="tool" id="blankBtn" title="Erase everything - even a loaded picture - and start fresh white">⬜ Fresh page</button>
-        <button class="tool" id="photo" title="Use a photo of a paper drawing as your starting point">📷 Photo Upload</button>
+        <label class="tool" id="photo" for="photoInput" title="Use a photo of a paper drawing as your starting point" style="cursor:pointer">📷 Photo Upload</label>
         <button class="tool" id="combine" title="Add another picture into your drawing — tap where it should go">🎭 Combine</button>
         <button class="tool" id="flipH" title="Mirror the picture left-to-right">↔️ Flip</button>
         <button class="tool" id="flipV" title="Flip the picture top-to-bottom">↕️ Flip up-down</button>
@@ -313,16 +313,9 @@
     syncAi();
     setTimeout(function () { showMsg("Fresh white page - ready to draw!", "info"); }, 0);
   });
-  document.getElementById("photo").addEventListener("click", function () {
-    // Kindle Fire / Amazon Silk (older Fire OS WebKit builds) refuses programmatic
-    // .click() on a display:none file input — the picker just never opens. Open it
-    // through a real label toggle, which works everywhere; try the plain click first
-    // for modern browsers, fall back to the label path on failure.
-    tryOpenFileInput(photoInput, "photoInputLabel");
-  });
   // Kindle-safe file picker opening (2026-12-30, Steve): Silk on Fire tablets blocks
   // .click() on hidden file inputs; a dynamically toggled <label for> still opens it.
-  var isSilk = /\bSilk\b/i.test(navigator.userAgent); // Amazon Fire tablets
+  var isSilk = /\bSilk\b|\bKindle\b|\bKF[A-Z]{2,4}\b|Silk-Accelerated/i.test(navigator.userAgent); // Amazon Fire tablets & variants
   function tryOpenFileInput(input, labelId) {
     if (!isSilk) { // every other browser: the plain click works
       try { input.click(); } catch (e) {}
