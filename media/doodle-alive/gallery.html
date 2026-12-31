@@ -312,6 +312,7 @@ function loadPage() {
   var url = APIBASE + "/api/gallery-lite?n=8" + (cursor ? "&start=" + encodeURIComponent(cursor) : "");
   fetch(url, { headers: ownHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
     if (d.imgV) imgV = String(d.imgV);
+    if (d.total) { serverTotal = parseInt(d.total, 10) || serverTotal; }
     var empty = g.querySelector(".empty"); if (empty) empty.remove();
     if ((!d.items || !d.items.length) && !cursor) { g.innerHTML = '<p class="empty">No doodles yet — be the first artist!</p>'; return; }
     var more = document.getElementById("moreBtn"); if (more) more.remove();
@@ -501,6 +502,7 @@ loadPage();
 // clicking a link re-renders the grid at that page in place.
 var knownTotal = 0;
 var pagesKnown = 0; // pages discovered so far (grows with each load)
+var serverTotal = 0; // authoritative total from the worker (ids.length) — set on the first API response
 function buildPageLinks() {
   var box = document.getElementById("pageLinks");
   if (!box) return;
@@ -514,8 +516,10 @@ function buildPageLinks() {
   } else {
     per = 8;
     current = Math.floor(lastStart / per);
-    pages = Math.max(pagesKnown, current + 1);
-    if (pages <= 1 && cursor === null) { box.style.display = "none"; return; }
+    // server-reported total wins the moment we have it — all page numbers render on
+    // first load instead of growing one by one with "Load more" (2026-12-31, Steve).
+    pages = Math.max(pagesKnown, serverTotal ? Math.ceil(serverTotal / per) : 0, current + 1);
+    if (pages <= 1) { box.style.display = "none"; return; }
   }
   box.style.display = "flex";
   if (box.firstChild) box.firstChild.textContent = viewMode === "thumbs" ? "Pages:" : "Older doodles:";
@@ -663,6 +667,7 @@ if (viewMode === "thumbs") showView("thumbs"); // restore the saved view on load
       .then(function (r) { return r.json(); }).then(function (d) {
         attempts = 0;
         if (d.imgV) imgV = String(d.imgV);
+        if (d.total) { serverTotal = parseInt(d.total, 10) || serverTotal; }
         (d.items || []).forEach(function (it) { allItems.push(it); });
         var c = d.cursor ? parseInt(d.cursor, 10) : 0;
         if ((d.items || []).length >= batch && c > start) { start = c; step(); return; }
