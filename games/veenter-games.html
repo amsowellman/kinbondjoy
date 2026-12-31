@@ -7,7 +7,7 @@
 <style>
   html,body{margin:0;padding:0;background:#071a2e;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:'Courier New',monospace;color:#ffe9a8;overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;}
   #wrap{position:relative;}
-  canvas{border:4px solid #c0392b;border-radius:8px;image-rendering:pixelated;max-width:96vw;max-height:calc(100vh - 90px);width:auto;height:auto;aspect-ratio:16/9;background:#000;display:block;}
+  canvas{border:4px solid #c0392b;border-radius:8px;image-rendering:pixelated;max-width:96vw;max-height:calc(100vh - 90px);max-height:calc(100dvh - 90px);width:auto;height:auto;aspect-ratio:16/9;background:#000;display:block;}
   #hud{position:absolute;top:8px;left:12px;font-size:16px;text-shadow:2px 2px 0 #000;}
   #hint{margin-top:8px;font-size:13px;color:#a8d8ff;text-align:center;padding:0 8px;}
   #pad{display:none;position:fixed;left:0;right:0;bottom:0;height:26vh;min-height:110px;max-height:170px;padding:0 3vw calc(8px + env(safe-area-inset-bottom)) 3vw;justify-content:space-between;align-items:flex-end;pointer-events:none;}
@@ -27,7 +27,7 @@
   #cut.fade{transition:opacity .6s ease;opacity:0;}
   #cutSkip{position:fixed;bottom:26px;right:26px;z-index:21;display:none;font-size:16px;padding:8px 20px;border-radius:999px;border:1px solid #fff6;background:rgba(0,0,0,.45);color:#fff;cursor:pointer;}
   #titleCard{position:fixed;inset:0;z-index:22;background:#071a2e;display:none;align-items:center;justify-content:center;cursor:pointer;}
-  #titleCard img{max-width:96vw;max-height:calc(100vh - 90px);width:auto;height:auto;display:block;}
+  #titleCard img{max-width:96vw;max-height:calc(100vh - 90px);max-height:calc(100dvh - 90px);width:auto;height:auto;display:block;}
   #titleCard.fly img{animation:titlezoom 1s cubic-bezier(.2,.8,.25,1) both;}
   @keyframes titlezoom{from{transform:scale(.05);opacity:0;}55%{opacity:1;}to{transform:none;opacity:1;}}
   #titleCard.fade{transition:opacity .6s ease;opacity:0;}
@@ -3506,8 +3506,9 @@ let last = Date.now();
 function loop(){
   const now = Date.now(), dt = Math.min(.033, (now-last)/1000); last = now;
   pollGamepad();
-  // touch controls only appear during actual gameplay (not on menus)
-  try { document.getElementById('pad').style.display = (state === 'play') ? '' : 'none'; } catch(e){}
+  // touch controls only appear during actual gameplay — and NOT while paused:
+  // the pad covered the pause menu's lower options (PLAYERS / LEADERBOARD) on phones (Steve 2026-12-30)
+  try { document.getElementById('pad').style.display = (state === 'play' && !paused) ? '' : 'none'; } catch(e){}
   // ambient weather motion even when paused-ish states
   for (const s of snow){ s.y += s.v; if (s.y > H) { s.y = -4; s.x = Math.random()*W; } }
   for (const r of rain){ r.y += r.v; if (r.y > H) { r.y = -10; r.x = Math.random()*W; } }
