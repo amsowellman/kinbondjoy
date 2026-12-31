@@ -8,7 +8,7 @@
   :root { --bg:#1b1440; --accent:#ffcf3f; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:#fff; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; touch-action:none; overscroll-behavior:none; }
-  #game { display:block; width:100vw; height:100vh; touch-action:none; }
+  #game { display:block; touch-action:none; }
   .overlay { position:fixed; inset:0; background:rgba(20,12,50,.92); display:flex; flex-direction:column;
     align-items:center; justify-content:center; gap:14px; text-align:center; padding:24px; z-index:10; }
   .overlay h1 { margin:0; font-size:clamp(24px,6vw,40px); color:var(--accent); }
@@ -48,7 +48,7 @@
   <p id="startMsg"></p>
   <p id="rosterHint" style="display:none;margin:0;font-size:15px;color:var(--accent);font-weight:bold">👑 Tap a character below to choose who plays!</p>
   <div class="roster" id="roster"></div>
-  <p style="font-size:14px;opacity:.7">Move with the arrows, A/D, the gamepad stick, or the touch pads. Jump with Space, W, ↑, gamepad A, or the jump button. Controllers are auto-detected — just press a button! Grab a 🚀 for jetpack fuel, then hold jump in mid-air to fly. Step into a purple portal to teleport to the secret sky island 🌀. Mission: collect 🪙 10 coins before the 40-second clock runs out!</p>
+  <p style="font-size:14px;opacity:.7">Move with the arrows, A/D, the gamepad stick, or the touch pads. Jump with Space, W, ↑, gamepad A, or the jump button. Controllers are auto-detected — just press a button! Grab a 🚀 for jetpack fuel, then hold jump in mid-air to fly. Step into a purple portal to teleport to the secret sky island 🌀. Mission: collect 🪙 10 coins before the 42-second clock runs out!</p>
   <button class="btn" id="startBtn">▶ Tap to play!</button>
   <button class="btn secondary" id="backBtn">← Back to the gallery</button>
 </div>
@@ -158,12 +158,49 @@ loadMeta().then(function (m) {
 
 // ---- world building ----
 var W = 0, H = 0, cv = document.getElementById("game"), cx = null;
-var world = { w: 4200, groundY: 0, platforms: [], actors: [], player: null, cam: 0, camY: 0, hearts: 3, hurtUntil: 0, over: false, started: false, fuel: 0, stars: 0, pickups: [], portals: [], portalUntil: 0, flashUntil: 0, coins: [], obj: { target: 10, time: 40, collected: 0, done: false, lost: false, celebrateUntil: 0 } };
+var world = { w: 4200, groundY: 0, platforms: [], actors: [], player: null, cam: 0, camY: 0, hearts: 3, hurtUntil: 0, over: false, started: false, fuel: 0, stars: 0, pickups: [], portals: [], portalUntil: 0, flashUntil: 0, coins: [], obj: { target: 10, time: 42, collected: 0, done: false, lost: false, celebrateUntil: 0 } };
+// win confetti (2026-12-30, Steve): collect all 10 coins in time → full-screen
+// confetti bursts for ~10 seconds + a big Congratulations! banner.
+var CONF = { pieces: [], nextBurst: 0 };
+var CONF_COLORS = ["#ffcf3f", "#ff6b6b", "#6bff8f", "#6bb8ff", "#c88bff", "#ff9a56", "#ffffff"];
+function confettiBurst() {
+  var bx = Math.random() * W, by = Math.random() * H * 0.4;
+  for (var i = 0; i < 90; i++) {
+    var a = Math.random() * Math.PI * 2, sp = 250 + Math.random() * 480;
+    CONF.pieces.push({ x: bx, y: by, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 220,
+      rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 12,
+      w: 7 + Math.random() * 8, h: 4 + Math.random() * 6,
+      c: CONF_COLORS[(Math.random() * CONF_COLORS.length) | 0], life: 1.6 + Math.random() * 1.2, t: 0 });
+  }
+  if (CONF.pieces.length > 900) CONF.pieces.splice(0, CONF.pieces.length - 900);
+}
+function confettiTick(dt) {
+  if (performance.now() > CONF.nextBurst) { confettiBurst(); CONF.nextBurst = performance.now() + 650; }
+  for (var i = CONF.pieces.length - 1; i >= 0; i--) {
+    var p = CONF.pieces[i]; p.t += dt;
+    if (p.t > p.life) { CONF.pieces.splice(i, 1); continue; }
+    p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.vx *= 0.99;
+  }
+}
+function confettiDraw(cx) {
+  for (var i = 0; i < CONF.pieces.length; i++) {
+    var p = CONF.pieces[i];
+    cx.save(); cx.globalAlpha = Math.max(0, 1 - p.t / p.life);
+    cx.translate(p.x, p.y); cx.rotate(p.rot); cx.fillStyle = p.c;
+    cx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+    cx.restore();
+  }
+  cx.globalAlpha = 1;
+}
 var GRAV = 2300, JUMP = 950, MOVE = 340;
 
 function fit() {
   W = window.innerWidth; H = window.innerHeight;
   cv.width = W; cv.height = H;
+  // iOS Safari: 100vh includes the URL-bar area — size the element in real pixels
+  // so the drawing surface and what you see always match (no zoom/crop)
+  cv.style.width = W + "px";
+  cv.style.height = H + "px";
   var oldGy = world.groundY;
   // portrait keeps a taller bottom band free for the big touch buttons (2026-12-30, Steve)
   world.groundY = H - Math.max(90, H * (H > W ? 0.24 : 0.16)); // portrait: 0.24 keeps the big buttons clear
@@ -181,6 +218,7 @@ function fit() {
   cx = cv.getContext("2d");
 }
 window.addEventListener("resize", fit);
+if (window.visualViewport) { try { window.visualViewport.addEventListener("resize", fit); } catch (e) {} }
 window.addEventListener("orientationchange", function () { // iOS fires resize early/mid-rotation
   window.scrollTo(0, 0);
   setTimeout(fit, 250); setTimeout(fit, 800);
@@ -272,7 +310,7 @@ function buildWorld() {
     { x: 1900, y: py - 120, w: 74, h: 120, tx: 1650, ty: secretY - 116 },
     { x: 2040, y: secretY - 120, w: 74, h: 120, tx: 260, ty: py - 116 }
   ];
-  // objective coins (2026-12-30, Steve): collect 10 before the 40-second clock ends —
+  // objective coins (2026-12-30, Steve): collect 10 before the 42-second clock ends —
   // two sit on the sky island so the jetpack and portals actually matter
   world.coins = [];
   var coinSpots = [
@@ -523,14 +561,14 @@ function gameOverNow() {
   document.getElementById("overOverlay").style.display = "flex";
 }
 
-// the 40-second clock ran out before all the coins were grabbed (2026-12-30, Steve)
+// the 42-second clock ran out before all the coins were grabbed (2026-12-30, Steve)
 function timeUpNow() {
   if (world.over) return;
   try { speechSynthesis.cancel(); } catch (e) {}
   world.over = true;
   document.getElementById("overTitle").textContent = "⏰ Time's up!";
   document.getElementById("overMsg").textContent =
-    "You grabbed " + world.obj.collected + " of " + world.obj.target + " coins. Tap Try again for another 40 seconds!";
+    "You grabbed " + world.obj.collected + " of " + world.obj.target + " coins. Tap Try again for another 42 seconds!";
   document.getElementById("overOverlay").style.display = "flex";
 }
 
@@ -539,7 +577,8 @@ function resetGame() {
   world.cam = 0; world.camY = 0; world.hurtUntil = 0; world.portalUntil = 0; world.flashUntil = 0;
   world.pickups.forEach(function (pk) { pk.taken = false; pk.respawnAt = 0; });
   world.coins.forEach(function (c) { c.taken = false; });
-  world.obj = { target: world.obj.target, time: 40, collected: 0, done: false, lost: false, celebrateUntil: 0 };
+  world.obj = { target: world.obj.target, time: 42, collected: 0, done: false, lost: false, celebrateUntil: 0 };
+  CONF.pieces = []; CONF.nextBurst = 0;
   var p = world.player;
   p.x = 200; p.y = world.groundY - p.h; p.vx = 0; p.vy = 0; p.facing = 1; p.spoke = false;
   world.actors.forEach(function (a) {
@@ -560,6 +599,8 @@ function tick(ts) {
 }
 
 function step(dt) {
+  var o0 = world.obj;
+  if (o0.done && performance.now() < o0.celebrateUntil) confettiTick(dt);
   if (world.over) return;
   var p = world.player;
   var left = keys[37] || keys[65] || touch.left || pad.l;
