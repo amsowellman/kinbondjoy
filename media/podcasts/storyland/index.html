@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Storyland — Family Podcasts</title>
+<meta name="description" content="Family-friendly podcasts, streamed straight from the show's own feeds.">
+<style>
+  :root {
+    --ink: #2b2b40;
+    --paper: #fffaf3;
+    --ember: #e0623d;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    background: linear-gradient(180deg, var(--paper) 0%, #fdf3e0 100%);
+    color: var(--ink);
+    line-height: 1.6;
+  }
+  header { text-align: center; padding: 50px 20px 20px; }
+  .show-tagline { text-align: center; font-style: italic; opacity: 0.85; margin: 2px 0 0; }
+  h1 { font-size: clamp(2rem, 6vw, 3rem); color: var(--ember); }
+  main { max-width: 760px; margin: 0 auto; padding: 10px 20px 60px; }
+  .show-card {
+    background: #fff;
+    border-radius: 14px;
+    padding: 22px;
+    box-shadow: 0 4px 14px rgba(43,43,64,0.08);
+    margin-bottom: 26px;
+    display: flex;
+    gap: 18px;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .show-card img {
+    width: 110px; height: 110px;
+    border-radius: 12px;
+    object-fit: cover;
+    flex-shrink: 0;
+    box-shadow: 0 3px 10px rgba(43,43,64,0.18);
+  }
+  .show-card h2 { font-size: 1.5rem; color: var(--ink); margin-bottom: 4px; }
+  .show-card .meta { font-size: 0.9rem; opacity: 0.7; margin-bottom: 8px; }
+  .show-card .desc { font-size: 1rem; opacity: 0.9; }
+  .player-box {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: #fff;
+    border-radius: 14px;
+    padding: 14px 18px;
+    box-shadow: 0 4px 14px rgba(43,43,64,0.12);
+    margin-bottom: 20px;
+  }
+  .player-box .np {
+    font-size: 1rem;
+    font-weight: bold;
+    margin-bottom: 6px;
+    min-height: 1.4em;
+  }
+  .player-box audio { width: 100%; display: block; }
+  .ep {
+    background: #fff;
+    border-radius: 12px;
+    padding: 14px 18px;
+    box-shadow: 0 3px 10px rgba(43,43,64,0.06);
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    text-align: left;
+  }
+  .ep.active { outline: 3px solid var(--ember); }
+  .ep .play {
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    border: none;
+    background: linear-gradient(180deg, #e8825d, var(--ember));
+    color: #fff;
+    font-size: 1.2rem;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 3px 8px rgba(224, 98, 61, 0.35);
+  }
+  .ep .play:active { transform: translateY(1px); }
+  .ep .info { flex: 1; min-width: 0; }
+  .ep .t { font-weight: bold; font-size: 1.02rem; }
+  .ep .m { font-size: 0.85rem; opacity: 0.65; }
+  .ep .d { font-size: 0.9rem; opacity: 0.85; margin-top: 2px; }
+  .ep a.dl { font-size: 0.8rem; color: var(--ember); text-decoration: none; white-space: nowrap; }
+  .ep a.dl:hover { text-decoration: underline; }
+  .more-btn {
+    display: block;
+    margin: 8px auto 0;
+    font-size: 1rem;
+    padding: 10px 22px;
+    border-radius: 999px;
+    border: none;
+    background: #fff;
+    color: var(--ember);
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(43,43,64,0.1);
+  }
+  .status { text-align: center; padding: 30px 0; opacity: 0.7; font-style: italic; }
+  .back { display: inline-block; margin-top: 26px; color: var(--ember); text-decoration: none; font-weight: bold; }
+  .back:hover { text-decoration: underline; }
+  footer { text-align: center; padding: 30px 16px; font-size: 0.9rem; opacity: 0.7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎙️ Storyland</h1>
+  <p class="show-tagline">Kids stories and bedtime fairy tales for children</p>
+</header>
+<main>
+  <p class="status" id="status">Loading the shows…</p>
+  <div id="content" style="display:none">
+    <div class="show-card" id="showHead"></div>
+    <div class="player-box">
+      <div class="np" id="np">Pick an episode below 🎧</div>
+      <audio id="player" controls preload="none"></audio>
+    </div>
+    <div id="episodes"></div>
+    <button class="more-btn" id="moreBtn" style="display:none">⬇️ Load more episodes</button>
+  </div>
+  <a class="back" href="/media/podcasts/">← All podcasts</a>
+  <a class="back" href="/media.html">← Back to Media</a>
+</main>
+<footer>
+  Family · built at home, meant for everywhere · est. 2026
+</footer>
+<script>
+// The RSS feed itself sends no CORS headers, so the page pulls it through the
+// family worker's whitelisted /api/podcast-feed proxy. Audio files are streamed
+// directly from the show's own CDN (podcast enclosures load fine cross-origin).
+var APIBASE = location.hostname.indexOf("workers.dev") !== -1
+  ? "/api/podcast-feed"
+  : "https://doodle-alive.amsowellman.workers.dev/api/podcast-feed";
+var FEED_KEY = "storyland";
+var PAGE_SIZE = 20;
+var items = [];
+var shown = 0;
+var player = document.getElementById("player");
+var np = document.getElementById("np");
+var activeCard = null;
+
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function stripHtml(s) {
+  var d = document.createElement("div");
+  d.innerHTML = s || "";
+  return (d.textContent || "").replace(/\s+/g, " ").trim();
+}
+
+function fmtDur(d) {
+  if (!d) return "";
+  if (/^\d+$/.test(d)) {
+    var m = Math.floor(+d / 60), s = +d % 60;
+    return m + ":" + (s < 10 ? "0" : "") + s;
+  }
+  return d;
+}
+
+function playItem(it, card) {
+  player.src = it.enclosure;
+  player.play();
+  np.textContent = "▶ " + it.title;
+  if (activeCard) activeCard.classList.remove("active");
+  activeCard = card;
+  card.classList.add("active");
+  player.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function renderShow(ch) {
+  var head = document.getElementById("showHead");
+  if (ch.image) {
+    var img = el("img");
+    img.src = ch.image;
+    img.alt = ch.title + " artwork";
+    head.appendChild(img);
+  }
+  var info = el("div");
+  info.appendChild(el("h2", null, ch.title || "Podcast"));
+  info.appendChild(el("div", "meta", ch.meta || ""));
+  var desc = el("div", "desc", ch.desc || "");
+  info.appendChild(desc);
+  head.appendChild(info);
+}
+
+function renderMore() {
+  var list = document.getElementById("episodes");
+  var end = Math.min(shown + PAGE_SIZE, items.length);
+  for (var i = shown; i < end; i++) {
+    (function (it) {
+      var card = el("div", "ep");
+      var btn = el("button", "play", "▶");
+      btn.title = "Play " + it.title;
+      btn.onclick = function () { playItem(it, card); };
+      var info = el("div", "info");
+      info.appendChild(el("div", "t", it.title));
+      info.appendChild(el("div", "m", it.meta));
+      if (it.desc) info.appendChild(el("div", "d", it.desc.slice(0, 160) + (it.desc.length > 160 ? "…" : "")));
+      var dl = el("a", "dl", "download");
+      dl.href = it.enclosure;
+      dl.download = "";
+      dl.title = "Download this episode";
+      card.appendChild(btn);
+      card.appendChild(info);
+      card.appendChild(dl);
+      list.appendChild(card);
+    })(items[i]);
+  }
+  shown = end;
+  var btn = document.getElementById("moreBtn");
+  if (shown < items.length) {
+    btn.style.display = "block";
+    btn.textContent = "⬇️ Load more episodes (" + (items.length - shown) + " left)";
+  } else {
+    btn.style.display = "none";
+  }
+}
+
+function parseFeed(xmlText) {
+  var doc = new DOMParser().parseFromString(xmlText, "text/xml");
+  if (doc.querySelector("parsererror")) throw new Error("bad xml");
+  var ch = doc.querySelector("channel");
+  var artEl = ch.querySelector("itunes\\:image, image[href], itunes\\:image[href]");
+  var image = artEl ? (artEl.getAttribute("href") || "") : "";
+  if (!image) {
+    var imgTag = ch.querySelector("image url");
+    image = imgTag ? (imgTag.textContent || "") : "";
+  }
+  var chTitle = (ch.querySelector("title") || {}).textContent || "";
+  var chDesc = stripHtml((ch.querySelector("description") || {}).textContent || "");
+  var show = { title: chTitle, image: image, desc: chDesc, meta: "" };
+
+  var nodes = doc.querySelectorAll("item");
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    var enc = n.querySelector("enclosure");
+    if (!enc) continue;
+    var url = enc.getAttribute("url") || "";
+    if (!url) continue;
+    var t = stripHtml((n.querySelector("title") || {}).textContent || "Untitled");
+    var date = stripHtml((n.querySelector("pubDate") || {}).textContent || "");
+    var dur = stripHtml((n.querySelector("itunes\\:duration, duration") || {}).textContent || "");
+    var dd = date ? new Date(date) : null;
+    var dateStr = dd && !isNaN(dd) ? dd.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+    var fd = fmtDur(dur);
+    items.push({
+      title: t,
+      enclosure: url,
+      desc: stripHtml((n.querySelector("description") || {}).textContent || ""),
+      meta: [dateStr, fd ? fd + " min" : ""].filter(Boolean).join(" · "),
+    });
+  }
+  show.meta = items.length + " episodes";
+  return show;
+}
+
+fetch(APIBASE + "?feed=" + FEED_KEY)
+  .then(function (r) {
+    if (!r.ok) throw new Error("feed " + r.status);
+    return r.text();
+  })
+  .then(function (xmlText) {
+    var show = parseFeed(xmlText);
+    document.getElementById("status").style.display = "none";
+    document.getElementById("content").style.display = "block";
+    renderShow(show);
+    renderMore();
+    var moreBtn = document.getElementById("moreBtn");
+    moreBtn.onclick = renderMore;
+  })
+  .catch(function (e) {
+    document.getElementById("status").textContent = "Couldn't load the podcast feed. Try again soon! (" + e.message + ")";
+  });
+</script>
+</body>
+</html>

@@ -26,5 +26,12 @@
     "title": "Smash Boom Best",
     "tagline": "A funny, smart debate show for kids and family",
     "artwork": "https://megaphone-images.spotifycdn.com/podcasts/2fb8864a-34fc-11f1-af08-db79e5e99f95/image/338b8c8bc4c97a40dcddfe0ee23d5f6f.png?max-w=3000&max-h=3000&fit=crop&auto=format,compress"
+  },
+  {
+    "slug": "storyland",
+    "feed": "storyland",
+    "title": "Storyland",
+    "tagline": "Kids stories and bedtime fairy tales for children",
+    "artwork": "https://megaphone-images.spotifycdn.com/podcasts/ba34346e-9867-11ef-870c-1701a7e2e9e9/image/7654022e4636a73331cf5b503836d91d.jpg?max-w=3000&max-h=3000&fit=crop&auto=format,compress"
   }
 ]
