@@ -106,6 +106,16 @@
         <button class="tool" id="crop" title="Cut the picture down to just the part you want">✂️ Crop</button>
         <input type="file" id="photoInput" accept="image/*,.heic,.heif" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
       </div>
+      <div class="desc-row" style="flex-wrap:wrap;margin-top:10px">
+        <span style="align-self:center;font-size:16px;font-weight:bold;color:var(--accent);white-space:nowrap">📐 Page shape:</span>
+        <select id="pageShape" style="flex:1;min-width:260px;font-size:16px;padding:10px 14px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff">
+          <option value="">— custom shape (photo, crop, or loaded picture) —</option>
+          <option value="standard" selected>📄 Standard — wide page (the classic)</option>
+          <option value="tall">🧍 Tall — portrait (good for characters)</option>
+          <option value="wide">🖼️ Extra wide — landscape (good for backgrounds)</option>
+          <option value="square">⬜ Square — even on all sides</option>
+        </select>
+      </div>
     </div>
     <div class="desc-row" id="cropRow" style="display:none">
       <span style="align-self:center;font-size:14px;opacity:.9">Drag a box on the picture, then:</span>
@@ -194,6 +204,7 @@
 (function () {
   "use strict";
   var W = 1024, H = 640; // internal canvas px; resizes to match a photo base's aspect (2026-12-18)
+  var editDraftSrc = null; // "edit:<id>" once a gallery Update deep-link loads — drafts born from it only restore on that same ?edit= URL (2027-01-01)
   var pad = document.getElementById("pad");
   var ctx = pad.getContext("2d", { willReadFrequently: false });
   var COLORS = ["#000000","#e63946","#ff8c00","#ffd60a","#2a9d3a","#219ebc","#3d5af1","#8338ec","#ff5da2","#8b5a2b","#7f5539","#ffffff"];
@@ -268,6 +279,7 @@
       ctx = pad.getContext("2d", { willReadFrequently: false });
       ctx.lineCap = "round"; ctx.lineJoin = "round";
       ctx.drawImage(baseSnap, 0, 0);
+      syncShapeUI();
       undoStack.length = 0; // dims may have changed; old snapshots no longer match
       return;
     }
@@ -306,10 +318,11 @@
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     undoStack.length = 0;
     saveBase();
+    syncShapeUI();
     document.getElementById("desc").value = "";
     document.getElementById("creationName").value = "";
     document.getElementById("thingType").value = "";
-    try { localStorage.removeItem("da_draft"); } catch (e) {}
+    try { localStorage.removeItem("da_draft2"); } catch (e) {}
     resetVoice();
     syncAi();
     setTimeout(function () { showMsg("Fresh white page - ready to draw!", "info"); }, 0);
@@ -359,6 +372,7 @@
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
       ctx.drawImage(bmp, 0, 0, W, H);
       saveBase();
+      syncShapeUI();
       showMsg("Photo placed! Doodle on top, then describe it and bring it to life. 📷✏️", "info");
     };
     var fail = function (why) {
@@ -444,6 +458,8 @@
         ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
         ctx.drawImage(img, 0, 0, W, H);
         saveBase();
+        editDraftSrc = "edit:" + editId; // this draft belongs to the ?edit= session (2027-01-01)
+        syncShapeUI();
         URL.revokeObjectURL(url);
         var nm = qs.get("name"), tp = qs.get("type");
         if (nm) document.getElementById("creationName").value = nm;
@@ -476,11 +492,16 @@
   // ---- draft autosave (2026-12-30, Steve): refreshing used to wipe the picture,
   // words, and every dropdown. The work-in-progress now lives in localStorage and
   // comes back on reload. Gallery deep-links (?edit=) take precedence over it. ----
-  var DRAFT_KEY = "da_draft";
+  var DRAFT_KEY = "da_draft2";
   var draftImg = null, draftDims = null;
   try {
     var __draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
-    if (__draft && !new URLSearchParams(location.search).get("edit")) {
+    // 2027-01-01, Steve: a draft born from a gallery Update deep-link (src "edit:<id>")
+    // belongs to that editing session — a fresh studio must not resurrect it, or every
+    // new page inherits the loaded doodle's shape (the tall #72 case). Refresh
+    // protection during the edit still works: the ?edit= URL stays in the address bar.
+    var __borrowed = __draft && __draft.src && String(__draft.src).indexOf("edit:") === 0;
+    if (__draft && !__borrowed && !new URLSearchParams(location.search).get("edit")) {
       if (__draft.img) {
         draftImg = __draft.img; draftDims = [__draft.w, __draft.h];
         var dimg = new Image();
@@ -494,12 +515,47 @@
           ctx.drawImage(dimg, 0, 0, W, H);
           undoStack.length = 0;
           saveBase();
+          syncShapeUI();
           setTimeout(function () { showMsg("Welcome back! We kept your unfinished doodle and words. ✨", "info"); }, 0);
         };
         dimg.src = draftImg;
       }
     }
   } catch (e) { /* draft restore is best-effort */ }
+
+  // ---- page-shape selector (2027-01-01, Steve): the canvas used to inherit whatever
+  // shape the last loaded picture had. Now the artist picks: Standard (the classic
+  // wide page), Tall for characters, Extra wide for backgrounds, Square for even
+  // pages. Picking a shape starts a fresh page in that shape; custom shapes from a
+  // photo, crop, or a loaded gallery picture show as "custom".
+  var PAGESHAPES = { standard: [1024, 640], tall: [640, 1024], wide: [1280, 720], square: [1024, 1024] };
+  function shapeOfDims(w, h) {
+    for (var k in PAGESHAPES) if (PAGESHAPES[k][0] === w && PAGESHAPES[k][1] === h) return k;
+    return ""; // custom dims from a photo, crop, or a loaded gallery picture
+  }
+  function syncShapeUI() {
+    var sel = document.getElementById("pageShape");
+    if (sel) sel.value = shapeOfDims(W, H);
+  }
+  function setPageShape(key) {
+    var dims = PAGESHAPES[key];
+    if (!dims || (dims[0] === W && dims[1] === H)) return;
+    if (undoStack.length > 0 && !confirm("Start a fresh page in this shape? Your current drawing will be erased.")) { syncShapeUI(); return; }
+    W = dims[0]; H = dims[1];
+    pad.width = W; pad.height = H;
+    ctx = pad.getContext("2d", { willReadFrequently: false });
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    undoStack.length = 0;
+    if (cropMode) { cropBase = null; cropRect = null; setCropUI(false); }
+    saveBase();
+    scheduleDraftSave();
+    syncShapeUI();
+    var shapeWords = { standard: "standard", tall: "tall", wide: "extra wide", square: "square" };
+    setTimeout(function () { showMsg("Fresh " + shapeWords[key] + " page — ready to draw!", "info"); }, 0);
+  }
+  document.getElementById("pageShape").addEventListener("change", function () { if (this.value) setPageShape(this.value); });
+  syncShapeUI();
 
   // ---- crop: drag a box, keep only that part (2026-12-18, Steve) ----
   var cropMode = false, cropBase = null, cropStart = null, cropRect = null;
@@ -554,6 +610,7 @@
     undoStack.length = 0; // dims changed; old snapshots no longer match
     ctx.drawImage(tmp, 0, 0);
     setCropUI(false); cropRect = null; cropBase = null;
+    syncShapeUI();
     showMsg("Cropped! ✂️", "info");
   });
   // crop-mode pointer handling intercepts normal drawing
@@ -757,7 +814,7 @@
           document.getElementById("rmsg").className = "msg";
         }
         attachVoiceAuto(res.j.id); // sound recording made in the draw stage attaches to the new doodle (2026-12-30)
-        try { localStorage.removeItem("da_draft"); } catch (e) {} // submitted — the draft has served its purpose
+        try { localStorage.removeItem("da_draft2"); } catch (e) {} // submitted — the draft has served its purpose
       } else {
         resultImg.removeAttribute("src");
         // Show the error on the DRAW panel — rmsg lives in the hidden result
@@ -1003,6 +1060,7 @@
     try { img = pad.toDataURL("image/png"); } catch (e) {}
     return {
       img: img, w: W, h: H,
+      src: editDraftSrc, // "edit:<id>" when this draft came from a gallery Update load
       name: document.getElementById("creationName").value,
       type: document.getElementById("thingType").value,
       filter: aiFilter.value,
@@ -1015,14 +1073,14 @@
     try {
       var d = draftData();
       try {
-        localStorage.setItem("da_draft", JSON.stringify(d));
+        localStorage.setItem("da_draft2", JSON.stringify(d));
       } catch (e1) {
         // big photo bases can overflow localStorage as PNG — retry as a JPEG copy
         try {
           var jc = document.createElement("canvas"); jc.width = W; jc.height = H;
           jc.getContext("2d").drawImage(pad, 0, 0);
           d.img = jc.toDataURL("image/jpeg", 0.85);
-          localStorage.setItem("da_draft", JSON.stringify(d));
+          localStorage.setItem("da_draft2", JSON.stringify(d));
         } catch (e2) { /* still too big — skip the picture, keep it memory-only */ }
       }
     } catch (e) {}
@@ -1034,8 +1092,9 @@
   }
   // restore the saved fields (the picture was restored earlier, right after boot)
   try {
-    var __draft2 = JSON.parse(localStorage.getItem("da_draft") || "null");
-    if (__draft2 && !new URLSearchParams(location.search).get("edit")) {
+    var __draft2 = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+    var __borrowed2 = __draft2 && __draft2.src && String(__draft2.src).indexOf("edit:") === 0;
+    if (__draft2 && !__borrowed2 && !new URLSearchParams(location.search).get("edit")) {
       if (__draft2.name) document.getElementById("creationName").value = __draft2.name;
       if (__draft2.type) document.getElementById("thingType").value = __draft2.type;
       if (__draft2.filter) aiFilter.value = __draft2.filter;
