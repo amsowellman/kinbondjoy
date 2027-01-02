@@ -152,7 +152,13 @@ loadMeta().then(function (m) {
     // and ate the scenery). Key only things that float: characters, items, props.
     var bgType = (meta[s.id] && meta[s.id].type) || "";
     var keyed = !(bgType === "level" || bgType === "story" || bgType === "prop" || bgType === "platform");
-    return loadImageAny(s.id, s.kind, keyed).then(function (img) { imgs[imgKey(s)] = img; }).catch(function () {});
+    var steps2 = [loadImageAny(s.id, s.kind, keyed).then(function (img) { imgs[imgKey(s)] = img; })];
+    if ((bgType === "story" || bgType === "platform") && s.kind !== "doodle") {
+      // level paints live on the ink drawing - always have it for the scan
+      // (the magic render restyles the paint colors into art)
+      steps2.push(loadImage(s.id, "doodle").then(function (img) { imgs[s.id + "|doodle"] = img; }));
+    }
+    return Promise.all(steps2).catch(function () {});
   });
   return Promise.all(steps);
 }).then(function () {
@@ -235,7 +241,7 @@ function typeLabel(t) {
     item: "Item", level: "Story", story: "Story", prop: "Story", other: "Something else" }[t] || "Creation";
 }
 function typeCat(t) {
-  if (t === "platform") return "platform"; // 2026-12-28 (Steve): stuff to jump on - shape-scanned into the hop course
+  if (t === "platform") return "bg"; // 2027-01-01 (Steve): collapsed into Story - its paints build the level
   if (t === "pc") return "pc";
   if (t === "npc" || t === "enemy" || t === "char") return "char";
   if (t === "level" || t === "story" || t === "prop") return "bg";
@@ -277,6 +283,8 @@ function scanPlatforms(img) {
             var cur = q.pop();
             var cx = cur % W, cy = (cur - cx) / W;
             count++; sx += cx; sy += cy;
+            if (cy > maxy) maxy = cy;
+            if (cy < miny) miny = cy;
             if (cx < minx) minx = cx;
             if (cx > maxx) maxx = cx;
             if (cy < miny) miny = cy;
@@ -329,7 +337,9 @@ function scanPlatforms(img) {
     }
     pblobs.sort(function (a, b) { return a.x0 - b.x0; });
     if (pblobs.length > 12) pblobs = pblobs.slice(0, 12);
-    var spawn = (startBlob && startBlob.count >= 6) ? { x: startBlob.x, y: startBlob.y } : null;
+    // spawn at the BOTTOM of the green blob: a squiggle, dot or line all work -
+    // the player begins at the lowest point the kid marked
+    var spawn = (startBlob && startBlob.count >= 6) ? { x: startBlob.x, y: startBlob.y1 } : null;
     return { blobs: pblobs, W: W, H: H, spawn: spawn };
   } catch (e) { return null; }
 }
@@ -390,7 +400,7 @@ function buildWorld() {
       if (t === "enemy") enemies.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
       else sideChars.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
     } else if (cat === "bg") {
-      if (t === "level") {
+      if (t === "level" || t === "platform") {
         // the Background is always the MAIN scenery (2026-12-30, Steve: the story
         // song used to steal the big slot when it was checked first)
         if (!levelUsed) { bgLevel = { id: s.id, img: img, name: nm }; levelUsed = true; }
@@ -446,11 +456,18 @@ function buildWorld() {
     // 2027-01-01, Steve: the story drawing carries the special paints -
     // platform paint builds the hop course, start paint marks the spawn.
     // No paints = the standard course, so nobody falls into an abyss.
-    scanned = scanPlatforms(bgLevel.img);
+    // The scan always reads the INK drawing; the magic render restyles the
+    // paints into art, so it can never be the scan source.
+    var scanImg = imgs[bgLevel.id + "|doodle"] || bgLevel.img;
+    scanned = scanPlatforms(scanImg);
     if (scanned && scanned.blobs.length >= 1) {
       world.platforms = buildScannedCourse(scanned, world);
       world.platformCourseName = bgLevel.name || "Story";
       spawnAt = scanned.spawn || null;
+      bgLevel.img = scanImg; // WYSIWYG: the painted ground is visible as ground
+      if (world.bgLevels) world.bgLevels = world.bgLevels.map(function (bl) {
+        var d2 = imgs[bl.id + "|doodle"]; return d2 ? { id: bl.id, img: d2, name: bl.name } : bl;
+      });
     }
   }
   if (!scanned) {
