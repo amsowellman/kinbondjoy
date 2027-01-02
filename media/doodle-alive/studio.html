@@ -139,7 +139,6 @@
             <option value="pc">🦸 Playable character</option>
             <option value="char">🧙 Other character</option>
             <option value="item">📦 Item</option>
-            <option value="platform">🟫 Platform — stuff to jump on</option>
             <option value="story">📖 Story</option>
             <option value="other">✨ Something else</option>
           </select>
@@ -228,6 +227,7 @@
 
   // ---- UI build ----
   var swBox = document.getElementById("swatches");
+  var PAINT_PLATFORM = "#c1148c", PAINT_START = "#00e676";
   COLORS.forEach(function (c, i) {
     var s = document.createElement("div");
     s.className = "sw" + (i === 0 ? " sel" : "");
@@ -235,6 +235,24 @@
     s.title = c;
     s.addEventListener("click", function () {
       color = c; eraser = false;
+      document.getElementById("eraser").classList.remove("sel");
+      [].forEach.call(swBox.children, function (el) { el.classList.remove("sel"); });
+      s.classList.add("sel");
+    });
+    swBox.appendChild(s);
+  });
+  // special level paints (2027-01-01, Steve): draw the ground and the start
+  // spot of your story - the Sandbox reads these two colors and builds the
+  // level from them. Exact colors matter, so they get their own swatches.
+  [["#c1148c", "🟫 Platform ground — draw the platforms of your level with this paint"],
+   ["#00e676", "🚩 Start — draw one dot of this where the player begins"]].forEach(function (pd) {
+    var s = document.createElement("div");
+    s.className = "sw";
+    s.style.background = pd[0];
+    s.style.boxShadow = "0 0 0 3px #ffd66b";
+    s.title = pd[1];
+    s.addEventListener("click", function () {
+      color = pd[0]; eraser = false;
       document.getElementById("eraser").classList.remove("sel");
       [].forEach.call(swBox.children, function (el) { el.classList.remove("sel"); });
       s.classList.add("sel");
@@ -1117,7 +1135,7 @@
     // ground line plus a green START dot on a blank canvas - green = where the
     // player begins, black = solid ground to jump on.
     try {
-      if (this.value === "platform") {
+      if (this.value === "story") {
         var pc = document.getElementById("pad");
         var px = pc.getContext("2d");
         var blank = true;
@@ -1129,17 +1147,14 @@
         } catch (e) { blank = false; } // photo-tainted canvas = definitely not blank
         if (blank) {
           var gy2 = pc.height - 70;
-          px.fillStyle = "#1a1a1a";
-          px.fillRect(50, gy2, 190, 12);
-          px.fillStyle = "#2a9d3a";
-          px.beginPath(); px.arc(80, gy2 - 26, 20, 0, 7); px.fill();
-          px.fillStyle = "#ffffff"; px.font = "bold 12px sans-serif"; px.textAlign = "center";
-          px.fillText("START", 80, gy2 - 22);
-          px.fillStyle = "#2a9d3a"; px.font = "bold 15px sans-serif"; px.textAlign = "left";
-          px.fillText("start here", 110, gy2 - 30);
-          px.textAlign = "center";
+          px.fillStyle = "#c1148c"; // platform paint: the ground line of the level
+          px.fillRect(50, gy2, 190, 14);
+          px.fillStyle = "#00e676"; // start paint: where the player begins
+          px.beginPath(); px.arc(80, gy2 - 28, 20, 0, 7); px.fill();
+          px.fillStyle = "#003a1f"; px.font = "bold 12px sans-serif"; px.textAlign = "center";
+          px.fillText("START", 80, gy2 - 24);
         }
-        showMsg("🟫 Platform: draw black lines and shapes — that becomes the solid ground you jump on! The green dot is where you start.", "info");
+        showMsg("📖 Story: draw your world! Use the 🟫 magenta paint for ground to jump on and the 🟢 green paint dot for where the player starts — the Sandbox builds your level from those!", "info");
       }
     } catch (e) {}
     scheduleDraftSave();

@@ -244,93 +244,93 @@ function typeCat(t) {
 }
 
 function scanPlatforms(img) {
-  // v3 (2027-01-01, Steve): ANY non-white ink is solid ground (black lines are
-  // what kids draw - colored markers count too). A vivid-green START dot is the
-  // spawn point: its blob is removed from the platforms and returned as spawn.
+  // v4 (2027-01-01, Steve): the story drawing carries two SPECIAL paints -
+  //   platform paint #C1148C (magenta) = solid ground you jump on
+  //   start paint    #00E676 (spring green) = where the player begins
+  // Everything else in the drawing is scenery. No paints = no scanned course
+  // (the standard one is used, so nobody falls into an abyss).
   try {
     var W = 160, H = Math.max(40, Math.round(W * img.height / img.width));
     if (H > 400) { H = 400; }
     var c = document.createElement("canvas"); c.width = W; c.height = H;
     var x = c.getContext("2d");
-    x.fillStyle = "#ffffff"; x.fillRect(0, 0, W, H); // transparent PNGs read as paper
+    x.fillStyle = "#ffffff"; x.fillRect(0, 0, W, H);
     x.drawImage(img, 0, 0, W, H);
     var d = x.getImageData(0, 0, W, H).data;
-    var solid = new Uint8Array(W * H);
-    var green = new Uint8Array(W * H);
+    var pMask = new Uint8Array(W * H), sMask = new Uint8Array(W * H);
     for (var i = 0; i < W * H; i++) {
       var a = d[i * 4 + 3];
       var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
       if (a <= 110) continue;
-      if (r > 235 && g > 235 && b > 235) continue; // paper
-      solid[i] = 1;
-      if (g > 100 && g > r + 25 && g > b + 25) green[i] = 1; // START-dot green
+      if (r > 170 && r < 235 && g < 80 && b > 90 && b < 200) pMask[i] = 1;   // platform paint #C1148C
+      if (r < 70 && g > 175 && b > 70 && b < 175) sMask[i] = 1;              // start paint #00E676
     }
-    var seen = new Uint8Array(W * H), blobs = [], spawn = null;
-    // largest green blob = the START marker (removed from the ground mask)
-    var gseen = new Uint8Array(W * H), best = null;
-    for (var gy = 0; gy < H; gy++) {
-      for (var gx = 0; gx < W; gx++) {
-        var gi = gy * W + gx;
-        if (!green[gi] || gseen[gi]) continue;
-        var q = [gi]; gseen[gi] = 1;
-        var count = 0, sx = 0, sy = 0;
-        while (q.length) {
-          var cur = q.pop();
-          var cx = cur % W, cy = (cur - cx) / W;
-          count++; sx += cx; sy += cy;
-          var cands = [];
-          if (cx > 0) cands.push(cur - 1);
-          if (cx < W - 1) cands.push(cur + 1);
-          if (cy > 0) cands.push(cur - W);
-          if (cy < H - 1) cands.push(cur + W);
-          for (var k = 0; k < cands.length; k++) {
-            var nn = cands[k];
-            if (!green[nn] || gseen[nn]) continue;
-            gseen[nn] = 1; q.push(nn);
+    function biggest(mask) {
+      var seen = new Uint8Array(W * H), best = null;
+      for (var yy = 0; yy < H; yy++) {
+        for (var xx = 0; xx < W; xx++) {
+          var idx = yy * W + xx;
+          if (!mask[idx] || seen[idx]) continue;
+          var q = [idx]; seen[idx] = 1;
+          var count = 0, sx = 0, sy = 0, minx = xx, maxx = xx, miny = yy, maxy = yy;
+          while (q.length) {
+            var cur = q.pop();
+            var cx = cur % W, cy = (cur - cx) / W;
+            count++; sx += cx; sy += cy;
+            if (cx < minx) minx = cx;
+            if (cx > maxx) maxx = cx;
+            if (cy < miny) miny = cy;
+            if (cy > maxy) maxy = cy;
+            var cands = [];
+            if (cx > 0) cands.push(cur - 1);
+            if (cx < W - 1) cands.push(cur + 1);
+            if (cy > 0) cands.push(cur - W);
+            if (cy < H - 1) cands.push(cur + W);
+            for (var k = 0; k < cands.length; k++) {
+              var nn = cands[k];
+              if (!mask[nn] || seen[nn]) continue;
+              seen[nn] = 1; q.push(nn);
+            }
+          }
+          if (!best || count > best.count) best = { count: count, x: sx / count, y: sy / count, x0: minx, x1: maxx, y0: miny, y1: maxy };
+        }
+      }
+      return best;
+    }
+    var startBlob = biggest(sMask);
+    var pblobs = [], pseen = new Uint8Array(W * H);
+    for (var py = 0; py < H; py++) {
+      for (var pxx = 0; pxx < W; pxx++) {
+        var pidx = py * W + pxx;
+        if (!pMask[pidx] || pseen[pidx]) continue;
+        var pq = [pidx]; pseen[pidx] = 1;
+        var pcount = 0, pminx = pxx, pmaxx = pxx, pminy = py, pmaxy = py;
+        while (pq.length) {
+          var pcur = pq.pop();
+          var pcx = pcur % W, pcy = (pcur - pcx) / W;
+          pcount++;
+          if (pcx < pminx) pminx = pcx;
+          if (pcx > pmaxx) pmaxx = pcx;
+          if (pcy < pminy) pminy = pcy;
+          if (pcy > pmaxy) pmaxy = pcy;
+          var pcands = [];
+          if (pcx > 0) pcands.push(pcur - 1);
+          if (pcx < W - 1) pcands.push(pcur + 1);
+          if (pcy > 0) pcands.push(pcur - W);
+          if (pcy < H - 1) pcands.push(pcur + W);
+          for (var pk = 0; pk < pcands.length; pk++) {
+            var pnn = pcands[pk];
+            if (!pMask[pnn] || pseen[pnn]) continue;
+            pseen[pnn] = 1; pq.push(pnn);
           }
         }
-        if (!best || count > best.count) best = { count: count, x: sx / count, y: sy / count };
+        if (pcount >= 12 && pmaxx - pminx >= 4) pblobs.push({ x0: pminx, x1: pmaxx, y0: pminy, y1: pmaxy, count: pcount });
       }
     }
-    if (best && best.count >= 6) {
-      spawn = { x: best.x, y: best.y };
-      // cut the marker out of the ground mask so it does not become a platform
-      var rad = Math.ceil(Math.sqrt(best.count) / 2) + 2;
-      var mx0 = Math.max(0, Math.round(best.x - rad)), mx1 = Math.min(W - 1, Math.round(best.x + rad));
-      var my0 = Math.max(0, Math.round(best.y - rad)), my1 = Math.min(H - 1, Math.round(best.y + rad));
-      for (var yy2 = my0; yy2 <= my1; yy2++) for (var xx2 = mx0; xx2 <= mx1; xx2++) solid[yy2 * W + xx2] = 0;
-    }
-    for (var yy = 0; yy < H; yy++) {
-      for (var xx = 0; xx < W; xx++) {
-        var idx0 = yy * W + xx;
-        if (!solid[idx0] || seen[idx0]) continue;
-        var q2 = [idx0]; seen[idx0] = 1;
-        var count2 = 0, minx = xx, maxx = xx, miny = yy, maxy = yy;
-        while (q2.length) {
-          var cur2 = q2.pop();
-          var cx2 = cur2 % W, cy2 = (cur2 - cx2) / W;
-          count2++;
-          if (cx2 < minx) minx = cx2;
-          if (cx2 > maxx) maxx = cx2;
-          if (cy2 < miny) miny = cy2;
-          if (cy2 > maxy) maxy = cy2;
-          var cands2 = [];
-          if (cx2 > 0) cands2.push(cur2 - 1);
-          if (cx2 < W - 1) cands2.push(cur2 + 1);
-          if (cy2 > 0) cands2.push(cur2 - W);
-          if (cy2 < H - 1) cands2.push(cur2 + W);
-          for (var k2 = 0; k2 < cands2.length; k2++) {
-            var nn2 = cands2[k2];
-            if (!solid[nn2] || seen[nn2]) continue;
-            seen[nn2] = 1; q2.push(nn2);
-          }
-        }
-        if (count2 >= 14 && maxx - minx >= 4) blobs.push({ x0: minx, x1: maxx, y0: miny, y1: maxy, count: count2 });
-      }
-    }
-    blobs.sort(function (a, b) { return a.x0 - b.x0; });
-    if (blobs.length > 12) blobs = blobs.slice(0, 12);
-    return { blobs: blobs, W: W, H: H, spawn: spawn };
+    pblobs.sort(function (a, b) { return a.x0 - b.x0; });
+    if (pblobs.length > 12) pblobs = pblobs.slice(0, 12);
+    var spawn = (startBlob && startBlob.count >= 6) ? { x: startBlob.x, y: startBlob.y } : null;
+    return { blobs: pblobs, W: W, H: H, spawn: spawn };
   } catch (e) { return null; }
 }
 
@@ -429,20 +429,15 @@ function buildWorld() {
   // course, with their picture as the world wallpaper. Nobody's drawing fails.
   var py = world.groundY;
   var scanned = null, spawnAt = null;
-  if (platformSel) {
-    // always scan the INK drawing (the original), whichever checkbox the kid
-    // ticked - the magic render's soft washes do not scan reliably
-    var scanImg = imgs[platformSel.id + "|doodle"] || platformSel.img;
-    scanned = scanPlatforms(scanImg);
+  if (bgLevel) {
+    // 2027-01-01, Steve: the story drawing carries the special paints -
+    // platform paint builds the hop course, start paint marks the spawn.
+    // No paints = the standard course, so nobody falls into an abyss.
+    scanned = scanPlatforms(bgLevel.img);
     if (scanned && scanned.blobs.length >= 1) {
       world.platforms = buildScannedCourse(scanned, world);
-      world.platformCourseName = platformSel.name || "Platform";
+      world.platformCourseName = bgLevel.name || "Story";
       spawnAt = scanned.spawn || null;
-    } else {
-      // mural fallback (2027-01-01, Steve): their drawing becomes the scenery
-      // and the ground beneath stays walkable - no borrowed default course
-      world.bgWallpaper = scanImg;
-      scanned = null;
     }
   }
   if (!scanned) {
