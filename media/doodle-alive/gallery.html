@@ -161,11 +161,11 @@
 </div>
 <div class="jumprow">
   <span class="jumplabel">🔢 Jump to #:</span>
-  <div class="jslot"><label for="jump_pc">🧥 Playable character</label><input id="jump_pc" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_char">🧙 Other character</label><input id="jump_char" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_item">🎒 Item</label><input id="jump_item" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_platform">🧫 Platform</label><input id="jump_platform" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_story">📖 Story</label><input id="jump_story" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_pc">🧥 Playable characters</label><input id="jump_pc" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_char">🧙 Other characters</label><input id="jump_char" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_item">🎒 Items</label><input id="jump_item" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_platform">🧫 Platforms</label><input id="jump_platform" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_story">📖 Stories</label><input id="jump_story" type="number" min="1" inputmode="numeric" placeholder="#"></div>
   <button id="jumpGo">➕ Add to Sandbox</button>
 </div>
 <p class="jumpmsg" id="jumpMsg"></p>
@@ -602,15 +602,23 @@ function jumpToPage(pi) {
 var viewMode = "cards", activeFilter = "all", thumbPage = 0, THUMB_PER = 24;
 var walkDone = false; // true once the full gallery walk finishes — drives the thumbs loading placeholder
 var allItems = [];
-try { viewMode = localStorage.getItem("da_view") || "cards"; activeFilter = localStorage.getItem("da_filter") || "all"; } catch (e) {}
+try {
+    viewMode = localStorage.getItem("da_view") || "cards";
+    activeFilter = localStorage.getItem("da_filter") || "all";
+    if (["all", "pc", "char", "item", "platform", "story"].indexOf(activeFilter) < 0) activeFilter = "all";
+  } catch (e) {}
 if (viewMode !== "thumbs") viewMode = "cards";
-var CAT_LABELS = { all: "All", char: "Characters", story: "Story", item: "Items", other: "Other", platform: "Platforms" };
+// 2027-01-01, Steve: five categories everywhere, in the Sandbox's order —
+// Playable characters, Other characters, Items, Platforms, Stories. The old
+// merged "Characters" chip and the loose "Other" chip are gone.
+var CAT_LABELS = { all: "All", pc: "Playable characters", char: "Other characters", item: "Items", platform: "Platforms", story: "Stories" };
 function catOf(t) {
+  if (t === "pc") return "pc";
   if (t === "platform") return "platform";
-  if (t === "pc" || t === "char" || t === "npc" || t === "enemy") return "char";
+  if (t === "char" || t === "npc" || t === "enemy" || t === "other") return "char";
   if (t === "item") return "item";
   if (t === "level" || t === "story" || t === "prop") return "story";
-  return "other";
+  return "char"; // unlabeled doodles sit with Other characters in the filters
 }
 function filteredItems() {
   return allItems.filter(function (it) { return activeFilter === "all" || catOf(it.type) === activeFilter; });
@@ -618,10 +626,10 @@ function filteredItems() {
 function renderChips() {
   var box = document.getElementById("filterChips");
   if (!box) return;
-  var counts = { all: allItems.length, char: 0, story: 0, item: 0, other: 0, platform: 0 };
+  var counts = { all: allItems.length, pc: 0, char: 0, item: 0, platform: 0, story: 0 };
   allItems.forEach(function (it) { counts[catOf(it.type)]++; });
   box.innerHTML = "";
-  ["all", "char", "story", "item", "other", "platform"].forEach(function (c) {
+  ["all", "pc", "char", "item", "platform", "story"].forEach(function (c) {
     if (c !== "all" && !counts[c]) return; // hide empty categories
     var b = document.createElement("button");
     b.className = "chip" + (activeFilter === c ? " on" : "");
@@ -653,14 +661,14 @@ function showItem(it, kind) { // shared dialog fill — same fields the card vie
 // adding another of the same kind REPLACES what is in that slot. Unlabeled
 // doodles default to the Playable character slot.
 var JUMP_SLOTS = ["jump_pc", "jump_char", "jump_item", "jump_platform", "jump_story"];
-var SLOT_LABELS = { jump_pc: "the 🧥 Playable character slot", jump_char: "the 🧙 Other character slot",
-  jump_item: "the 🎒 Item slot", jump_platform: "the 🧫 Platform slot", jump_story: "the 📖 Story slot" };
+var SLOT_LABELS = { jump_pc: "the 🧥 Playable characters slot", jump_char: "the 🧙 Other characters slot",
+  jump_item: "the 🎒 Items slot", jump_platform: "the 🧫 Platforms slot", jump_story: "the 📖 Stories slot" };
 function slotForType(t) {
-  if (t === "char" || t === "npc" || t === "enemy") return "jump_char";
+  if (t === "char" || t === "npc" || t === "enemy" || t === "other") return "jump_char";
   if (t === "item") return "jump_item";
   if (t === "platform") return "jump_platform";
   if (t === "level" || t === "story" || t === "prop") return "jump_story";
-  return "jump_pc"; // unlabeled doodles default to Playable character (Steve 2027-01-01)
+  return "jump_pc"; // only truly unlabeled doodles default to Playable character (Steve 2027-01-01)
 }
 function selectThumbForSandbox(it) {
   sandNums[it.id] = it.num || sandNums[it.id] || null;
