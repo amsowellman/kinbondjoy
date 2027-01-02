@@ -301,15 +301,19 @@ function scanPlatforms(img) {
 
 function buildScannedCourse(scan, world) {
   // Blob bounding boxes become platform rectangles, left to right in the kid's
-  // drawing order, with vertical position preserved (high ink = high platform).
-  // Gap enforcement keeps every jump reachable.
+  // drawing order. Vertical layout is preserved RELATIVE to the lowest blob
+  // (which lands just above the ground, always reachable) - a kid who draws
+  // everything high on the paper still gets a playable climb, not a sky course.
   var out = [];
   var spanX = world.w - 1000;
+  var cys = scan.blobs.map(function (b) { return (b.y0 + b.y1) / 2 / scan.H; });
+  var cyMin = Math.min.apply(null, cys), cySpan = Math.max(0.05, Math.max.apply(null, cys) - cyMin);
   scan.blobs.forEach(function (b) {
     var relW = (b.x1 - b.x0 + 1) / scan.W;
     var pw = Math.max(150, Math.min(430, Math.round(relW * 3400)));
     var cy = (b.y0 + b.y1) / 2 / scan.H;
-    var py2 = world.groundY - 70 - Math.round((1 - cy) * 380);
+    var climb = (1 - (cy - cyMin) / cySpan); // 0 = lowest blob, 1 = highest
+    var py2 = world.groundY - 60 - Math.round(climb * 240); // <=300 above ground: jump/jetpack reachable
     var px = 500 + Math.round((b.x0 / scan.W) * spanX);
     px = Math.max(430, Math.min(world.w - 480, px));
     var ph = Math.max(26, Math.min(46, Math.round((b.y1 - b.y0 + 1) / scan.H * 320)));
