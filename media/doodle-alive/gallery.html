@@ -161,11 +161,10 @@
 </div>
 <div class="jumprow">
   <span class="jumplabel">🔢 Jump to #:</span>
-  <div class="jslot"><label for="jump_pc">🧥 Playable characters</label><input id="jump_pc" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_char">🧙 Other characters</label><input id="jump_char" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_item">🎒 Items</label><input id="jump_item" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_platform">🧫 Platforms</label><input id="jump_platform" type="number" min="1" inputmode="numeric" placeholder="#"></div>
-  <div class="jslot"><label for="jump_story">📖 Stories</label><input id="jump_story" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_pc">🧥 Playable character</label><input id="jump_pc" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_char">🧙 Other character</label><input id="jump_char" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_item">🎒 Item</label><input id="jump_item" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_story">📖 Story</label><input id="jump_story" type="number" min="1" inputmode="numeric" placeholder="#"></div>
   <button id="jumpGo">➕ Add to Sandbox</button>
 </div>
 <p class="jumpmsg" id="jumpMsg"></p>
@@ -213,7 +212,7 @@ function updateSandCount() {
 document.getElementById("jumpGo").addEventListener("click", function () {
   var msg = document.getElementById("jumpMsg");
   var nums = [];
-  ["jump_pc","jump_char","jump_item","jump_platform","jump_story"].forEach(function (k) {
+  ["jump_pc","jump_char","jump_item","jump_story"].forEach(function (k) {
     var v = parseInt(document.getElementById(k).value, 10);
     if (Number.isFinite(v) && v > 0) nums.push(v);
   });
@@ -253,7 +252,7 @@ var sandNums = {}; // id -> doodle number, so Sandbox limit alerts can name the 
 // Sandbox team limits (2026-12-30, Steve): one hero + one other character + one
 // background or story per run — items and scenery decorations are unlimited.
 function sandCat(t) {
-  if (t === "platform") return "platform";
+  if (t === "platform") return "story"; // platform collapsed into Story (2027-01-01, Steve)
   if (t === "pc" || t === "npc" || t === "enemy" || t === "char") return "char";
   if (t === "level" || t === "story" || t === "prop") return "story"; // background + story song merged into Story (2026-12-30, Steve)
   return "other";
@@ -272,7 +271,7 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
   });
   var catById = {};
   picks.forEach(function (p) { catById[p.id] = sandCat(p.type); });
-  var counts = { char: 0, story: 0, platform: 0 };
+  var counts = { char: 0, story: 0 };
   Object.keys(catById).forEach(function (id) {
     var c = catById[id];
     if (counts[c] !== undefined) counts[c]++;
@@ -287,10 +286,6 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
   }
   var noNums = picks.some(function (p) { return !p.num; });
   var numTail = noNums ? " (one of the picks has no number — it counts toward the same limit)" : "";
-  if (counts.platform > 1) {
-    alert(numList(function (p) { return sandCat(p.type) === "platform"; }) + " are both Platform — stuff to jump on 🧫. Only one platform course is allowed: the Sandbox builds its jumping course from a single platform doodle. (Uncheck one to make room.)" + numTail);
-    return;
-  }
   var pcPicks = picks.filter(function (p) { return p.type === "pc"; });
   if (pcPicks.length > 1) {
     alert(numList(function (p) { return p.type === "pc"; }) + " are both Playable characters 🧥. Only one hero is allowed — the other can join as a friend if you change its kind, or uncheck one to make room." + numTail);
@@ -605,16 +600,17 @@ var allItems = [];
 try {
     viewMode = localStorage.getItem("da_view") || "cards";
     activeFilter = localStorage.getItem("da_filter") || "all";
-    if (["all", "pc", "char", "item", "platform", "story"].indexOf(activeFilter) < 0) activeFilter = "all";
+    if (["all", "pc", "char", "item", "story"].indexOf(activeFilter) < 0) activeFilter = "all";
   } catch (e) {}
 if (viewMode !== "thumbs") viewMode = "cards";
-// 2027-01-01, Steve: five categories everywhere, in the Sandbox's order —
-// Playable characters, Other characters, Items, Platforms, Stories. The old
+// 2027-01-01, Steve: four categories everywhere, in the Sandbox's order —
+// Playable character, Other character, Item, Story. Platforms collapsed into
+// Story (their paints build the level inside a story drawing now). The old
 // merged "Characters" chip and the loose "Other" chip are gone.
-var CAT_LABELS = { all: "All", pc: "Playable characters", char: "Other characters", item: "Items", platform: "Platforms", story: "Stories" };
+var CAT_LABELS = { all: "All", pc: "Playable character", char: "Other character", item: "Item", story: "Story" };
 function catOf(t) {
   if (t === "pc") return "pc";
-  if (t === "platform") return "platform";
+  if (t === "platform") return "story";
   if (t === "char" || t === "npc" || t === "enemy" || t === "other") return "char";
   if (t === "item") return "item";
   if (t === "level" || t === "story" || t === "prop") return "story";
@@ -626,10 +622,10 @@ function filteredItems() {
 function renderChips() {
   var box = document.getElementById("filterChips");
   if (!box) return;
-  var counts = { all: allItems.length, pc: 0, char: 0, item: 0, platform: 0, story: 0 };
+  var counts = { all: allItems.length, pc: 0, char: 0, item: 0, story: 0 };
   allItems.forEach(function (it) { counts[catOf(it.type)]++; });
   box.innerHTML = "";
-  ["all", "pc", "char", "item", "platform", "story"].forEach(function (c) {
+  ["all", "pc", "char", "item", "story"].forEach(function (c) {
     if (c !== "all" && !counts[c]) return; // hide empty categories
     var b = document.createElement("button");
     b.className = "chip" + (activeFilter === c ? " on" : "");
@@ -660,13 +656,13 @@ function showItem(it, kind) { // shared dialog fill — same fields the card vie
 // A thumbnail tap (or a typed number) fills the slot matching the doodle's kind;
 // adding another of the same kind REPLACES what is in that slot. Unlabeled
 // doodles default to the Playable character slot.
-var JUMP_SLOTS = ["jump_pc", "jump_char", "jump_item", "jump_platform", "jump_story"];
-var SLOT_LABELS = { jump_pc: "the 🧥 Playable characters slot", jump_char: "the 🧙 Other characters slot",
-  jump_item: "the 🎒 Items slot", jump_platform: "the 🧫 Platforms slot", jump_story: "the 📖 Stories slot" };
+var JUMP_SLOTS = ["jump_pc", "jump_char", "jump_item", "jump_story"];
+var SLOT_LABELS = { jump_pc: "the 🧥 Playable character slot", jump_char: "the 🧙 Other character slot",
+  jump_item: "the 🎒 Item slot", jump_story: "the 📖 Story slot" };
 function slotForType(t) {
   if (t === "char" || t === "npc" || t === "enemy" || t === "other") return "jump_char";
   if (t === "item") return "jump_item";
-  if (t === "platform") return "jump_platform";
+  if (t === "platform") return "jump_story"; // platform collapsed into Story (2027-01-01, Steve)
   if (t === "level" || t === "story" || t === "prop") return "jump_story";
   return "jump_pc"; // only truly unlabeled doodles default to Playable character (Steve 2027-01-01)
 }
