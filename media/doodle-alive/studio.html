@@ -1112,7 +1112,38 @@
   photoInput.addEventListener("change", function () { setTimeout(saveDraft, 2500); }); // after the photo finishes placing
   descBox.addEventListener("input", scheduleDraftSave);
   document.getElementById("creationName").addEventListener("input", scheduleDraftSave);
-  document.getElementById("thingType").addEventListener("change", scheduleDraftSave);
+  document.getElementById("thingType").addEventListener("change", function () {
+    // Platform seeding (2027-01-01, Steve): choosing Platform draws a black
+    // ground line plus a green START dot on a blank canvas - green = where the
+    // player begins, black = solid ground to jump on.
+    try {
+      if (this.value === "platform") {
+        var pc = document.getElementById("pad");
+        var px = pc.getContext("2d");
+        var blank = true;
+        try {
+          var dd = px.getImageData(0, 0, pc.width, pc.height).data;
+          for (var i = 0; i < dd.length; i += 48) {
+            if (dd[i + 3] > 40 && !(dd[i] > 240 && dd[i + 1] > 240 && dd[i + 2] > 240)) { blank = false; break; }
+          }
+        } catch (e) { blank = false; } // photo-tainted canvas = definitely not blank
+        if (blank) {
+          var gy2 = pc.height - 70;
+          px.fillStyle = "#1a1a1a";
+          px.fillRect(50, gy2, 190, 12);
+          px.fillStyle = "#2a9d3a";
+          px.beginPath(); px.arc(80, gy2 - 26, 20, 0, 7); px.fill();
+          px.fillStyle = "#ffffff"; px.font = "bold 12px sans-serif"; px.textAlign = "center";
+          px.fillText("START", 80, gy2 - 22);
+          px.fillStyle = "#2a9d3a"; px.font = "bold 15px sans-serif"; px.textAlign = "left";
+          px.fillText("start here", 110, gy2 - 30);
+          px.textAlign = "center";
+        }
+        showMsg("🟫 Platform: draw black lines and shapes — that becomes the solid ground you jump on! The green dot is where you start.", "info");
+      }
+    } catch (e) {}
+    scheduleDraftSave();
+  });
   aiFilter.addEventListener("change", scheduleDraftSave);
   whiteBgBox.addEventListener("change", scheduleDraftSave);
 })();

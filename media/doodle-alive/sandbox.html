@@ -244,9 +244,9 @@ function typeCat(t) {
 }
 
 function scanPlatforms(img) {
-  // Downsample the drawing and find connected blobs of ink. Ink = opaque and
-  // (dark OR clearly colored) - markers, crayon and pencil all read as ink on
-  // white paper. Returns blob bounding boxes in downsampled grid units.
+  // v3 (2027-01-01, Steve): ANY non-white ink is solid ground (black lines are
+  // what kids draw - colored markers count too). A vivid-green START dot is the
+  // spawn point: its blob is removed from the platforms and returned as spawn.
   try {
     var W = 160, H = Math.max(40, Math.round(W * img.height / img.width));
     if (H > 400) { H = 400; }
@@ -256,29 +256,28 @@ function scanPlatforms(img) {
     x.drawImage(img, 0, 0, W, H);
     var d = x.getImageData(0, 0, W, H).data;
     var solid = new Uint8Array(W * H);
+    var green = new Uint8Array(W * H);
     for (var i = 0; i < W * H; i++) {
       var a = d[i * 4 + 3];
       var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
-      var lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      var sat = Math.max(r, g, b) - Math.min(r, g, b);
-      if (a > 120 && (lum < 205 || sat > 45)) solid[i] = 1;
+      if (a <= 110) continue;
+      if (r > 235 && g > 235 && b > 235) continue; // paper
+      solid[i] = 1;
+      if (g > 100 && g > r + 25 && g > b + 25) green[i] = 1; // START-dot green
     }
-    var seen = new Uint8Array(W * H);
-    var blobs = [];
-    for (var yy = 0; yy < H; yy++) {
-      for (var xx = 0; xx < W; xx++) {
-        var idx0 = yy * W + xx;
-        if (!solid[idx0] || seen[idx0]) continue;
-        var q = [idx0]; seen[idx0] = 1;
-        var count = 0, minx = xx, maxx = xx, miny = yy, maxy = yy;
+    var seen = new Uint8Array(W * H), blobs = [], spawn = null;
+    // largest green blob = the START marker (removed from the ground mask)
+    var gseen = new Uint8Array(W * H), best = null;
+    for (var gy = 0; gy < H; gy++) {
+      for (var gx = 0; gx < W; gx++) {
+        var gi = gy * W + gx;
+        if (!green[gi] || gseen[gi]) continue;
+        var q = [gi]; gseen[gi] = 1;
+        var count = 0, sx = 0, sy = 0;
         while (q.length) {
           var cur = q.pop();
           var cx = cur % W, cy = (cur - cx) / W;
-          count++;
-          if (cx < minx) minx = cx;
-          if (cx > maxx) maxx = cx;
-          if (cy < miny) miny = cy;
-          if (cy > maxy) maxy = cy;
+          count++; sx += cx; sy += cy;
           var cands = [];
           if (cx > 0) cands.push(cur - 1);
           if (cx < W - 1) cands.push(cur + 1);
@@ -286,16 +285,52 @@ function scanPlatforms(img) {
           if (cy < H - 1) cands.push(cur + W);
           for (var k = 0; k < cands.length; k++) {
             var nn = cands[k];
-            if (!solid[nn] || seen[nn]) continue;
-            seen[nn] = 1; q.push(nn);
+            if (!green[nn] || gseen[nn]) continue;
+            gseen[nn] = 1; q.push(nn);
           }
         }
-        if (count >= 14 && maxx - minx >= 4) blobs.push({ x0: minx, x1: maxx, y0: miny, y1: maxy, count: count });
+        if (!best || count > best.count) best = { count: count, x: sx / count, y: sy / count };
+      }
+    }
+    if (best && best.count >= 6) {
+      spawn = { x: best.x, y: best.y };
+      // cut the marker out of the ground mask so it does not become a platform
+      var rad = Math.ceil(Math.sqrt(best.count) / 2) + 2;
+      var mx0 = Math.max(0, Math.round(best.x - rad)), mx1 = Math.min(W - 1, Math.round(best.x + rad));
+      var my0 = Math.max(0, Math.round(best.y - rad)), my1 = Math.min(H - 1, Math.round(best.y + rad));
+      for (var yy2 = my0; yy2 <= my1; yy2++) for (var xx2 = mx0; xx2 <= mx1; xx2++) solid[yy2 * W + xx2] = 0;
+    }
+    for (var yy = 0; yy < H; yy++) {
+      for (var xx = 0; xx < W; xx++) {
+        var idx0 = yy * W + xx;
+        if (!solid[idx0] || seen[idx0]) continue;
+        var q2 = [idx0]; seen[idx0] = 1;
+        var count2 = 0, minx = xx, maxx = xx, miny = yy, maxy = yy;
+        while (q2.length) {
+          var cur2 = q2.pop();
+          var cx2 = cur2 % W, cy2 = (cur2 - cx2) / W;
+          count2++;
+          if (cx2 < minx) minx = cx2;
+          if (cx2 > maxx) maxx = cx2;
+          if (cy2 < miny) miny = cy2;
+          if (cy2 > maxy) maxy = cy2;
+          var cands2 = [];
+          if (cx2 > 0) cands2.push(cur2 - 1);
+          if (cx2 < W - 1) cands2.push(cur2 + 1);
+          if (cy2 > 0) cands2.push(cur2 - W);
+          if (cy2 < H - 1) cands2.push(cur2 + W);
+          for (var k2 = 0; k2 < cands2.length; k2++) {
+            var nn2 = cands2[k2];
+            if (!solid[nn2] || seen[nn2]) continue;
+            seen[nn2] = 1; q2.push(nn2);
+          }
+        }
+        if (count2 >= 14 && maxx - minx >= 4) blobs.push({ x0: minx, x1: maxx, y0: miny, y1: maxy, count: count2 });
       }
     }
     blobs.sort(function (a, b) { return a.x0 - b.x0; });
     if (blobs.length > 12) blobs = blobs.slice(0, 12);
-    return { blobs: blobs, W: W, H: H };
+    return { blobs: blobs, W: W, H: H, spawn: spawn };
   } catch (e) { return null; }
 }
 
@@ -393,14 +428,20 @@ function buildWorld() {
   // where the kid drew it. Fallback for drawings that do not scan: the standard
   // course, with their picture as the world wallpaper. Nobody's drawing fails.
   var py = world.groundY;
-  var scanned = null;
+  var scanned = null, spawnAt = null;
   if (platformSel) {
-    scanned = scanPlatforms(platformSel.img);
-    if (scanned && scanned.blobs.length >= 2) {
+    // always scan the INK drawing (the original), whichever checkbox the kid
+    // ticked - the magic render's soft washes do not scan reliably
+    var scanImg = imgs[platformSel.id + "|doodle"] || platformSel.img;
+    scanned = scanPlatforms(scanImg);
+    if (scanned && scanned.blobs.length >= 1) {
       world.platforms = buildScannedCourse(scanned, world);
       world.platformCourseName = platformSel.name || "Platform";
+      spawnAt = scanned.spawn || null;
     } else {
-      world.bgWallpaper = platformSel.img; // mural-style drawing becomes the scenery
+      // mural fallback (2027-01-01, Steve): their drawing becomes the scenery
+      // and the ground beneath stays walkable - no borrowed default course
+      world.bgWallpaper = scanImg;
       scanned = null;
     }
   }
@@ -415,6 +456,18 @@ function buildWorld() {
     { x: 3050, y: py - 150, w: 260, h: 26 },
     { x: 3450, y: py - 250, w: 220, h: 26 }
   ];
+  }
+  // spawn (2027-01-01, Steve): the green START dot marks where the player begins
+  if (spawnAt && world.player) {
+    var spanX2 = world.w - 1000;
+    var sxw = Math.max(60, Math.min(world.w - 120, 500 + Math.round((spawnAt.x / scanned.W) * spanX2)));
+    var syw = world.groundY - Math.round((1 - spawnAt.y / scanned.H) * 240) - 90;
+    // land the player on the highest platform at that x, else on the ground
+    var landY = world.groundY;
+    world.platforms.forEach(function (pf) {
+      if (sxw >= pf.x - 8 && sxw <= pf.x + pf.w + 8 && pf.y < landY) landY = pf.y;
+    });
+    world.player.x = sxw; world.player.y = landY - (world.player.h || 100) - 6; world.player.vy = 0;
   }
   // secret sky island (2026-12-30, Steve): high platform reachable only by jetpack or portal
   var secretY = py - 560;
