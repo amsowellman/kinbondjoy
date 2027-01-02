@@ -381,6 +381,9 @@ function buildWorld() {
     hx.fillStyle = "#3a1a00"; hx.fillRect(18, 34, 17, 4);
     var himg = new Image(); himg.src = hc.toDataURL("image/png");
     world.player = makeActor("fox-helper", himg, "The Lantern Fox", "player", "fox-helper");
+    // the data-URL sprite has not decoded yet (0x0) - pin finite dims or the
+    // aspect ratio goes NaN and every later frame crashes on createRadialGradient
+    world.player.w = 52; world.player.h = 52;
   }
   if (!world.player) { document.getElementById("loadMsg").textContent = "None of the selected creations could load — go back and pick again."; return; }
 
