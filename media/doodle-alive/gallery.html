@@ -128,6 +128,9 @@
   .thumb img { width:100%; aspect-ratio:1/1; object-fit:cover; display:block; }
   .thumb .num { top:6px; left:6px; font-size:11px; padding:1px 7px; }
   .thumbpage { opacity:.6; font-size:13px; text-align:center; margin:6px 0 10px; }
+/* 2027-01-01, Steve: tapping a thumbnail flashes the Jump field it filled */
+@keyframes jumpflash { 0% { box-shadow:0 0 0 5px #ffd24a; } 100% { box-shadow:0 0 0 0 rgba(255,210,74,0); } }
+.jumpflash { animation: jumpflash 1s ease 2; }
   .total-line { font-size:14px; opacity:.75; margin:0 0 10px; }
 </style>
 </head>
@@ -150,7 +153,7 @@
 <div style="display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:0 0 6px">
   <img src="/media/lantern-fox-t.png" alt="The Lantern Fox" style="width:84px;height:auto;filter:drop-shadow(0 0 14px rgba(255,214,107,.45))">
   <p class="sub" style="margin:0">The Lantern Fox collected every doodle kids made with Doodle Alive! —
-  tap one to see the doodle and its Ghibli-fied picture</p>
+  tap a doodle in Thumbnails view to drop its number into the 🔢 Jump fields above, ready for the Sandbox</p>
 </div>
 <div class="jumprow">
   <span class="jumplabel">🔢 Jump to #:</span>
@@ -221,6 +224,7 @@ document.getElementById("jumpGo").addEventListener("click", function () {
       var sel = hit.id + ":" + (hit.filtered ? "img" : "doodle");
       if (!sandboxIds.has(sel)) { sandboxIds.add(sel); added.push("#" + n); }
       if (hit.type) sandTypes[hit.id] = hit.type;
+      sandNums[hit.id] = n;
     });
     updateSandCount();
     syncSandChecks();
@@ -240,6 +244,7 @@ function syncSandChecks() {
 // ---- Sandbox (2026-12-30, Steve): checkbox creations get ported into a playable test game ----
 var sandboxIds = new Set();
 var sandTypes = {}; // id -> stored type, so the Sandbox team check can count categories
+var sandNums = {}; // id -> doodle number, so Sandbox limit alerts can name the offending #s (2027-01-01, Steve)
 // Sandbox team limits (2026-12-30, Steve): one hero + one other character + one
 // background or story per run — items and scenery decorations are unlimited.
 function sandCat(t) {
@@ -255,26 +260,43 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
   }
   // count DISTINCT doodles per category — checking both the original and the
   // creation of one doodle is still just one character / one story (2026-12-30)
-  var catById = {};
+  var picks = [];
   Array.from(sandboxIds).forEach(function (entry) {
     var id = entry.split(":")[0];
-    catById[id] = sandCat(sandTypes[id] || "other");
+    picks.push({ id: id, num: sandNums[id] || null, type: sandTypes[id] || "other" });
   });
+  var catById = {};
+  picks.forEach(function (p) { catById[p.id] = sandCat(p.type); });
   var counts = { char: 0, story: 0, platform: 0 };
   Object.keys(catById).forEach(function (id) {
     var c = catById[id];
     if (counts[c] !== undefined) counts[c]++;
   });
+  // 2027-01-01, Steve: when a Sandbox limit is hit, name the offending doodle
+  // numbers and their kind — "#3 and #7 are both Playable characters, only one
+  // is allowed" beats a vague warning every time.
+  function numList(pred) {
+    var hits = picks.filter(pred).map(function (p) { return p.num ? "#" + p.num : "a doodle"; });
+    if (hits.length <= 1) return hits[0] || "";
+    return hits.slice(0, -1).join(", ") + " and " + hits[hits.length - 1];
+  }
+  var noNums = picks.some(function (p) { return !p.num; });
+  var numTail = noNums ? " (one of the picks has no number — it counts toward the same limit)" : "";
   if (counts.platform > 1) {
-    alert("One platform course at a time! The Sandbox builds its jumping course from a single platform doodle. (Uncheck one to make room.)");
+    alert(numList(function (p) { return sandCat(p.type) === "platform"; }) + " are both Platform — stuff to jump on 🧫. Only one platform course is allowed: the Sandbox builds its jumping course from a single platform doodle. (Uncheck one to make room.)" + numTail);
+    return;
+  }
+  var pcPicks = picks.filter(function (p) { return p.type === "pc"; });
+  if (pcPicks.length > 1) {
+    alert(numList(function (p) { return p.type === "pc"; }) + " are both Playable characters 🧥. Only one hero is allowed — the other can join as a friend if you change its kind, or uncheck one to make room." + numTail);
     return;
   }
   if (counts.char > 2) {
-    alert("Sandbox teams are small! Pick at most 2 characters — one plays as the hero, and the other joins as a friend. (Uncheck a character to make room.)");
+    alert("Sandbox teams are small! " + numList(function (p) { return sandCat(p.type) === "char"; }) + " — that's more than 2 characters. One plays as the hero, and the others join as friends. Uncheck one to make room." + numTail);
     return;
   }
   if (counts.story > 1) {
-    alert("One story at a time! Uncheck a story to make room.");
+    alert(numList(function (p) { return sandCat(p.type) === "story"; }) + " are both Story 📖 picks — one story at a time! Uncheck one to make room." + numTail);
     return;
   }
   location.href = "sandbox.html?ids=" + Array.from(sandboxIds).join(",");
@@ -617,6 +639,29 @@ function showItem(it, kind) { // shared dialog fill — same fields the card vie
   else { ba.style.display = "none"; ba.removeAttribute("src"); }
   document.getElementById("dlg").showModal();
 }
+// ---- Thumbnail tap = Sandbox pick (2027-01-01, Steve): tapping a thumbnail fills
+// the first empty 🔢 Jump field at the top with that doodle's number, so the
+// ➕ Add to Sandbox button can use it right away. Cards view still opens the
+// big-picture dialog; this only changes the dense thumbnail browser.
+function selectThumbForSandbox(it) {
+  if (!it.num) return; // unnumbered legacy doodles can't jump by number
+  sandNums[it.id] = it.num;
+  var fields = ["jump1", "jump2", "jump3", "jump4"];
+  var target = null, dup = false;
+  for (var i = 0; i < fields.length; i++) {
+    var el = document.getElementById(fields[i]);
+    var v = parseInt(el.value, 10);
+    if (v === it.num) dup = true;
+    if (!target && (!Number.isFinite(v) || v <= 0)) target = el;
+  }
+  if (!target) target = document.getElementById("jump4"); // all four full — reuse the last slot
+  target.value = it.num;
+  target.classList.remove("jumpflash"); void target.offsetWidth; target.classList.add("jumpflash");
+  var msg = document.getElementById("jumpMsg");
+  msg.innerHTML = dup
+    ? '<span class="good">#' + it.num + ' is already in the Jump fields 🔢</span>'
+    : '<span class="good">#' + it.num + ' set — tap ➕ Add to Sandbox to use it!</span>';
+}
 function renderThumbPage(p) {
   thumbPage = p;
   var host = document.getElementById("thumbHost");
@@ -637,7 +682,7 @@ function renderThumbPage(p) {
     t.appendChild(img);
     if (it.num) { var n = document.createElement("div"); n.className = "num"; n.textContent = "#" + it.num; t.appendChild(n); }
     t.title = (it.name ? it.name + " — " : "") + "'" + it.prompt + "'";
-    t.onclick = function () { showItem(it, it.filtered ? "img" : "doodle"); };
+    t.onclick = function () { selectThumbForSandbox(it); };
     tgrid.appendChild(t);
   });
   host.appendChild(tgrid);
