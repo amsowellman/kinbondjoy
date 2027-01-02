@@ -430,26 +430,30 @@ function loadPage() {
       sandRow.append(dOpt);
       sandRow.append(mkSand("img", "✨ Creation", !!it.filtered));
       c.append(sandRow);
-      if (it.mine) { // creator controls — only this device's token unlocks them (2026-12-29)
-        var ownbar = document.createElement("div"); ownbar.className = "ownbar";
-        // Update buttons (2026-12-30, Steve): open the full Studio with this picture loaded;
-        // submitting there makes a brand-new gallery entry (the original stays untouched).
-        function editQuery() {
-          // &t= cache-buster: the same item's studio URL is unique per click, so a stale
-          // cached studio page (GitHub Pages caches HTML for 10 min) can never load
-          return (it.name ? "&name=" + encodeURIComponent(it.name) : "") + (it.type ? "&type=" + encodeURIComponent(it.type) : "") + "&t=" + Date.now();
-        }
-        var upoBtn = document.createElement("button"); upoBtn.className = "ownbtn upd-o"; upoBtn.textContent = "✏️ Update Original"; upoBtn.title = "Edit the original drawing in the Studio — submit for a new entry";
-        upoBtn.onclick = function (e) {
-          e.stopPropagation();
-          location.href = STUDIO_URL + "?edit=" + it.id + "&src=doodle" + editQuery();
-        };
-        var upcBtn = document.createElement("button"); upcBtn.className = "ownbtn upd-c"; upcBtn.textContent = "✨ Update Creation"; upcBtn.title = "Edit the magic version in the Studio — submit for a new entry";
-        upcBtn.onclick = function (e) {
-          e.stopPropagation();
-          if (!it.filtered) { alert("This doodle doesn't have a magic version yet — tap it and try the magic first!"); return; }
-          location.href = STUDIO_URL + "?edit=" + it.id + "&src=img" + editQuery();
-        };
+      // Update buttons (2026-12-30, Steve): open the full Studio with this picture loaded;
+      // submitting there makes a brand-new gallery entry (the original stays untouched).
+      // 2027-01-01, Steve: Update buttons now show for EVERY item — anyone can remix by
+      // editing and resubmitting; Delete stays creator-only so only the original device
+      // can remove the doodle they made.
+      var ownbar = document.createElement("div"); ownbar.className = "ownbar";
+      function editQuery() {
+        // &t= cache-buster: the same item's studio URL is unique per click, so a stale
+        // cached studio page (GitHub Pages caches HTML for 10 min) can never load
+        return (it.name ? "&name=" + encodeURIComponent(it.name) : "") + (it.type ? "&type=" + encodeURIComponent(it.type) : "") + "&t=" + Date.now();
+      }
+      var upoBtn = document.createElement("button"); upoBtn.className = "ownbtn upd-o"; upoBtn.textContent = "✏️ Update Original"; upoBtn.title = "Edit the original drawing in the Studio — submit for a new entry";
+      upoBtn.onclick = function (e) {
+        e.stopPropagation();
+        location.href = STUDIO_URL + "?edit=" + it.id + "&src=doodle" + editQuery();
+      };
+      var upcBtn = document.createElement("button"); upcBtn.className = "ownbtn upd-c"; upcBtn.textContent = "✨ Update Creation"; upcBtn.title = "Edit the magic version in the Studio — submit for a new entry";
+      upcBtn.onclick = function (e) {
+        e.stopPropagation();
+        if (!it.filtered) { alert("This doodle doesn't have a magic version yet — tap it and try the magic first!"); return; }
+        location.href = STUDIO_URL + "?edit=" + it.id + "&src=img" + editQuery();
+      };
+      ownbar.append(upoBtn, upcBtn);
+      if (it.mine) { // delete is the one creator-only control (2026-12-29/2027-01-01)
         var delBtn = document.createElement("button"); delBtn.className = "ownbtn del"; delBtn.textContent = "🗑️ Delete"; delBtn.title = "Delete this doodle";
         delBtn.onclick = function (e) {
           e.stopPropagation();
@@ -460,9 +464,9 @@ function loadPage() {
             else { delBtn.disabled = false; alert((res.j && res.j.error) || "Couldn't delete — try again!"); }
           }).catch(function () { delBtn.disabled = false; alert("Couldn't reach the magic. Try again!"); });
         };
-        ownbar.append(upoBtn, upcBtn, delBtn);
-        c.append(ownbar);
+        ownbar.append(delBtn);
       }
+      c.append(ownbar);
       // each picture is its own button (2026-12-30, Steve): tapping one enlarges just
       // that picture — checkbox taps never open the viewer
       var openPicKind = null;
