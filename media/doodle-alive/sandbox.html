@@ -366,6 +366,18 @@ function buildWorld() {
   if (heroPending) world.player = makeActor(heroPending.id, imgs[imgKey(heroPending)], dispName(heroPending), "player", imgKey(heroPending));
   if (!world.player && sideChars.length) { var h0 = sideChars.shift(); world.player = makeActor(h0.id, h0.img, h0.name, "player", h0.key); }
   if (!world.player && props.length) { var p0 = props.shift(); world.player = makeActor(p0.id, p0.img, p0.name, "player", p0.key); }
+  if (!world.player && platformSel) {
+    // platform-only team (2026-12-28): the Lantern Fox guides the kid across
+    // their own scanned course - no character doodle required
+    var hc = document.createElement("canvas"); hc.width = 52; hc.height = 52;
+    var hx = hc.getContext("2d");
+    hx.fillStyle = "#ff9a56"; hx.beginPath(); hx.arc(26, 28, 22, 0, 7); hx.fill();
+    hx.fillStyle = "#5a2e00"; hx.beginPath(); hx.arc(19, 24, 4, 0, 7); hx.fill();
+    hx.beginPath(); hx.arc(33, 24, 4, 0, 7); hx.fill();
+    hx.fillStyle = "#3a1a00"; hx.fillRect(18, 34, 17, 4);
+    var himg = new Image(); himg.src = hc.toDataURL("image/png");
+    world.player = makeActor("fox-helper", himg, "The Lantern Fox", "player", "fox-helper");
+  }
   if (!world.player) { document.getElementById("loadMsg").textContent = "None of the selected creations could load — go back and pick again."; return; }
 
   world.bgLevel = bgLevel; world.bgLevels = bgLevels; world.heldItem = heldItem;
