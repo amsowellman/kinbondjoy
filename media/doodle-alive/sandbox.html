@@ -469,6 +469,15 @@ function buildWorld() {
       if (world.bgLevels) world.bgLevels = world.bgLevels.map(function (bl) {
         var d2 = imgs[bl.id + "|doodle"]; return d2 ? { id: bl.id, img: d2, name: bl.name } : bl;
       });
+      // paint geometry: the backdrop is drawn WORLD-LOCKED through the exact
+      // same mapping the scanner used, so the painted ground sits exactly
+      // under the physical platforms (no parallax drift)
+      var cys2 = scanned.blobs.map(function (b) { return (b.y0 + b.y1) / 2 / scanned.H; });
+      var cyMin2 = Math.min.apply(null, cys2);
+      var cySpan2 = Math.max(0.05, Math.max.apply(null, cys2) - cyMin2);
+      var spanX2 = world.w - 1000;
+      var yTop = world.groundY - 60 - (1 + cyMin2 / cySpan2) * 240; // world y of image row 0
+      world.paintGeo = { x: 500, w: spanX2, yTop: yTop, h: 240 / cySpan2, img: scanImg };
     }
   }
   if (!scanned) {
@@ -929,10 +938,18 @@ function draw() {
   // everything world-anchored shifts with the vertical camera (sky stays fixed)
   cx.save();
   cx.translate(0, -world.camY);
-  // platform-doodle wallpaper (fallback art for drawings that did not scan)
-  if (world.bgWallpaper) drawCover(world.bgWallpaper, cam * 0.25, 0.9);
-  // level background(s)
-  if (world.bgLevel) drawCover(world.bgLevel.img, cam * 0.35);
+  // platform-paint backdrop (2027-01-01): world-locked through the scanner's
+  // own mapping - the painted ground lines up exactly with the real platforms
+  if (world.paintGeo) {
+    var geo = world.paintGeo;
+    cx.drawImage(geo.img, geo.x - cam, geo.yTop - world.camY, geo.w, geo.h);
+  } else {
+    // platform-doodle wallpaper (fallback art for drawings that did not scan)
+    if (world.bgWallpaper) drawCover(world.bgWallpaper, cam * 0.25, 0.9);
+    // level background(s)
+    if (world.bgLevel) drawCover(world.bgLevel.img, cam * 0.35);
+    world.bgLevels.forEach(function (l, i) { drawCover(l.img, cam * (0.5 + i * 0.08), 0.45); });
+  }
   world.bgLevels.forEach(function (l, i) { drawCover(l.img, cam * (0.5 + i * 0.08), 0.45); });
   if (!world.bgLevel) { // plain hills fallback
     cx.fillStyle = "#8fd07a";
