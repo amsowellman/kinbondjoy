@@ -2,45 +2,1180 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Doodle Alive! — kinbondjoy.pw</title>
 <style>
-  :root { --bg:#1b1440; --accent:#ffcf3f; --accent2:#7c5cff; --good:#3ecf8e; }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100dvh; text-align:center;
-    background:radial-gradient(1000px 700px at 50% -10%, #3b2a80 0%, var(--bg) 60%);
-    color:#fff; font-family:'Comic Sans MS','Segoe UI',system-ui,sans-serif;
-    display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; }
-  h1 { color:var(--accent); text-shadow:0 3px 0 #7a4d00; font-size:clamp(34px,8vw,54px); margin:0 0 6px; }
-  .sub { opacity:.9; margin:0 0 22px; font-size:clamp(17px,4vw,22px); }
-  .choices { display:flex; gap:16px; flex-wrap:wrap; justify-content:center; }
-  a.choice { display:block; width:min(420px,90vw); text-decoration:none; color:#fff;
-    background:#2a1e5c; border:4px solid #4a3aa0; border-radius:22px; padding:24px 20px;
-    box-shadow:0 10px 30px rgba(0,0,0,.45); transition:transform .15s; }
-  a.choice:hover { transform:scale(1.04); border-color:var(--accent); }
-  .emoji { font-size:64px; }
-  .choice h2 { margin:8px 0 6px; font-size:clamp(26px,5.5vw,34px); color:var(--accent); }
-  .choice p { margin:0; font-size:clamp(17px,3.6vw,21px); opacity:.92; line-height:1.45; }
-  .studio { border-color:var(--good); }
-  .home { margin-top:22px; font-size:clamp(15px,3vw,18px); opacity:.9; }
-  .home a { color:var(--accent); text-decoration:none; }
+  :root {
+    --bg: #1b1440; --panel: #2a1e5c; --accent: #ffcf3f; --accent2: #7c5cff;
+    --good: #3ecf8e; --text: #fff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    background: radial-gradient(1200px 800px at 50% -10%, #3b2a80 0%, var(--bg) 60%);
+    color: var(--text); font-family: 'Comic Sans MS', 'Segoe UI', system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; min-height: 100dvh;
+    touch-action: manipulation;
+  }
+  h1 { margin: 10px 0 2px; font-size: clamp(26px, 6vw, 40px); color: var(--accent);
+       text-shadow: 0 3px 0 #7a4d00, 0 6px 14px rgba(0,0,0,.5); letter-spacing: 1px; }
+  .sub { margin: 0 0 8px; font-size: clamp(15px, 3.2vw, 19px); opacity: .9; }
+  .vfx { font-size:14px; padding:6px 10px; border-radius:999px; border:2px solid #4a3aa0; background:#241a52; color:#fff; cursor:pointer; }
+  .vfx.sel { background:var(--accent); border-color:var(--accent); font-weight:bold; }
+  .stage { width: min(97vw, 900px); display: none; }
+  .stage.active { display: block; }
+  .canvas-wrap { position: relative; border-radius: 18px; overflow: hidden;
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); border: 4px solid #4a3aa0; background: #fff; }
+  canvas { display: block; width: 100%; touch-action: none; cursor: crosshair; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border-radius: 14px; padding: 8px; margin-top: 8px; }
+  .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sw { width: 36px; height: 36px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .sw.sel { border-color: #fff; transform: scale(1.15); }
+  .tool { background: #3d2f7d; color: #fff; border: 2px solid #5a48b8; border-radius: 10px;
+    padding: 9px 14px; font-family: inherit; font-size: 16px; cursor: pointer; }
+  .tool.sel { background: var(--accent2); border-color: var(--accent); }
+  .sizes { display: flex; gap: 6px; align-items: center; }
+  .size { width: 40px; height: 40px; border-radius: 8px; background: #3d2f7d; border: 2px solid #5a48b8;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .size.sel { border-color: var(--accent); background: #55449f; }
+  .dot { border-radius: 50%; background: #fff; }
+  .filter { background:#3d2f7d; color:#fff; border:2px solid #5a48b8; border-radius:999px;
+    padding:10px 16px; font-family:inherit; font-size:16px; cursor:pointer; }
+  .filter.sel { background:var(--accent2); border-color:var(--accent); font-weight:bold; }
+  .filter-clear { background:#241a52; color:#9db4c9; border-style:dashed; }
+  .section { background: rgba(42,30,92,.45); border: 2px solid #4a3aa0; border-radius: 16px; padding: 12px 14px; margin-top: 10px; }
+  .section-title { font-size: clamp(18px,4vw,22px); font-weight: bold; color: var(--accent); margin: 0 0 10px; }
+  .hint { font-size: 14px; opacity: .78; line-height: 1.45; }
+  .desc-row { margin-top: 10px; display: flex; gap: 8px; }
+  input[type=text] { flex: 1; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 3px solid #5a48b8;
+    background: #241a52; color: #fff; font-family: inherit; font-size: 18px; outline: none; }
+  input[type=text]:focus { border-color: var(--accent); }
+  .btn { background: linear-gradient(180deg, #ffd95a, #ffb02e); color: #4a2b00; font-weight: bold;
+    border: none; border-radius: 12px; padding: 14px 22px; font-size: 18px; cursor: pointer;
+    font-family: inherit; box-shadow: 0 4px 0 #a86a00; white-space: nowrap; }
+  .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #a86a00; }
+  .btn:disabled { opacity: .55; cursor: wait; }
+  .btn.secondary { background: #3d2f7d; color: #fff; box-shadow: 0 4px 0 #241a52; border: 2px solid #5a48b8; }
+  .msg { min-height: 24px; margin: 8px 0 0; font-size: 17px; text-align: center; }
+  .msg.err { color: #ff8f8f; } .msg.info { color: var(--accent); } .msg.warn { color: #ffb454; }
+  .msg.pendingbox { background: rgba(255,180,84,.14); border: 2px dashed #ffb454; border-radius: 12px;
+    padding: 10px 14px; font-size: 16px; line-height: 1.4; color: #ffcf8a; }
+  .result-wrap { position: relative; }
+  .result-wrap img { width: 100%; border-radius: 18px; border: 4px solid var(--good);
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); display: block; }
+  .pair { display: flex; gap: 10px; align-items: stretch; }
+  .pair figure { flex: 1; margin: 0; min-width: 0; }
+  .pair img { border-radius: 12px; height: 100%; object-fit: cover; }
+  .pair figcaption { font-size: 15px; opacity: .85; margin-top: 4px; text-align: center; }
+  .pair figure:first-child img { border-color: #9db4c9; }
+  .spin { position: relative; display: flex; flex-direction: column; gap: 14px;
+    align-items: center; justify-content: center; background: rgba(20,12,50,.82);
+    border-radius: 18px; font-size: clamp(18px,4vw,22px); text-align: center; padding: 40px 20px;
+    min-height: min(60vh, 440px); }
+  .spinner { width: 54px; height: 54px; border-radius: 50%; border: 6px solid #55449f;
+    border-top-color: var(--accent); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .result-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+  .home-link { margin: 14px 0; font-size: 16px; opacity: .8; }
+  .home-link a { color: var(--accent); text-decoration: none; }
+  footer { margin-top: auto; padding: 8px 0 12px; font-size: 13px; opacity: .55; text-align: center; }
 </style>
 </head>
 <body>
   <h1>🎨 Doodle Alive!</h1>
-  <p class="sub">Draw it, magic it, show it off.</p>
-  <div class="choices">
-    <a class="choice studio" href="studio.html">
-      <div class="emoji">🖌️</div>
-      <h2>Studio</h2>
-      <p>Draw something, pick a look, and watch it come alive</p>
-    </a>
-    <a class="choice" href="gallery.html">
-      <div class="emoji">🖼️</div>
-      <h2>Gallery</h2>
-      <p>See every doodle the family has brought to life</p>
-    </a>
+  <p class="sub" id="subtitle">Draw something, describe it, and watch it come to life!</p>
+
+  <!-- ============ DRAW STAGE ============ -->
+  <div class="stage active" id="drawStage">
+    <div class="canvas-wrap"><canvas id="pad"></canvas></div>
+    <div class="section">
+      <div class="section-title">🧰 Tools</div>
+      <div class="toolbar">
+        <div class="swatches" id="swatches"></div>
+        <div class="sizes" id="sizes"></div>
+        <button class="tool" id="eraser" title="Erase parts of your drawing">🧽 Eraser</button>
+        <button class="tool" id="undo" title="Go back one step">↩ Undo</button>
+        <button class="tool" id="clear" title="Undo everything back to where this picture started">🗑 Clear changes</button>
+        <button class="tool" id="blankBtn" title="Erase everything - even a loaded picture - and start fresh white">⬜ Fresh page</button>
+        <label class="tool" id="photo" for="photoInput" title="Use a photo of a paper drawing as your starting point" style="cursor:pointer">📷 Photo Upload</label>
+        <button class="tool" id="combine" title="Add another picture into your drawing — tap where it should go">🎭 Combine</button>
+        <button class="tool" id="flipH" title="Mirror the picture left-to-right">↔️ Flip</button>
+        <button class="tool" id="flipV" title="Flip the picture top-to-bottom">↕️ Flip up-down</button>
+        <input type="file" id="combineInput" accept="image/*,.heic,.heif" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+        <button class="tool" id="crop" title="Cut the picture down to just the part you want">✂️ Crop</button>
+        <input type="file" id="photoInput" accept="image/*,.heic,.heif" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+      </div>
+      <div class="desc-row" style="flex-wrap:wrap;margin-top:10px">
+        <span style="align-self:center;font-size:16px;font-weight:bold;color:var(--accent);white-space:nowrap">📐 Page shape:</span>
+        <select id="pageShape" style="flex:1;min-width:260px;font-size:16px;padding:10px 14px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff">
+          <option value="">— custom shape (photo, crop, or loaded picture) —</option>
+          <option value="standard" selected>📄 Standard — wide page (the classic)</option>
+          <option value="tall">🧍 Tall — portrait (good for characters)</option>
+          <option value="wide">🖼️ Extra wide — landscape (good for backgrounds)</option>
+          <option value="square">⬜ Square — even on all sides</option>
+        </select>
+      </div>
+    </div>
+    <div class="desc-row" id="cropRow" style="display:none">
+      <span style="align-self:center;font-size:14px;opacity:.9">Drag a box on the picture, then:</span>
+      <button class="btn" id="cropApply">✂️ Crop it!</button>
+      <button class="btn secondary" id="cropCancel">✕ Never mind</button>
+    </div>
+    <div class="section">
+      <div class="section-title">🪄 AI Filter</div>
+      <div class="desc-row" style="flex-wrap:wrap">
+        <input type="text" id="desc" style="flex:1 1 100%;font-size:20px;padding:16px 18px" maxlength="300" placeholder="Describe what to change — or leave empty to keep it as drawn" autocomplete="off">
+        <div id="modeRow" style="flex:1 1 100%;display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;background:rgba(36,26,82,.6);border-radius:12px;padding:10px 14px">
+          <span style="font-size:16px;font-weight:bold;color:var(--accent);white-space:nowrap">🪄 AI filter:</span>
+          <select id="aiFilter" style="flex:1;min-width:220px;font-size:16px;padding:10px 14px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff"></select>
+          <label style="font-size:15px;display:flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer"><input type="checkbox" id="whiteBg" style="width:20px;height:20px;accent-color:#7c5cff"> ⬜ White background</label>
+        </div>
+        <p class="hint" id="modeHint" style="flex:1 1 100%;margin:6px 0 0;font-size:14px;opacity:.75;line-height:1.4"></p>
+        <div style="flex:1 1 100%;display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+          <input type="text" id="creationName" style="flex:1 1 200px;font-size:18px;padding:12px 16px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff" maxlength="40" placeholder="📛 What is it (optional)" autocomplete="off">
+          <select id="thingType" style="flex:1 1 220px;font-size:16px;padding:12px 14px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff">
+            <option value="">❓ What is it? (helps us put it in the game!)</option>
+            <option value="pc">🦸 Playable character</option>
+            <option value="char">🧙 Other character</option>
+            <option value="item">📦 Item</option>
+            <option value="story">📖 Story</option>
+            <option value="other">✨ Something else</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn" id="go" style="margin-top:12px">Submit</button>
+    </div>
+    <div class="section">
+      <div class="section-title">🎙️ Sound Recording</div>
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:rgba(36,26,82,.6);border-radius:12px;padding:10px 14px">
+        <span style="font-size:16px;font-weight:bold;color:var(--accent);white-space:nowrap">🎙️ Sound recording:</span>
+        <select id="soundSel" style="flex:1;min-width:220px;font-size:16px;padding:10px 14px;border-radius:10px;border:2px solid var(--accent);background:#241a52;color:#fff">
+          <option value="none" selected>🔇 None</option>
+          <option value="normal">🎙️ Normal voice</option>
+          <option value="chipmunk">🐿️ Chipmunk voice</option>
+          <option value="monster">🐲 Monster voice</option>
+          <option value="robot">🤖 Robot voice</option>
+          <option value="alien">👽 Alien voice</option>
+          <option value="underwater">🌊 Underwater voice</option>
+        </select>
+      </div>
+      <div id="soundCtrls" style="display:none;flex-wrap:wrap;margin-top:10px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn secondary" id="recBtn">🎙️ Record</button>
+          <button class="btn secondary" id="uplBtn">📂 Upload audio</button>
+          <button class="btn secondary" id="voiceDel" style="display:none">🗑️ Remove sound</button>
+          <input type="file" id="voiceFile" accept="audio/*,.mp3,.wav,.m4a,.3ga,.aac,.ogg,.oga,.webm,.flac,.mp4,.amr" style="display:none">
+        </div>
+        <audio id="voicePrev" controls style="display:none;max-width:100%;margin-top:8px"></audio>
+        <div id="voiceMsg" style="font-size:13px;margin-top:6px;min-height:16px;flex-basis:100%"></div>
+      </div>
+      <p class="hint" style="margin:6px 0 0;font-size:14px;opacity:.75;line-height:1.4">Pick a voice style, record or upload a clip, and hear it with the filter before you submit. It becomes your creation's voice in the gallery and our games.</p>
+    </div>
+    <p class="msg" id="msg"></p>
   </div>
-  <p class="home"><a href="/media.html">← back to Media</a></p>
+
+  <!-- ============ RESULT STAGE ============ -->
+  <div class="stage" id="resultStage">
+    <div class="result-wrap">
+      <div class="pair" id="pairRow" style="display:none">
+        <figure><img id="doodleImg" alt="Original doodle"><figcaption>Your original doodle</figcaption></figure>
+        <figure><img id="resultImg" alt="Ghibli version"><figcaption>✨ Ghibli-fied!</figcaption></figure>
+      </div>
+      <img id="resultSolo" alt="Your doodle, brought to life!" style="display:none">
+      <div class="spin" id="spin" style="display:none">
+        <div class="spinner"></div>
+        <div id="spinText">Mixing the magic paints…</div>
+      </div>
+    </div>
+    <div class="result-actions">
+      <button class="btn" id="again">🎨 Draw another!</button>
+      <button class="btn secondary" id="download">⬇️ Save picture</button>
+      <a class="btn secondary" href="gallery.html" style="text-decoration:none">🖼️ See gallery</a>
+    </div>
+    <p class="msg" id="rmsg"></p>
+  </div>
+
+  <p class="home-link"><a href="/">← back to kinbondjoy.pw</a></p>
+  <footer>Doodle Alive! · a kinbondjoy.pw game · drawings stay on your device until you press the magic button</footer>
+
+<script>
+(function () {
+  "use strict";
+  var W = 1024, H = 640; // internal canvas px; resizes to match a photo base's aspect (2026-12-18)
+  var editDraftSrc = null; // "edit:<id>" once a gallery Update deep-link loads — drafts born from it only restore on that same ?edit= URL (2027-01-01)
+  var pad = document.getElementById("pad");
+  var ctx = pad.getContext("2d", { willReadFrequently: false });
+  var COLORS = ["#000000","#e63946","#ff8c00","#ffd60a","#2a9d3a","#219ebc","#3d5af1","#8338ec","#ff5da2","#8b5a2b","#7f5539","#ffffff"];
+  var SIZES = [4, 10, 22, 40];
+  var color = COLORS[0], lineWidth = SIZES[1], eraser = false;
+
+  var undoStack = [];
+  var baseSnap; // clean reset point: dims + content as of boot / photo place / last clear (2026-12-22, Steve: Clear undoes crops)
+  function saveBase() {
+    baseSnap = document.createElement("canvas");
+    baseSnap.width = W; baseSnap.height = H;
+    baseSnap.getContext("2d").drawImage(pad, 0, 0);
+  }
+  var drawing = false, lastX = 0, lastY = 0;
+  var pointers = new Map();
+
+  pad.width = W; pad.height = H;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  saveBase();
+
+  // ---- UI build ----
+  var swBox = document.getElementById("swatches");
+  var PAINT_PLATFORM = "#c1148c", PAINT_START = "#00e676";
+  COLORS.forEach(function (c, i) {
+    var s = document.createElement("div");
+    s.className = "sw" + (i === 0 ? " sel" : "");
+    s.style.background = c;
+    s.title = c;
+    s.addEventListener("click", function () {
+      color = c; eraser = false;
+      document.getElementById("eraser").classList.remove("sel");
+      [].forEach.call(swBox.children, function (el) { el.classList.remove("sel"); });
+      s.classList.add("sel");
+    });
+    swBox.appendChild(s);
+  });
+  // special level paints (2027-01-01, Steve): draw the ground and the start
+  // spot of your story - the Sandbox reads these two colors and builds the
+  // level from them. Exact colors matter, so they get their own swatches.
+  [["#c1148c", "🟫 Platform ground — draw the platforms of your level with this paint"],
+   ["#00e676", "🚩 Start — draw one dot of this where the player begins"]].forEach(function (pd) {
+    var s = document.createElement("div");
+    s.className = "sw";
+    s.style.background = pd[0];
+    s.style.boxShadow = "0 0 0 3px #ffd66b";
+    s.title = pd[1];
+    s.addEventListener("click", function () {
+      color = pd[0]; eraser = false;
+      document.getElementById("eraser").classList.remove("sel");
+      [].forEach.call(swBox.children, function (el) { el.classList.remove("sel"); });
+      s.classList.add("sel");
+    });
+    swBox.appendChild(s);
+  });
+
+  var sizeBox = document.getElementById("sizes");
+  SIZES.forEach(function (s, i) {
+    var el = document.createElement("div");
+    el.className = "size" + (i === 1 ? " sel" : "");
+    var d = document.createElement("div");
+    d.className = "dot";
+    d.style.width = d.style.height = Math.min(s + 6, 24) + "px";
+    el.appendChild(d);
+    el.title = s + "px";
+    el.addEventListener("click", function () {
+      lineWidth = s;
+      [].forEach.call(sizeBox.children, function (x) { x.classList.remove("sel"); });
+      el.classList.add("sel");
+    });
+    sizeBox.appendChild(el);
+  });
+
+  document.getElementById("eraser").addEventListener("click", function () {
+    eraser = !eraser;
+    this.classList.toggle("sel", eraser);
+  });
+
+  function snapshot() {
+    undoStack.push(ctx.getImageData(0, 0, W, H));
+    if (undoStack.length > 20) undoStack.shift();
+  }
+  document.getElementById("undo").addEventListener("click", function () {
+    if (!undoStack.length) return;
+    ctx.putImageData(undoStack.pop(), 0, 0);
+  });
+  document.getElementById("clear").addEventListener("click", function () {
+    if (baseSnap){ // Clear = full reset to the last clean state: undoes crops and restores original dimensions (Steve 2026-12-22)
+      W = baseSnap.width; H = baseSnap.height;
+      pad.width = W; pad.height = H;
+      ctx = pad.getContext("2d", { willReadFrequently: false });
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.drawImage(baseSnap, 0, 0);
+      syncShapeUI();
+      undoStack.length = 0; // dims may have changed; old snapshots no longer match
+      return;
+    }
+    snapshot();
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  });
+
+  // ---- photo base: take/upload a picture, doodle on top of it (2026-12-18, Steve) ----
+  var photoInput = document.getElementById("photoInput");
+  // ---- flip (2026-12-30, Steve): mirror the picture left-right or up-down before
+  // submitting — characters can face the wrong way after a photo upload ----
+  function flipCanvas(horizontal) {
+    snapshot(); // undoable like any other edit
+    var tmp = document.createElement("canvas");
+    tmp.width = W; tmp.height = H;
+    var tctx = tmp.getContext("2d");
+    if (horizontal) { tctx.translate(W, 0); tctx.scale(-1, 1); }
+    else { tctx.translate(0, H); tctx.scale(1, -1); }
+    tctx.drawImage(pad, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(tmp, 0, 0);
+    saveBase(); // the flipped picture is the new reset point
+  }
+  document.getElementById("flipH").addEventListener("click", function () { flipCanvas(true); });
+  document.getElementById("flipV").addEventListener("click", function () { flipCanvas(false); });
+  // ---- fresh page (2026-12-30, Steve): Clear restores the picture this session
+  // started with (an Update-flow edit or a restored draft), so it can never blank
+  // a loaded doodle. Fresh page wipes EVERYTHING - white page, cleared fields,
+  // forgotten draft - for the next kid on a shared tablet. ----
+  document.getElementById("blankBtn").addEventListener("click", function () {
+    if (!confirm("Erase everything and start a fresh white page?")) return;
+    W = 1024; H = 640;
+    pad.width = W; pad.height = H;
+    ctx = pad.getContext("2d", { willReadFrequently: false });
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    undoStack.length = 0;
+    saveBase();
+    syncShapeUI();
+    document.getElementById("desc").value = "";
+    document.getElementById("creationName").value = "";
+    document.getElementById("thingType").value = "";
+    try { localStorage.removeItem("da_draft2"); } catch (e) {}
+    resetVoice();
+    syncAi();
+    setTimeout(function () { showMsg("Fresh white page - ready to draw!", "info"); }, 0);
+  });
+  // Kindle-safe file picker opening (2026-12-30, Steve): Silk on Fire tablets blocks
+  // .click() on hidden file inputs; a dynamically toggled <label for> still opens it.
+  var isSilk = /\bSilk\b|\bKindle\b|\bKF[A-Z]{2,4}\b|Silk-Accelerated/i.test(navigator.userAgent); // Amazon Fire tablets & variants
+  function tryOpenFileInput(input, labelId) {
+    if (!isSilk) { // every other browser: the plain click works
+      try { input.click(); } catch (e) {}
+      return;
+    }
+    // Silk on Fire tablets: programmatic .click() on a hidden input is ignored,
+    // but activating a real <label for> opens the picker. One deterministic path,
+    // no timing race (the old 350ms fallback double-fired on real phones and
+    // cancelled the picker mid-selection).
+    var lbl = document.getElementById(labelId);
+    if (!lbl) {
+      lbl = document.createElement("label");
+      lbl.htmlFor = input.id;
+      lbl.id = labelId;
+      lbl.style.position = "absolute"; lbl.style.left = "-9999px";
+      document.body.appendChild(lbl);
+    }
+    lbl.click();
+  }
+  photoInput.addEventListener("change", function () {
+    var file = photoInput.files && photoInput.files[0];
+    photoInput.value = "";
+    if (!file) return;
+    // Decode with layered fallbacks (2026-12-31, Steve: a phone photo that decodes fine on
+    // desktop showed "Couldn't read" on one device — old WebKit Image() can choke on big/EXIF-rich
+    // JPEGs that createImageBitmap handles, and vice versa. Try bitmap first, then Image, and tell
+    // the kid exactly what went wrong if both fail.)
+    placePhotoFile(file);
+  });
+
+  function placePhotoFile(file) {
+    var finishPlace = function (bmp, w, h) {
+      var s = Math.min(1280 / Math.max(w, h), 1);
+      if (Math.min(w, h) * s < 320) s = 320 / Math.min(w, h);
+      W = Math.round(w * s); H = Math.round(h * s);
+      pad.width = W; pad.height = H;
+      ctx = pad.getContext("2d", { willReadFrequently: false });
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      undoStack.length = 0;
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(bmp, 0, 0, W, H);
+      saveBase();
+      syncShapeUI();
+      showMsg("Photo placed! Doodle on top, then describe it and bring it to life. 📷✏️", "info");
+    };
+    var fail = function (why) {
+      showMsg("Couldn't read that picture" + (why ? " (" + why + ")" : "") + ". Try another one!", "err");
+    };
+    // iPhone HEIC handling (2026-12-31, Steve): iOS often uploads HEIC with an EMPTY
+    // file.type (and always when the filename ends .heic/.heif) — never reject on type
+    // alone; sniff the magic bytes and let both decoders try. Safari's decoders handle
+    // HEIC on modern iOS; older engines fail both paths, and then we say exactly what to do.
+    var looksHeic = /\.hei[cf]$/i.test(file.name || "") || /image\/hei[cf]/.test(file.type || "");
+    var typeOk = /^image\//.test(file.type || "") || !file.type || looksHeic;
+    if (!typeOk) { fail("that file isn't a picture"); return; }
+    var tryImageEl = function () {
+      var rd = new FileReader();
+      rd.onload = function () {
+        var img = new Image();
+        img.onload = function () { finishPlace(img, img.naturalWidth || img.width, img.naturalHeight || img.height); };
+        img.onerror = function () {
+          fail(looksHeic ? "this is an Apple HEIC photo — in Settings, Camera, Formats choose Most Compatible and retake, or share it here as a JPEG" : "the picture format didn't decode");
+        };
+        img.src = rd.result;
+      };
+      rd.onerror = function () { fail("the file couldn't be opened"); };
+      rd.readAsDataURL(file);
+    };
+    if (window.createImageBitmap) {
+      createImageBitmap(file).then(function (bmp) {
+        finishPlace(bmp, bmp.width, bmp.height);
+      }).catch(tryImageEl);
+    } else {
+      tryImageEl();
+    }
+  }
+
+  // ---- combine (2026-12-29, Steve): paste another picture INTO the drawing, then
+  // describe the scene — the AI merges everything into one picture ----
+  var combineInput = document.getElementById("combineInput");
+  var pendingCombine = null;
+  document.getElementById("combine").addEventListener("click", function () { tryOpenFileInput(combineInput, "combineInputLabel"); });
+  combineInput.addEventListener("change", function () {
+    var file = combineInput.files && combineInput.files[0];
+    combineInput.value = "";
+    if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        pendingCombine = img;
+        pad.style.cursor = "crosshair";
+        showMsg("Picture loaded! Tap the canvas where it should go. 🎭", "info");
+      };
+      img.onerror = function () { showMsg("Couldn't read that picture. Try another one!", "err"); };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+
+  // ---- gallery "Update" deep link (2026-12-30, Steve): studio.html?edit=<id>&src=doodle|img
+  // loads an existing gallery picture onto the canvas (name/type carried in the URL);
+  // submitting makes a BRAND-NEW gallery entry — the original item is never modified.
+  (function () {
+    var qs = new URLSearchParams(location.search);
+    var editId = qs.get("edit");
+    var srcKind = qs.get("src");
+    if (!editId || (srcKind !== "doodle" && srcKind !== "img")) return;
+    var IS_STAGING = /^(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(location.hostname) || location.protocol === "file:";
+    var base = IS_STAGING || location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+    fetch(base + "/api/item/" + editId + "/" + srcKind).then(function (r) {
+      if (!r.ok) throw new Error("fetch");
+      return r.blob();
+    }).then(function (b) {
+      var url = URL.createObjectURL(b);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.width, h = img.height;
+        var s = Math.min(1280 / Math.max(w, h), 1);
+        if (Math.min(w, h) * s < 320) s = 320 / Math.min(w, h);
+        W = Math.round(w * s); H = Math.round(h * s);
+        pad.width = W; pad.height = H;
+        ctx = pad.getContext("2d", { willReadFrequently: false });
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        undoStack.length = 0;
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(img, 0, 0, W, H);
+        saveBase();
+        editDraftSrc = "edit:" + editId; // this draft belongs to the ?edit= session (2027-01-01)
+        syncShapeUI();
+        URL.revokeObjectURL(url);
+        var nm = qs.get("name"), tp = qs.get("type");
+        if (nm) document.getElementById("creationName").value = nm;
+        if (tp && tp !== "none") document.getElementById("thingType").value = tp;
+        // carry the creation's voice over too (2026-12-30, Steve: updating a robot lost its audio)
+        fetch(base + "/api/item/" + editId + "/audio").then(function (r) {
+          if (!r.ok) throw new Error("no audio");
+          return r.blob();
+        }).then(function (ab) {
+          var fr = new FileReader();
+          fr.onload = function () {
+            voiceClipRaw = fr.result; voiceClip = fr.result; currentVfx = "normal";
+            soundSel.value = "normal";
+            voiceBox.style.display = "flex";
+            voicePrev.src = voiceClip; voicePrev.style.display = "block";
+            voiceDel.style.display = "inline-block";
+            vmsg("Voice carried over from the original — keep it, re-record, or pick a different style!");
+          };
+          fr.readAsDataURL(ab);
+        }).catch(function () {}); // no audio on the source item — nothing to carry
+        showMsg("Picture loaded from your gallery! Change anything, add words, then Bring it to life — it becomes a brand-new gallery entry. ✨", "info");
+      };
+      img.onerror = function () { showMsg("Couldn't load that gallery picture — starting fresh instead.", "err"); };
+      img.src = url;
+    }).catch(function () {
+      showMsg("Couldn't load that gallery picture — starting fresh instead.", "err");
+    });
+  })();
+
+  // ---- draft autosave (2026-12-30, Steve): refreshing used to wipe the picture,
+  // words, and every dropdown. The work-in-progress now lives in localStorage and
+  // comes back on reload. Gallery deep-links (?edit=) take precedence over it. ----
+  var DRAFT_KEY = "da_draft2";
+  var draftImg = null, draftDims = null;
+  try {
+    var __draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+    // 2027-01-01, Steve: a draft born from a gallery Update deep-link (src "edit:<id>")
+    // belongs to that editing session — a fresh studio must not resurrect it, or every
+    // new page inherits the loaded doodle's shape (the tall #72 case). Refresh
+    // protection during the edit still works: the ?edit= URL stays in the address bar.
+    var __borrowed = __draft && __draft.src && String(__draft.src).indexOf("edit:") === 0;
+    if (__draft && !__borrowed && !new URLSearchParams(location.search).get("edit")) {
+      if (__draft.img) {
+        draftImg = __draft.img; draftDims = [__draft.w, __draft.h];
+        var dimg = new Image();
+        dimg.onload = function () {
+          W = (draftDims && draftDims[0] > 0) ? draftDims[0] : dimg.width;
+          H = (draftDims && draftDims[1] > 0) ? draftDims[1] : dimg.height;
+          pad.width = W; pad.height = H;
+          ctx = pad.getContext("2d", { willReadFrequently: false });
+          ctx.lineCap = "round"; ctx.lineJoin = "round";
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+          ctx.drawImage(dimg, 0, 0, W, H);
+          undoStack.length = 0;
+          saveBase();
+          syncShapeUI();
+          setTimeout(function () { showMsg("Welcome back! We kept your unfinished doodle and words. ✨", "info"); }, 0);
+        };
+        dimg.src = draftImg;
+      }
+    }
+  } catch (e) { /* draft restore is best-effort */ }
+
+  // ---- page-shape selector (2027-01-01, Steve): the canvas used to inherit whatever
+  // shape the last loaded picture had. Now the artist picks: Standard (the classic
+  // wide page), Tall for characters, Extra wide for backgrounds, Square for even
+  // pages. Picking a shape starts a fresh page in that shape; custom shapes from a
+  // photo, crop, or a loaded gallery picture show as "custom".
+  var PAGESHAPES = { standard: [1024, 640], tall: [640, 1024], wide: [1280, 720], square: [1024, 1024] };
+  function shapeOfDims(w, h) {
+    for (var k in PAGESHAPES) if (PAGESHAPES[k][0] === w && PAGESHAPES[k][1] === h) return k;
+    return ""; // custom dims from a photo, crop, or a loaded gallery picture
+  }
+  function syncShapeUI() {
+    var sel = document.getElementById("pageShape");
+    if (sel) sel.value = shapeOfDims(W, H);
+  }
+  function setPageShape(key) {
+    var dims = PAGESHAPES[key];
+    if (!dims || (dims[0] === W && dims[1] === H)) return;
+    if (undoStack.length > 0 && !confirm("Start a fresh page in this shape? Your current drawing will be erased.")) { syncShapeUI(); return; }
+    W = dims[0]; H = dims[1];
+    pad.width = W; pad.height = H;
+    ctx = pad.getContext("2d", { willReadFrequently: false });
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    undoStack.length = 0;
+    if (cropMode) { cropBase = null; cropRect = null; setCropUI(false); }
+    saveBase();
+    scheduleDraftSave();
+    syncShapeUI();
+    var shapeWords = { standard: "standard", tall: "tall", wide: "extra wide", square: "square" };
+    setTimeout(function () { showMsg("Fresh " + shapeWords[key] + " page — ready to draw!", "info"); }, 0);
+  }
+  document.getElementById("pageShape").addEventListener("change", function () { if (this.value) setPageShape(this.value); });
+  syncShapeUI();
+
+  // ---- crop: drag a box, keep only that part (2026-12-18, Steve) ----
+  var cropMode = false, cropBase = null, cropStart = null, cropRect = null;
+  var cropBtn = document.getElementById("crop");
+  var cropRow = document.getElementById("cropRow");
+  function setCropUI(on) {
+    cropMode = on;
+    cropBtn.classList.toggle("sel", on);
+    cropRow.style.display = on ? "flex" : "none";
+  }
+  function drawCropOverlay() {
+    if (cropBase) ctx.putImageData(cropBase, 0, 0);
+    if (!cropRect) return;
+    var x0 = Math.min(cropRect.x0, cropRect.x1), x1 = Math.max(cropRect.x0, cropRect.x1);
+    var y0 = Math.min(cropRect.y0, cropRect.y1), y1 = Math.max(cropRect.y0, cropRect.y1);
+    ctx.save();
+    ctx.fillStyle = "rgba(10,5,40,.55)";
+    ctx.fillRect(0, 0, W, y0); ctx.fillRect(0, y1, W, H - y1);
+    ctx.fillRect(0, y0, x0, y1 - y0); ctx.fillRect(x1, y0, W - x1, y1 - y0);
+    ctx.strokeStyle = "#ffcf3f"; ctx.lineWidth = Math.max(3, W / 240); ctx.setLineDash([12, 8]);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.restore();
+  }
+  cropBtn.addEventListener("click", function () {
+    if (cropMode) { setCropUI(false); if (cropBase) ctx.putImageData(cropBase, 0, 0); cropRect = null; return; }
+    cropBase = ctx.getImageData(0, 0, W, H);
+    cropRect = null; cropStart = null;
+    setCropUI(true);
+    showMsg("Drag a rectangle around the part you want to keep.", "info");
+  });
+  document.getElementById("cropCancel").addEventListener("click", function () {
+    setCropUI(false);
+    if (cropBase) ctx.putImageData(cropBase, 0, 0);
+    cropRect = null; cropBase = null;
+    showMsg("");
+  });
+  document.getElementById("cropApply").addEventListener("click", function () {
+    if (!cropRect) { showMsg("Drag a box on the picture first! ✂️", "err"); return; }
+    var x0 = Math.round(Math.max(0, Math.min(cropRect.x0, cropRect.x1)));
+    var y0 = Math.round(Math.max(0, Math.min(cropRect.y0, cropRect.y1)));
+    var x1 = Math.round(Math.min(W, Math.max(cropRect.x0, cropRect.x1)));
+    var y1 = Math.round(Math.min(H, Math.max(cropRect.y0, cropRect.y1)));
+    var sw = x1 - x0, sh = y1 - y0;
+    if (sw < 48 || sh < 48) { showMsg("That box is tiny — drag a bigger one! ✂️", "err"); return; }
+    var tmp = document.createElement("canvas");
+    tmp.width = sw; tmp.height = sh;
+    tmp.getContext("2d").drawImage(pad, x0, y0, sw, sh, 0, 0, sw, sh);
+    W = sw; H = sh;
+    pad.width = W; pad.height = H;
+    ctx = pad.getContext("2d", { willReadFrequently: false });
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    undoStack.length = 0; // dims changed; old snapshots no longer match
+    ctx.drawImage(tmp, 0, 0);
+    setCropUI(false); cropRect = null; cropBase = null;
+    syncShapeUI();
+    showMsg("Cropped! ✂️", "info");
+  });
+  // crop-mode pointer handling intercepts normal drawing
+  pad.addEventListener("pointerdown", function (e) {
+    if (!cropMode) return;
+    e.preventDefault(); e.stopPropagation();
+    pad.setPointerCapture(e.pointerId);
+    cropStart = pos(e); cropRect = { x0: cropStart.x, y0: cropStart.y, x1: cropStart.x, y1: cropStart.y };
+    drawCropOverlay();
+  }, true);
+  pad.addEventListener("pointermove", function (e) {
+    if (!cropMode || !cropStart) return;
+    e.stopPropagation();
+    cropRect = { x0: cropStart.x, y0: cropStart.y, x1: pos(e).x, y1: pos(e).y };
+    drawCropOverlay();
+  }, true);
+  pad.addEventListener("pointerup", function (e) {
+    if (!cropMode) return;
+    e.stopPropagation();
+    cropStart = null;
+  }, true);
+
+  function pos(e) {
+    var r = pad.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) * (W / r.width),
+      y: (e.clientY - r.top) * (H / r.height)
+    };
+  }
+  function stroke(p0, p1) {
+    ctx.strokeStyle = eraser ? "#ffffff" : color;
+    ctx.lineWidth = eraser ? lineWidth * 3 : lineWidth;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+  }
+
+  pad.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    if (pendingCombine) { // place the combined picture where the kid tapped, then resume normal drawing
+      var cp = pos(e);
+      var cs = Math.min(0.45 * W / pendingCombine.width, 0.45 * H / pendingCombine.height, 1);
+      var cw = pendingCombine.width * cs, chh = pendingCombine.height * cs;
+      snapshot();
+      ctx.drawImage(pendingCombine, cp.x - cw / 2, cp.y - chh / 2, cw, chh);
+      pendingCombine = null;
+      pad.style.cursor = "";
+      showMsg("Picture added! Describe the scene and bring it to life. 🎭", "info");
+      return;
+    }
+    pad.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, pos(e));
+    if (pointers.size === 1) { snapshot(); drawing = true; lastX = pos(e).x; lastY = pos(e).y; }
+  });
+  pad.addEventListener("pointermove", function (e) {
+    if (!drawing) return;
+    var p = pos(e);
+    stroke({ x: lastX, y: lastY }, p);
+    lastX = p.x; lastY = p.y;
+  });
+  function end(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) drawing = false;
+  }
+  pad.addEventListener("pointerup", end);
+  pad.addEventListener("pointercancel", end);
+
+  // ---- stages ----
+  var FILTERS = [
+    ["none", "🚫 No changes"],
+    ["ghibli", "🖌️ Studio Ghibli"],
+    ["anime", "🎌 Anime"],
+    ["photo", "📷 Photorealistic"],
+    ["cartoon", "😊 Bright cartoon"],
+    ["pixel", "👾 Pixel art"],
+    ["comic", "💥 Comic book"],
+    ["crayon", "🖍️ Crayon"],
+    ["chalk", "🎨 Chalk pastel"],
+    ["oil", "🖼️ Oil painting"],
+    ["sketch", "✏️ Pencil sketch"],
+    ["watercolor", "💧 Watercolor"],
+    ["pop", "🌟 Pop art"],
+    ["fullshot", "📸 Full shot — zoom out"]
+  ];
+  var aiFilter = document.getElementById("aiFilter");
+  var whiteBgBox = document.getElementById("whiteBg");
+  FILTERS.forEach(function (f) {
+    var o = document.createElement("option");
+    o.value = f[0];
+    o.textContent = f[0] === "none" ? "🚫 No AI — keep as drawn" : f[1];
+    aiFilter.appendChild(o);
+  });
+
+  var drawStage = document.getElementById("drawStage");
+  var resultStage = document.getElementById("resultStage");
+  var msg = document.getElementById("msg");
+  var descBox = document.getElementById("desc");
+  // mode toggle (2026-12-22, Steve): Just Original = post the drawing as drawn (no AI);
+  // AI-Augmentation = run the magic. Label follows the mode: Submit vs Bring it to life!
+  var aiMode = false;
+  var modeHint = document.getElementById("modeHint");
+  function syncAi() {
+    aiMode = aiFilter.value !== "none" || whiteBgBox.checked;
+    modeHint.textContent = aiMode
+      ? "Your drawing goes through the AI studio — the filter, white background, and description all combine."
+      : "Your drawing is posted exactly as drawn — no AI, no changes.";
+    syncGoLabel();
+  }
+  aiFilter.addEventListener("change", syncAi);
+  whiteBgBox.addEventListener("change", syncAi);
+  function syncGoLabel() {
+    if (!goBtn) return; // var-hoisting guard: setMode() can run before goBtn exists (2026-12-23 boot crash)
+    goBtn.textContent = (aiMode || descBox.value.trim()) ? "✨ Bring it to life!" : "Submit";
+  }
+  descBox.addEventListener("input", syncGoLabel);
+  var spin = document.getElementById("spin");
+  var spinText = document.getElementById("spinText");
+  var resultImg = document.getElementById("resultImg");
+  var resultSolo = document.getElementById("resultSolo");
+  var goBtn = document.getElementById("go");
+  syncAi(); // initial hint state — AFTER goBtn exists, or syncGoLabel crashes the whole page
+  var SPIN_TEXTS = ["Mixing the magic paints…", "Talking to the art robot…", "Adding sparkles…", "Shh… it's thinking…"];
+  var spinTimer = null;
+
+  function showMsg(text, cls) {
+    msg.textContent = text || "";
+    msg.className = "msg " + (cls || "");
+  }
+
+  goBtn.addEventListener("click", function () {
+    var desc = descBox.value.trim();
+    var style = aiFilter.value;
+    var whiteBg = whiteBgBox.checked;
+    if (!aiMode) { style = "none"; desc = ""; } // Just Original: post exactly as drawn, no AI
+    else if (!desc) { desc = "Make this drawing look its best in a whimsical Ghibli-inspired style, keeping every shape, color, and layout of the original."; } // AI with no words still runs
+    // quick sanity: is there actual ink on the page?
+    var d = ctx.getImageData(0, 0, W, H).data, ink = 0;
+    for (var i = 0; i < d.length; i += 40) { if (d[i] < 250 || d[i + 1] < 250 || d[i + 2] < 250) ink++; }
+    if (ink < 12) { showMsg("Draw something first! Even a scribble works. 🖍️", "err"); return; }
+
+    showMsg("");
+    goBtn.disabled = true;
+    var si = 0;
+    spinText.textContent = SPIN_TEXTS[0];
+    spinTimer = setInterval(function () {
+      si = (si + 1) % SPIN_TEXTS.length;
+      spinText.textContent = SPIN_TEXTS[si];
+    }, 2600);
+    spin.style.display = "flex";
+    drawStage.classList.remove("active");
+    resultStage.classList.add("active");
+
+    var dataURL = pad.toDataURL("image/png");
+    if (dataURL.length > 3600000) {
+      // Photo bases re-encode as huge lossless PNGs (a 1280px photo can blow past
+      // the worker's 4MB cap -> 413). Re-export downscaled until it fits; a
+      // slightly smaller photo base is invisible, a silent 413 is not
+      // (2026-12-23, Steve's photo submit did nothing).
+      for (var exScale = 0.75; dataURL.length > 3600000 && exScale >= 0.35; exScale -= 0.2) {
+        var ec = document.createElement("canvas");
+        ec.width = Math.max(320, Math.round(W * exScale));
+        ec.height = Math.max(240, Math.round(H * exScale));
+        var ectx = ec.getContext("2d");
+        ectx.fillStyle = "#fff"; ectx.fillRect(0, 0, ec.width, ec.height);
+        ectx.drawImage(pad, 0, 0, ec.width, ec.height);
+        dataURL = ec.toDataURL("image/png");
+      }
+    }
+    // worker-hosted: same origin. GitHub Pages-hosted: call the worker cross-origin (CORS allows kinbondjoy.pw).
+    var API = location.hostname.indexOf("workers.dev") !== -1 ? "/api/generate"
+      : "https://doodle-alive.amsowellman.workers.dev/api/generate";
+    // owner token: reuse this device's token so all of this device's doodles share one owner
+    var ownTok = null;
+    try { ownTok = localStorage.getItem("da_owner"); } catch (e) {}
+    var genHeaders = { "content-type": "application/json" };
+    if (ownTok) genHeaders["x-owner-token"] = ownTok;
+    fetch(API, {
+      method: "POST",
+      headers: genHeaders,
+      body: JSON.stringify({ image: dataURL, prompt: desc, style: style, whiteBg: whiteBg, name: (document.getElementById("creationName").value || "").trim(), type: document.getElementById("thingType").value })
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    }).then(function (res) {
+      clearInterval(spinTimer);
+      spin.style.display = "none";
+      if (res.ok && res.j.image) {
+        if (res.j.owner) { try { localStorage.setItem("da_owner", res.j.owner); } catch (e) {} } // ownership for edit/delete in the Gallery (2026-12-29)
+        resultImg.src = res.j.image;
+        document.getElementById("doodleImg").src = dataURL;
+        document.getElementById("pairRow").style.display = "flex";
+        document.getElementById("resultSolo").style.display = "none";
+        if (res.j.pending) {
+          // AI step failed (credits/service) but the doodle, description and style
+          // were saved as "waiting for magic" — retry lives in the Gallery (2026-12-28).
+          // 2026-12-30, Steve: make the cued status a real banner, not small text.
+          document.getElementById("rmsg").textContent = res.j.note || "⏳ Saved and cued — waiting for the magic to load! Your doodle is safe in the Gallery; tap ✨ Try the magic again on its card if it hasn't appeared in a little while.";
+          document.getElementById("rmsg").className = "msg warn pendingbox";
+        } else {
+          document.getElementById("rmsg").textContent = "";
+          document.getElementById("rmsg").className = "msg";
+        }
+        attachVoiceAuto(res.j.id); // sound recording made in the draw stage attaches to the new doodle (2026-12-30)
+        try { localStorage.removeItem("da_draft2"); } catch (e) {} // submitted — the draft has served its purpose
+      } else {
+        resultImg.removeAttribute("src");
+        // Show the error on the DRAW panel — rmsg lives in the hidden result
+        // stage, so setting it before backToDraw() made every API error
+        // invisible ("nothing seemed to happen", Steve 2026-12-23).
+        showMsg((res.j && res.j.error) || "Something went wrong. Try again!", "err");
+        backToDraw();
+      }
+      goBtn.disabled = false;
+    }).catch(function () {
+      clearInterval(spinTimer);
+      spin.style.display = "none";
+      showMsg("Couldn't reach the magic. Check the internet and try again!", "err");
+      backToDraw();
+      goBtn.disabled = false;
+    });
+  });
+
+  function backToDraw() {
+    resultStage.classList.remove("active");
+    drawStage.classList.add("active");
+    resetVoice();
+  }
+  document.getElementById("again").addEventListener("click", backToDraw);
+
+  // ---- voice clip: record with the mic or upload a file, then attach it to the saved
+  // doodle (Steve 2026-12-24). The clip plays in the gallery and is served to games
+  // via /api/item/<id>/audio as the character's voice.
+  var voiceBox = document.getElementById("soundCtrls");
+  var recBtn = document.getElementById("recBtn");
+  var uplBtn = document.getElementById("uplBtn");
+  var voiceFile = document.getElementById("voiceFile");
+  var soundSel = document.getElementById("soundSel");
+  var voiceDel = document.getElementById("voiceDel");
+  var voicePrev = document.getElementById("voicePrev");
+  var voiceMsgEl = document.getElementById("voiceMsg");
+  var voiceClip = null, voiceClipRaw = null, voiceId = null, vRec = null, vChunks = [], vStream = null, vRecording = false, currentVfx = "normal";
+  function vmsg(t, err) { voiceMsgEl.textContent = t; voiceMsgEl.style.color = err ? "#ff8a8a" : ""; }
+  function resetVoice() {
+    voiceClip = null; voiceClipRaw = null; voiceId = null; currentVfx = "normal";
+    voiceBox.style.display = "none";
+    soundSel.value = "none";
+    voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+    voiceDel.style.display = "none";
+    vmsg("");
+  }
+  function setClip(dataUrl, label) {
+    voiceClipRaw = dataUrl;
+    applyVfx(soundSel.value === "none" ? "normal" : soundSel.value);
+    voiceDel.style.display = "inline-block";
+    vmsg(label + " ready — it attaches to your doodle when you submit!");
+  }
+
+  // ---- Voice filters (2026-12-30, Steve): 100% native Web Audio, no AI, no credits.
+  // The raw clip is decoded once, effects render offline, and the result is WAV-encoded
+  // (mono 16-bit, sample rate stepped down if the clip would exceed the 1.5 MB cap).
+  function setVfxSel(name) {
+    if (soundSel) soundSel.value = name === "normal" || name === "none" ? (name === "none" ? "none" : "normal") : name;
+  }
+  function wavBlobFromBuffer(buf) {
+    var nCh = 1, sr = buf.sampleRate, n = buf.length;
+    var bytes = 44 + n * 2;
+    var ab = new ArrayBuffer(bytes), dv = new DataView(ab);
+    function wstr(off, s) { for (var i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
+    wstr(0, "RIFF"); dv.setUint32(4, bytes - 8, true); wstr(8, "WAVE");
+    wstr(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, nCh, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    wstr(36, "data"); dv.setUint32(40, n * 2, true);
+    var ch = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) {
+      var v = Math.max(-1, Math.min(1, ch[i]));
+      dv.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    }
+    return new Blob([ab], { type: "audio/wav" });
+  }
+  function audioCtx() { try { return new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+  function renderVfx(buf, name, rate, done) {
+    var dur = buf.duration / (name === "chipmunk" ? 1.45 : name === "monster" ? 0.72 : name === "alien" ? 1.2 : name === "underwater" ? 0.9 : 1);
+    try {
+      var oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, Math.max(1, Math.ceil(dur * rate)), rate);
+      var src = oc.createBufferSource(); src.buffer = buf;
+      var out = src;
+      if (name === "chipmunk") src.playbackRate.value = 1.45;
+      else if (name === "monster") src.playbackRate.value = 0.72;
+      else if (name === "robot" || name === "alien") {
+        if (name === "alien") src.playbackRate.value = 1.2;
+        var ring = oc.createGain(); ring.gain.value = 0;
+        var mod = oc.createOscillator(); mod.frequency.value = name === "robot" ? 50 : 220;
+        mod.connect(ring.gain); mod.start(0);
+        src.connect(ring);
+        var dry = oc.createGain(); dry.gain.value = 0.55;
+        src.connect(dry);
+        out = oc.createGain(); out.gain.value = 1.4;
+        ring.connect(out); dry.connect(out);
+      } else if (name === "underwater") {
+        src.playbackRate.value = 0.9;
+        var lp = oc.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 480; lp.Q.value = 4;
+        var dl = oc.createDelay(0.5); dl.delayTime.value = 0.09;
+        var fb = oc.createGain(); fb.gain.value = 0.3;
+        src.connect(lp); lp.connect(dl); dl.connect(fb); fb.connect(dl);
+        out = oc.createGain(); out.gain.value = 1.1;
+        lp.connect(out); dl.connect(out);
+      } else if (name === "echo") {
+        var d2 = oc.createDelay(1); d2.delayTime.value = 0.28;
+        var f2 = oc.createGain(); f2.gain.value = 0.35;
+        src.connect(oc.destination); src.connect(d2); d2.connect(f2); f2.connect(d2); f2.connect(oc.destination);
+        oc.startRendering().then(function (r) { done(r); });
+        src.start(0);
+        return;
+      }
+      out.connect(oc.destination);
+      src.start(0);
+      oc.startRendering().then(function (r) { done(r); }, function () { done(null); });
+    } catch (e) { done(null); }
+  }
+  function applyVfx(name) {
+    currentVfx = name;
+    setVfxSel(name);
+    if (name === "normal" || !voiceClipRaw) {
+      voiceClip = voiceClipRaw;
+      if (voiceClipRaw) { voicePrev.src = voiceClipRaw; voicePrev.style.display = "block"; voicePrev.play().catch(function(){}); }
+      if (name === "normal" && voiceClipRaw) vmsg("Normal voice ready — Attach when it sounds right!");
+      return;
+    }
+    vmsg("Mixing your " + name + " voice…");
+    var ac = audioCtx();
+    if (!ac) { vmsg("Voice filters aren't supported in this browser.", true); return; }
+    fetch(voiceClipRaw).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+      return ac.decodeAudioData(ab);
+    }).then(function (buf) {
+      var rate = 22050;
+      function go() {
+        renderVfx(buf, name, rate, function (rendered) {
+          if (!rendered) { vmsg("Couldn't apply that filter — try Normal.", true); return; }
+          var blob = wavBlobFromBuffer(rendered);
+          if (blob.size > 1400000 && rate > 16000) { rate = 16000; go(); return; }
+          if (blob.size > 1500000) { vmsg("That clip is too long for a filter — try a shorter one!", true); return; }
+          var fr = new FileReader();
+          fr.onload = function () {
+            voiceClip = fr.result;
+            voicePrev.src = voiceClip; voicePrev.style.display = "block";
+            voicePrev.play().catch(function(){});
+            vmsg(name + " voice ready — it attaches to your doodle when you submit!");
+          };
+          fr.readAsDataURL(blob);
+        });
+      }
+      go();
+    }).catch(function () { vmsg("Couldn't read the recording for filtering — try recording again.", true); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".vfx"), function (b) {
+    b.addEventListener("click", function () { if (voiceClipRaw) applyVfx(b.dataset.vfx); });
+  });
+  soundSel.addEventListener("change", function () {
+    if (soundSel.value === "none") {
+      voiceClip = null; voiceClipRaw = null; currentVfx = "normal";
+      voiceBox.style.display = "none";
+      voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+      voiceDel.style.display = "none";
+      vmsg("");
+      return;
+    }
+    voiceBox.style.display = "flex";
+    if (voiceClipRaw) applyVfx(soundSel.value);
+    else vmsg("Record or upload a sound, and it gets the " + soundSel.options[soundSel.selectedIndex].textContent.replace(/^[^A-Za-z]*/, "") + " treatment!");
+  });
+  voiceDel.addEventListener("click", function () {
+    voiceClip = null; voiceClipRaw = null;
+    voicePrev.style.display = "none"; voicePrev.removeAttribute("src");
+    voiceDel.style.display = "none";
+    vmsg("Sound removed — submit without audio, or record a new one.");
+  });
+  recBtn.addEventListener("click", function () {
+    if (vRecording) { vRec.stop(); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { vmsg("Recording isn't supported here — try Upload instead.", true); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
+      vStream = st; vChunks = [];
+      try { vRec = new MediaRecorder(st); } catch (e) {
+        st.getTracks().forEach(function (t) { t.stop(); });
+        vmsg("Recording isn't supported here — try Upload instead.", true); return;
+      }
+      vRec.ondataavailable = function (e) { if (e.data && e.data.size) vChunks.push(e.data); };
+      vRec.onstop = function () {
+        vRecording = false; recBtn.textContent = "🎙️ Record";
+        vStream.getTracks().forEach(function (t) { t.stop(); });
+        var blob = new Blob(vChunks, { type: vRec.mimeType || "audio/webm" });
+        if (blob.size > 1600000) { vmsg("That recording is too long — try a shorter one!", true); return; }
+        var fr = new FileReader();
+        fr.onload = function () { setClip(fr.result, "Recording"); };
+        fr.readAsDataURL(blob);
+      };
+      vRec.start();
+      vRecording = true; recBtn.textContent = "⏹️ Stop";
+      vmsg("Recording… say something fun!");
+    }).catch(function () { vmsg("Couldn't reach the microphone. Check permissions or use Upload.", true); });
+  });
+  uplBtn.addEventListener("click", function () { voiceFile.value = ""; tryOpenFileInput(voiceFile, "voiceFileLabel"); });
+  voiceFile.addEventListener("change", function () {
+    var f = voiceFile.files && voiceFile.files[0]; if (!f) return;
+    if (f.size > 1600000) { vmsg("“" + f.name + "” is too big — keep it under about 1.5 MB.", true); return; }
+    // audio-shaped check (2026-12-30): Samsung recordings arrive as .m4a/.3ga etc. —
+    // match on the MIME subtype OR the file extension before the server ever sees it
+    var kind = (f.type || "").toLowerCase();
+    var sub = kind.indexOf("/") > -1 ? kind.split("/")[1] : "";
+    var okSub = ["mp3", "mpeg", "mp4", "m4a", "x-m4a", "wav", "x-wav", "ogg", "oga", "webm", "aac", "flac", "3gpp", "3ga", "x-3ga", "amr", "aiff", "basic"];
+    var ext = (f.name || "").toLowerCase().split(".").pop();
+    var okExt = ["mp3", "wav", "m4a", "3ga", "aac", "ogg", "oga", "webm", "flac", "mp4", "amr"];
+    if (kind && okSub.indexOf(sub) < 0 && okExt.indexOf(ext) < 0) {
+      vmsg("“" + f.name + "” isn't an audio file — pick a sound recording (MP3, WAV, M4A, OGG, and similar).", true);
+      return;
+    }
+    vmsg("“" + f.name + "” picked…");
+    var fr = new FileReader();
+    fr.onload = function () { setClip(fr.result, "Upload"); };
+    fr.readAsDataURL(f);
+  });
+  function attachVoiceAuto(id) {
+    if (!voiceClip || !id) return;
+    var APIV = location.hostname.indexOf("workers.dev") !== -1 ? "/api/voice"
+      : "https://doodle-alive.amsowellman.workers.dev/api/voice";
+    var vHeaders = { "content-type": "application/json" };
+    try { var vTok = localStorage.getItem("da_owner"); if (vTok) vHeaders["x-owner-token"] = vTok; } catch (e) {}
+    fetch(APIV, { method: "POST", headers: vHeaders, body: JSON.stringify({ id: id, audio: voiceClip }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (res.ok) vmsg("✅ Voice attached! Tap your doodle in the gallery to hear it.");
+        else vmsg((res.j && res.j.error) || "Couldn't attach the voice. Try again from the gallery!", true);
+      })
+      .catch(function () { vmsg("Couldn't attach the voice. Check the internet and try again!", true); });
+  };
+  document.getElementById("download").addEventListener("click", function () {
+    if (!resultImg.src) return;
+    var a = document.createElement("a");
+    a.href = resultImg.src;
+    a.download = "doodle-alive-ghibli.png";
+    a.click();
+  });
+
+  // ---- draft autosave, part 2: fields + save hooks (run here because the AI
+  // filter's <option>s are built just above) ----
+  function draftData() {
+    var img = null;
+    try { img = pad.toDataURL("image/png"); } catch (e) {}
+    return {
+      img: img, w: W, h: H,
+      src: editDraftSrc, // "edit:<id>" when this draft came from a gallery Update load
+      name: document.getElementById("creationName").value,
+      type: document.getElementById("thingType").value,
+      filter: aiFilter.value,
+      whiteBg: whiteBgBox.checked ? 1 : 0,
+      desc: descBox.value,
+      ts: Date.now()
+    };
+  }
+  function saveDraft() {
+    try {
+      var d = draftData();
+      try {
+        localStorage.setItem("da_draft2", JSON.stringify(d));
+      } catch (e1) {
+        // big photo bases can overflow localStorage as PNG — retry as a JPEG copy
+        try {
+          var jc = document.createElement("canvas"); jc.width = W; jc.height = H;
+          jc.getContext("2d").drawImage(pad, 0, 0);
+          d.img = jc.toDataURL("image/jpeg", 0.85);
+          localStorage.setItem("da_draft2", JSON.stringify(d));
+        } catch (e2) { /* still too big — skip the picture, keep it memory-only */ }
+      }
+    } catch (e) {}
+  }
+  var draftTimer = null;
+  function scheduleDraftSave() {
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 900);
+  }
+  // restore the saved fields (the picture was restored earlier, right after boot)
+  try {
+    var __draft2 = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+    var __borrowed2 = __draft2 && __draft2.src && String(__draft2.src).indexOf("edit:") === 0;
+    if (__draft2 && !__borrowed2 && !new URLSearchParams(location.search).get("edit")) {
+      if (__draft2.name) document.getElementById("creationName").value = __draft2.name;
+      if (__draft2.type) document.getElementById("thingType").value = __draft2.type;
+      if (__draft2.filter) aiFilter.value = __draft2.filter;
+      if (__draft2.whiteBg) whiteBgBox.checked = true;
+      if (__draft2.desc) descBox.value = __draft2.desc;
+      syncAi();
+    }
+  } catch (e) {}
+  // save hooks: every way the canvas or the fields can change
+  pad.addEventListener("pointerup", scheduleDraftSave);
+  pad.addEventListener("pointercancel", scheduleDraftSave);
+  document.getElementById("undo").addEventListener("click", scheduleDraftSave);
+  document.getElementById("clear").addEventListener("click", scheduleDraftSave);
+  document.getElementById("cropApply").addEventListener("click", function () { setTimeout(saveDraft, 1200); });
+  photoInput.addEventListener("change", function () { setTimeout(saveDraft, 2500); }); // after the photo finishes placing
+  descBox.addEventListener("input", scheduleDraftSave);
+  document.getElementById("creationName").addEventListener("input", scheduleDraftSave);
+  document.getElementById("thingType").addEventListener("change", function () {
+    // Platform seeding (2027-01-01, Steve): choosing Platform draws a black
+    // ground line plus a green START dot on a blank canvas - green = where the
+    // player begins, black = solid ground to jump on.
+    try {
+      if (this.value === "story") {
+        var pc = document.getElementById("pad");
+        var px = pc.getContext("2d");
+        var blank = true;
+        try {
+          var dd = px.getImageData(0, 0, pc.width, pc.height).data;
+          for (var i = 0; i < dd.length; i += 48) {
+            if (dd[i + 3] > 40 && !(dd[i] > 240 && dd[i + 1] > 240 && dd[i + 2] > 240)) { blank = false; break; }
+          }
+        } catch (e) { blank = false; } // photo-tainted canvas = definitely not blank
+        if (blank) {
+          var gy2 = pc.height - 70;
+          px.fillStyle = "#c1148c"; // platform paint: the ground line of the level
+          px.fillRect(50, gy2, 190, 14);
+          px.fillStyle = "#00e676"; // start paint: where the player begins
+          px.beginPath(); px.arc(80, gy2 - 28, 20, 0, 7); px.fill();
+          px.fillStyle = "#003a1f"; px.font = "bold 12px sans-serif"; px.textAlign = "center";
+          px.fillText("START", 80, gy2 - 24);
+        }
+        showMsg("📖 Story: draw your world! Use the 🟫 magenta paint for ground to jump on and the 🟢 green paint dot for where the player starts — the Sandbox builds your level from those!", "info");
+      }
+    } catch (e) {}
+    scheduleDraftSave();
+  });
+  aiFilter.addEventListener("change", scheduleDraftSave);
+  whiteBgBox.addEventListener("change", scheduleDraftSave);
+})();
+</script>
+<script>
+// cache-bust every internal page link at render time (2027-01-01): devices that
+// loaded a page before a deploy kept running stale code from HTML cache
+(function () {
+  document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
+    try {
+      var u = new URL(a.href, location.href);
+      if (u.origin !== location.origin) return;
+      u.searchParams.set("t", Date.now() + "_" + Math.floor(Math.random() * 999));
+      a.href = u.toString();
+    } catch (e) {}
+  });
+})();
+</script>
 </body>
 </html>

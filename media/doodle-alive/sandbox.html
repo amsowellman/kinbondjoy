@@ -1107,5 +1107,19 @@ function roundRect(x, y, w, h, r) {
   cx.closePath();
 }
 </script>
+<script>
+// cache-bust every internal page link at render time (2027-01-01): devices that
+// loaded a page before a deploy kept running stale code from HTML cache
+(function () {
+  document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
+    try {
+      var u = new URL(a.href, location.href);
+      if (u.origin !== location.origin) return;
+      u.searchParams.set("t", Date.now() + "_" + Math.floor(Math.random() * 999));
+      a.href = u.toString();
+    } catch (e) {}
+  });
+})();
+</script>
 </body>
 </html>
