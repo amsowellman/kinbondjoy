@@ -131,6 +131,10 @@
 /* 2027-01-01, Steve: tapping a thumbnail flashes the Jump field it filled */
 @keyframes jumpflash { 0% { box-shadow:0 0 0 5px #ffd24a; } 100% { box-shadow:0 0 0 0 rgba(255,210,74,0); } }
 .jumpflash { animation: jumpflash 1s ease 2; }
+/* 2027-01-01, Steve: five labeled Jump slots — one per Sandbox kind */
+.jslot { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.jslot label { font-size:12px; font-weight:bold; color:#e8f6d8; white-space:nowrap; }
+.jslot input { width:84px; text-align:center; }
   .total-line { font-size:14px; opacity:.75; margin:0 0 10px; }
 </style>
 </head>
@@ -157,10 +161,11 @@
 </div>
 <div class="jumprow">
   <span class="jumplabel">🔢 Jump to #:</span>
-  <input id="jump1" type="number" min="1" inputmode="numeric" placeholder="#">
-  <input id="jump2" type="number" min="1" inputmode="numeric" placeholder="#">
-  <input id="jump3" type="number" min="1" inputmode="numeric" placeholder="#">
-  <input id="jump4" type="number" min="1" inputmode="numeric" placeholder="#">
+  <div class="jslot"><label for="jump_pc">🧥 Playable character</label><input id="jump_pc" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_char">🧙 Other character</label><input id="jump_char" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_item">🎒 Item</label><input id="jump_item" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_platform">🧫 Platform</label><input id="jump_platform" type="number" min="1" inputmode="numeric" placeholder="#"></div>
+  <div class="jslot"><label for="jump_story">📖 Story</label><input id="jump_story" type="number" min="1" inputmode="numeric" placeholder="#"></div>
   <button id="jumpGo">➕ Add to Sandbox</button>
 </div>
 <p class="jumpmsg" id="jumpMsg"></p>
@@ -208,7 +213,7 @@ function updateSandCount() {
 document.getElementById("jumpGo").addEventListener("click", function () {
   var msg = document.getElementById("jumpMsg");
   var nums = [];
-  ["jump1","jump2","jump3","jump4"].forEach(function (k) {
+  ["jump_pc","jump_char","jump_item","jump_platform","jump_story"].forEach(function (k) {
     var v = parseInt(document.getElementById(k).value, 10);
     if (Number.isFinite(v) && v > 0) nums.push(v);
   });
@@ -643,24 +648,33 @@ function showItem(it, kind) { // shared dialog fill — same fields the card vie
 // the first empty 🔢 Jump field at the top with that doodle's number, so the
 // ➕ Add to Sandbox button can use it right away. Cards view still opens the
 // big-picture dialog; this only changes the dense thumbnail browser.
+// ---- Jump slots (2027-01-01, Steve): five labeled boxes, one per Sandbox kind.
+// A thumbnail tap (or a typed number) fills the slot matching the doodle's kind;
+// adding another of the same kind REPLACES what is in that slot. Unlabeled
+// doodles default to the Playable character slot.
+var JUMP_SLOTS = ["jump_pc", "jump_char", "jump_item", "jump_platform", "jump_story"];
+var SLOT_LABELS = { jump_pc: "the 🧥 Playable character slot", jump_char: "the 🧙 Other character slot",
+  jump_item: "the 🎒 Item slot", jump_platform: "the 🧫 Platform slot", jump_story: "the 📖 Story slot" };
+function slotForType(t) {
+  if (t === "char" || t === "npc" || t === "enemy") return "jump_char";
+  if (t === "item") return "jump_item";
+  if (t === "platform") return "jump_platform";
+  if (t === "level" || t === "story" || t === "prop") return "jump_story";
+  return "jump_pc"; // unlabeled doodles default to Playable character (Steve 2027-01-01)
+}
 function selectThumbForSandbox(it) {
-  if (!it.num) return; // unnumbered legacy doodles can't jump by number
-  sandNums[it.id] = it.num;
-  var fields = ["jump1", "jump2", "jump3", "jump4"];
-  var target = null, dup = false;
-  for (var i = 0; i < fields.length; i++) {
-    var el = document.getElementById(fields[i]);
-    var v = parseInt(el.value, 10);
-    if (v === it.num) dup = true;
-    if (!target && (!Number.isFinite(v) || v <= 0)) target = el;
-  }
-  if (!target) target = document.getElementById("jump4"); // all four full — reuse the last slot
+  sandNums[it.id] = it.num || sandNums[it.id] || null;
+  var slotKey = slotForType(it.type);
+  var target = document.getElementById(slotKey);
+  var had = parseInt(target.value, 10);
+  var dup = Number.isFinite(had) && had === it.num;
   target.value = it.num;
   target.classList.remove("jumpflash"); void target.offsetWidth; target.classList.add("jumpflash");
   var msg = document.getElementById("jumpMsg");
+  var slotName = SLOT_LABELS[slotKey];
   msg.innerHTML = dup
-    ? '<span class="good">#' + it.num + ' is already in the Jump fields 🔢</span>'
-    : '<span class="good">#' + it.num + ' set — tap ➕ Add to Sandbox to use it!</span>';
+    ? '<span class="good">#' + it.num + ' is already in the ' + slotName + ' slot.</span>'
+    : '<span class="good">#' + it.num + ' set in ' + slotName + ' — tap ➕ Add to Sandbox to use it!</span>';
 }
 function renderThumbPage(p) {
   thumbPage = p;
