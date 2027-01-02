@@ -129,6 +129,7 @@
             <option value="pc">🦸 Playable character</option>
             <option value="char">🧙 Other character</option>
             <option value="item">📦 Item</option>
+            <option value="platform">🟫 Platform — stuff to jump on</option>
             <option value="story">📖 Story</option>
             <option value="other">✨ Something else</option>
           </select>
@@ -423,7 +424,8 @@
     var editId = qs.get("edit");
     var srcKind = qs.get("src");
     if (!editId || (srcKind !== "doodle" && srcKind !== "img")) return;
-    var base = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+    var IS_STAGING = /^(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(location.hostname) || location.protocol === "file:";
+    var base = IS_STAGING || location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
     fetch(base + "/api/item/" + editId + "/" + srcKind).then(function (r) {
       if (!r.ok) throw new Error("fetch");
       return r.blob();

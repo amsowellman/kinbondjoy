@@ -188,7 +188,8 @@
   <p style="font-size:12px;opacity:.6">tap outside the picture to close • pinch to zoom on touch screens</p>
 </dialog>
 <script>
-var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+var IS_STAGING = /^(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(location.hostname) || location.protocol === "file:";
+var APIBASE = IS_STAGING || location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
 // bust page caches on every navigation (GitHub Pages caches HTML for 10 minutes —
 // phones that loaded before a deploy kept serving the old page otherwise)
 document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
@@ -242,6 +243,7 @@ var sandTypes = {}; // id -> stored type, so the Sandbox team check can count ca
 // Sandbox team limits (2026-12-30, Steve): one hero + one other character + one
 // background or story per run — items and scenery decorations are unlimited.
 function sandCat(t) {
+  if (t === "platform") return "platform";
   if (t === "pc" || t === "npc" || t === "enemy" || t === "char") return "char";
   if (t === "level" || t === "story" || t === "prop") return "story"; // background + story song merged into Story (2026-12-30, Steve)
   return "other";
@@ -258,11 +260,15 @@ document.getElementById("sandboxBtn").addEventListener("click", function () {
     var id = entry.split(":")[0];
     catById[id] = sandCat(sandTypes[id] || "other");
   });
-  var counts = { char: 0, story: 0 };
+  var counts = { char: 0, story: 0, platform: 0 };
   Object.keys(catById).forEach(function (id) {
     var c = catById[id];
     if (counts[c] !== undefined) counts[c]++;
   });
+  if (counts.platform > 1) {
+    alert("One platform course at a time! The Sandbox builds its jumping course from a single platform doodle. (Uncheck one to make room.)");
+    return;
+  }
   if (counts.char > 2) {
     alert("Sandbox teams are small! Pick at most 2 characters — one plays as the hero, and the other joins as a friend. (Uncheck a character to make room.)");
     return;
@@ -278,9 +284,9 @@ var STYLE_LABELS = { none: "No AI — kept as drawn", ghibli: "Studio Ghibli", a
   cartoon: "Bright cartoon", pixel: "Pixel art", comic: "Comic book", crayon: "Crayon", chalk: "Chalk pastel",
   oil: "Oil painting", sketch: "Pencil sketch", watercolor: "Watercolor", pop: "Pop art", fullshot: "Full shot — zoomed out" };
 var TYPE_LABELS = { pc: "Playable character", char: "Other character", npc: "Other character", enemy: "Other character",
-  item: "Item", level: "Story", story: "Story", prop: "Story", other: "Something else" };
+  item: "Item", level: "Story", story: "Story", prop: "Story", platform: "Platform — stuff to jump on", other: "Something else" };
 var TYPE_EMOJI = { pc: "🦸", char: "🧙", npc: "🧙", enemy: "👾",
-  item: "🎒", level: "📖", story: "📖", prop: "📖", other: "✨" };
+  item: "🎒", level: "📖", story: "📖", prop: "📖", platform: "🟫", other: "✨" };
 // ---- owner token (2026-12-29): doodles you save on this device are marked yours.
 // The token lives in localStorage (first-party, survives on iPads where third-party
 // cookies are blocked) and is sent on every gallery API call; the server only
@@ -415,7 +421,13 @@ function loadPage() {
         l.append(c, document.createTextNode(labelText));
         return l;
       }
-      sandRow.append(mkSand("doodle", "📝 Original", true));
+      var dOpt = mkSand("doodle", "📝 Original", true);
+      if ((it.type || "") === "platform") { // the shape-scan reads the ink drawing - default it on
+        dOpt.querySelector("input").checked = true;
+        sandboxIds.add(it.id + ":doodle");
+        updateSandCount();
+      }
+      sandRow.append(dOpt);
       sandRow.append(mkSand("img", "✨ Creation", !!it.filtered));
       c.append(sandRow);
       if (it.mine) { // creator controls — only this device's token unlocks them (2026-12-29)
@@ -560,8 +572,9 @@ var viewMode = "cards", activeFilter = "all", thumbPage = 0, THUMB_PER = 24;
 var allItems = [];
 try { viewMode = localStorage.getItem("da_view") || "cards"; activeFilter = localStorage.getItem("da_filter") || "all"; } catch (e) {}
 if (viewMode !== "thumbs") viewMode = "cards";
-var CAT_LABELS = { all: "All", char: "Characters", story: "Story", item: "Items", other: "Other" };
+var CAT_LABELS = { all: "All", char: "Characters", story: "Story", item: "Items", other: "Other", platform: "Platforms" };
 function catOf(t) {
+  if (t === "platform") return "platform";
   if (t === "pc" || t === "char" || t === "npc" || t === "enemy") return "char";
   if (t === "item") return "item";
   if (t === "level" || t === "story" || t === "prop") return "story";
@@ -573,10 +586,10 @@ function filteredItems() {
 function renderChips() {
   var box = document.getElementById("filterChips");
   if (!box) return;
-  var counts = { all: allItems.length, char: 0, story: 0, item: 0, other: 0 };
+  var counts = { all: allItems.length, char: 0, story: 0, item: 0, other: 0, platform: 0 };
   allItems.forEach(function (it) { counts[catOf(it.type)]++; });
   box.innerHTML = "";
-  ["all", "char", "story", "item", "other"].forEach(function (c) {
+  ["all", "char", "story", "item", "other", "platform"].forEach(function (c) {
     if (c !== "all" && !counts[c]) return; // hide empty categories
     var b = document.createElement("button");
     b.className = "chip" + (activeFilter === c ? " on" : "");

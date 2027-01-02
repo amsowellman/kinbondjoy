@@ -59,7 +59,8 @@
   <button class="btn secondary" id="overBackBtn">← Back to the gallery</button>
 </div>
 <script>
-var APIBASE = location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
+var IS_STAGING = /^(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(location.hostname) || location.protocol === "file:";
+var APIBASE = IS_STAGING || location.hostname.indexOf("workers.dev") !== -1 ? "" : "https://doodle-alive.amsowellman.workers.dev";
 var GALLERY_URL = location.hostname.indexOf("workers.dev") !== -1 ? "gallery.html" : "gallery.html";
 
 // ---- parse selection ----
@@ -146,7 +147,11 @@ var loadMsg = document.getElementById("loadMsg");
 loadMeta().then(function (m) {
   meta = m;
   var steps = sel.map(function (s) {
-    var keyed = !meta[s.id] || meta[s.id].type !== "level"; // levels stay whole — they're backdrops
+    // Backdrops stay whole (2027-01-01, Steve: story backgrounds rendered as a broken
+    // "negative" after the level→story rename — the keyer flood-filled from the corner
+    // and ate the scenery). Key only things that float: characters, items, props.
+    var bgType = (meta[s.id] && meta[s.id].type) || "";
+    var keyed = !(bgType === "level" || bgType === "story" || bgType === "prop" || bgType === "platform");
     return loadImageAny(s.id, s.kind, keyed).then(function (img) { imgs[imgKey(s)] = img; }).catch(function () {});
   });
   return Promise.all(steps);
@@ -230,11 +235,91 @@ function typeLabel(t) {
     item: "Item", level: "Story", story: "Story", prop: "Story", other: "Something else" }[t] || "Creation";
 }
 function typeCat(t) {
+  if (t === "platform") return "platform"; // 2026-12-28 (Steve): stuff to jump on - shape-scanned into the hop course
   if (t === "pc") return "pc";
   if (t === "npc" || t === "enemy" || t === "char") return "char";
   if (t === "level" || t === "story" || t === "prop") return "bg";
   if (t === "item") return "item";
   return "prop"; // "other" and unknowns decorate the scene
+}
+
+function scanPlatforms(img) {
+  // Downsample the drawing and find connected blobs of ink. Ink = opaque and
+  // (dark OR clearly colored) - markers, crayon and pencil all read as ink on
+  // white paper. Returns blob bounding boxes in downsampled grid units.
+  try {
+    var W = 160, H = Math.max(40, Math.round(W * img.height / img.width));
+    if (H > 400) { H = 400; }
+    var c = document.createElement("canvas"); c.width = W; c.height = H;
+    var x = c.getContext("2d");
+    x.fillStyle = "#ffffff"; x.fillRect(0, 0, W, H); // transparent PNGs read as paper
+    x.drawImage(img, 0, 0, W, H);
+    var d = x.getImageData(0, 0, W, H).data;
+    var solid = new Uint8Array(W * H);
+    for (var i = 0; i < W * H; i++) {
+      var a = d[i * 4 + 3];
+      var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+      var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      var sat = Math.max(r, g, b) - Math.min(r, g, b);
+      if (a > 120 && (lum < 205 || sat > 45)) solid[i] = 1;
+    }
+    var seen = new Uint8Array(W * H);
+    var blobs = [];
+    for (var yy = 0; yy < H; yy++) {
+      for (var xx = 0; xx < W; xx++) {
+        var idx0 = yy * W + xx;
+        if (!solid[idx0] || seen[idx0]) continue;
+        var q = [idx0]; seen[idx0] = 1;
+        var count = 0, minx = xx, maxx = xx, miny = yy, maxy = yy;
+        while (q.length) {
+          var cur = q.pop();
+          var cx = cur % W, cy = (cur - cx) / W;
+          count++;
+          if (cx < minx) minx = cx;
+          if (cx > maxx) maxx = cx;
+          if (cy < miny) miny = cy;
+          if (cy > maxy) maxy = cy;
+          var cands = [];
+          if (cx > 0) cands.push(cur - 1);
+          if (cx < W - 1) cands.push(cur + 1);
+          if (cy > 0) cands.push(cur - W);
+          if (cy < H - 1) cands.push(cur + W);
+          for (var k = 0; k < cands.length; k++) {
+            var nn = cands[k];
+            if (!solid[nn] || seen[nn]) continue;
+            seen[nn] = 1; q.push(nn);
+          }
+        }
+        if (count >= 14 && maxx - minx >= 4) blobs.push({ x0: minx, x1: maxx, y0: miny, y1: maxy, count: count });
+      }
+    }
+    blobs.sort(function (a, b) { return a.x0 - b.x0; });
+    if (blobs.length > 12) blobs = blobs.slice(0, 12);
+    return { blobs: blobs, W: W, H: H };
+  } catch (e) { return null; }
+}
+
+function buildScannedCourse(scan, world) {
+  // Blob bounding boxes become platform rectangles, left to right in the kid's
+  // drawing order, with vertical position preserved (high ink = high platform).
+  // Gap enforcement keeps every jump reachable.
+  var out = [];
+  var spanX = world.w - 1000;
+  scan.blobs.forEach(function (b) {
+    var relW = (b.x1 - b.x0 + 1) / scan.W;
+    var pw = Math.max(150, Math.min(430, Math.round(relW * 3400)));
+    var cy = (b.y0 + b.y1) / 2 / scan.H;
+    var py2 = world.groundY - 70 - Math.round((1 - cy) * 380);
+    var px = 500 + Math.round((b.x0 / scan.W) * spanX);
+    px = Math.max(430, Math.min(world.w - 480, px));
+    var ph = Math.max(26, Math.min(46, Math.round((b.y1 - b.y0 + 1) / scan.H * 320)));
+    out.push({ x: px, y: py2, w: pw, h: ph, scanned: true });
+  });
+  out.sort(function (a, b) { return a.x - b.x; });
+  for (var i = 1; i < out.length; i++) {
+    if (out[i].x < out[i - 1].x + out[i - 1].w + 70) out[i].x = out[i - 1].x + out[i - 1].w + 70;
+  }
+  return out;
 }
 
 function buildWorld() {
@@ -243,7 +328,7 @@ function buildWorld() {
   // enemies still patrol; level/story/prop = backdrops; item = held; other = scenery
   var pcUsed = false, itemUsed = false, levelUsed = false;
   var sideChars = [], enemies = [], props = [], heldItem = null, bgLevel = null, bgLevels = [];
-  var heroPending = null;
+  var heroPending = null, platformSel = null, platformKinds = [];
   var counts = {}; // same doodle picked as original AND creation — label them apart
   sel.forEach(function (s) { counts[s.id] = (counts[s.id] || 0) + 1; });
   function dispName(s) {
@@ -257,7 +342,10 @@ function buildWorld() {
     var t = (meta[s.id] && meta[s.id].type) || "other";
     var nm = dispName(s);
     var cat = typeCat(t);
-    if (cat === "pc") {
+    if (cat === "platform") {
+      platformKinds.push(s.kind);
+      if (!platformSel || s.kind === "doodle") platformSel = { id: s.id, img: img, kind: s.kind, name: nm }; // the ink drawing is the scan source
+    } else if (cat === "pc") {
       if (!heroPending) heroPending = s; else sideChars.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
     } else if (cat === "char") {
       if (t === "enemy") enemies.push({ id: s.id, img: img, name: nm, key: imgKey(s) });
@@ -281,8 +369,23 @@ function buildWorld() {
   if (!world.player) { document.getElementById("loadMsg").textContent = "None of the selected creations could load — go back and pick again."; return; }
 
   world.bgLevel = bgLevel; world.bgLevels = bgLevels; world.heldItem = heldItem;
-  // platforms: a simple hop course
+  // platforms (2026-12-28, Steve "platform" type): a platform doodle is shape-scanned
+  // into the hop course - every connected blob of ink becomes a jumpable platform
+  // where the kid drew it. Fallback for drawings that do not scan: the standard
+  // course, with their picture as the world wallpaper. Nobody's drawing fails.
   var py = world.groundY;
+  var scanned = null;
+  if (platformSel) {
+    scanned = scanPlatforms(platformSel.img);
+    if (scanned && scanned.blobs.length >= 2) {
+      world.platforms = buildScannedCourse(scanned, world);
+      world.platformCourseName = platformSel.name || "Platform";
+    } else {
+      world.bgWallpaper = platformSel.img; // mural-style drawing becomes the scenery
+      scanned = null;
+    }
+  }
+  if (!scanned) {
   world.platforms = [
     { x: 500, y: py - 130, w: 220, h: 26 },
     { x: 900, y: py - 230, w: 200, h: 26 },
@@ -293,6 +396,7 @@ function buildWorld() {
     { x: 3050, y: py - 150, w: 260, h: 26 },
     { x: 3450, y: py - 250, w: 220, h: 26 }
   ];
+  }
   // secret sky island (2026-12-30, Steve): high platform reachable only by jetpack or portal
   var secretY = py - 560;
   world.platforms.push({ x: 1550, y: secretY, w: 560, h: 34, secret: true });
@@ -727,6 +831,8 @@ function draw() {
   // everything world-anchored shifts with the vertical camera (sky stays fixed)
   cx.save();
   cx.translate(0, -world.camY);
+  // platform-doodle wallpaper (fallback art for drawings that did not scan)
+  if (world.bgWallpaper) drawCover(world.bgWallpaper, cam * 0.25, 0.9);
   // level background(s)
   if (world.bgLevel) drawCover(world.bgLevel.img, cam * 0.35);
   world.bgLevels.forEach(function (l, i) { drawCover(l.img, cam * (0.5 + i * 0.08), 0.45); });
