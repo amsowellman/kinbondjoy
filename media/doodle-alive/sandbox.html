@@ -153,9 +153,10 @@ loadMeta().then(function (m) {
     var bgType = (meta[s.id] && meta[s.id].type) || "";
     var keyed = !(bgType === "level" || bgType === "story" || bgType === "prop" || bgType === "platform");
     var steps2 = [loadImageAny(s.id, s.kind, keyed).then(function (img) { imgs[imgKey(s)] = img; })];
-    if ((bgType === "story" || bgType === "platform") && s.kind !== "doodle") {
-      // level paints live on the ink drawing - always have it for the scan
-      // (the magic render restyles the paint colors into art)
+    var isChar = (bgType === "pc" || bgType === "char" || bgType === "npc" || bgType === "enemy" || bgType === "item");
+    if (!isChar && s.kind !== "doodle") {
+      // level paints (and any untyped/unknown backdrop) need the ink drawing
+      // available for the scan - the magic render restyles the paint colors
       steps2.push(loadImage(s.id, "doodle").then(function (img) { imgs[s.id + "|doodle"] = img; }));
     }
     return Promise.all(steps2).catch(function () {});

@@ -781,5 +781,19 @@ document.getElementById("dlg").addEventListener("close", function () { // stop p
 <div class="foxline" style="margin:18px auto 26px">
   <p class="fox-tag">🦊 <em>"Every doodle you make adds a little light to my forest."</em> — the Lantern Fox</p>
 </div>
+<script>
+// cache-bust every internal page link at render time (2027-01-01): phones that
+// loaded a page before a deploy kept serving stale code from HTML cache
+(function () {
+  document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
+    try {
+      var u = new URL(a.href, location.href);
+      if (u.origin !== location.origin) return;
+      u.searchParams.set("t", Date.now() + "_" + Math.floor(Math.random() * 999));
+      a.href = u.toString();
+    } catch (e) {}
+  });
+})();
+</script>
 </body>
 </html>
