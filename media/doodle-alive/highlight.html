@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doodle Alive — Highlight Reel</title>
+<style>
+  :root { --bg:#1b1440; --accent:#ffcf3f; --accent2:#7c5cff; }
+  body { margin:0; background:radial-gradient(1000px 700px at 50% -10%, #2a1e5c 0%, var(--bg) 60%);
+    color:#fff; font-family:'Comic Sans MS','Segoe UI',system-ui,sans-serif; min-height:100dvh; text-align:center; }
+  h1 { margin:14px 0 4px; color:var(--accent); font-size:clamp(26px,6vw,42px); }
+  .sub { opacity:.9; margin:0 0 16px; font-size:clamp(14px,3vw,18px); }
+  video { width:min(92vw, 860px); border-radius:14px; box-shadow:0 10px 40px rgba(0,0,0,.5);
+    border:2px solid var(--accent2); display:block; margin:0 auto 18px; background:#000; }
+  .back { display:inline-block; margin:6px 0 24px; color:var(--accent); text-decoration:none; font-size:17px; }
+</style>
+</head>
+<body>
+<h1>🎬 Doodle Alive — Highlight Reel</h1>
+<p class="sub">One minute and fourteen seconds of the best doodles turned magic.</p>
+<video controls playsinline poster="highlight-poster.jpg">
+  <source src="highlight-reel.mp4" type="video/mp4">
+</video>
+<div><a class="back" href="index.html">← back to Doodle Alive</a></div>
+<script>
+(function () {
+  document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
+    try {
+      var u = new URL(a.href, location.href);
+      if (u.origin !== location.origin) return;
+      u.searchParams.set("t", Date.now() + "_" + Math.floor(Math.random() * 999));
+      a.href = u.toString();
+    } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>
