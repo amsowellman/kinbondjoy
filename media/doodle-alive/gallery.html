@@ -573,6 +573,7 @@ function jumpToPage(pi) {
 // the thumbnail browser, and the page links cover EVERY doodle — the old single
 // 50-item probe made the page links stop at 7 when more pages existed.
 var viewMode = "cards", activeFilter = "all", thumbPage = 0, THUMB_PER = 24;
+var walkDone = false; // true once the full gallery walk finishes — drives the thumbs loading placeholder
 var allItems = [];
 try { viewMode = localStorage.getItem("da_view") || "cards"; activeFilter = localStorage.getItem("da_filter") || "all"; } catch (e) {}
 if (viewMode !== "thumbs") viewMode = "cards";
@@ -625,7 +626,7 @@ function renderThumbPage(p) {
   var tl = document.getElementById("totalLine");
   if (tl) tl.textContent = allItems.length + " doodles collected" +
     (activeFilter !== "all" ? " — showing " + list.length + " " + CAT_LABELS[activeFilter].toLowerCase() : "");
-  if (!list.length) { host.innerHTML = '<p class="empty">Nothing in this category yet.</p>'; buildPageLinks(); return; }
+  if (!list.length) { host.innerHTML = '<p class="empty">' + (walkDone ? "Nothing in this category yet." : "Loading the doodles…") + "</p>"; buildPageLinks(); return; }
   var slice = list.slice(p * THUMB_PER, p * THUMB_PER + THUMB_PER);
  var tgrid = document.createElement("div"); tgrid.className = "thumbgrid";
   slice.forEach(function (it) {
@@ -672,6 +673,7 @@ if (viewMode === "thumbs") showView("thumbs"); // restore the saved view on load
 (function walkAll() {
   var start = 0, batch = 50, attempts = 0; // server caps gallery-lite pages at 50 — walk until a short page
   function finish() {
+    walkDone = true;
     pagesKnown = Math.ceil(allItems.length / 8);
     renderChips();
     var tl = document.getElementById("totalLine");
@@ -686,6 +688,10 @@ if (viewMode === "thumbs") showView("thumbs"); // restore the saved view on load
         if (d.imgV) imgV = String(d.imgV);
         if (d.total) { serverTotal = parseInt(d.total, 10) || serverTotal; }
         (d.items || []).forEach(function (it) { allItems.push(it); });
+        // 2027-01-01, Steve: in Thumbnails view a refresh used to sit on "Nothing in
+        // this category yet." until the WHOLE walk finished — render as soon as the
+        // first page lands, then refresh the page as each batch arrives.
+        if (viewMode === "thumbs" && thumbPage === 0) { renderChips(); renderThumbPage(0); }
         var c = d.cursor ? parseInt(d.cursor, 10) : 0;
         if ((d.items || []).length >= batch && c > start) { start = c; step(); return; }
         finish();
